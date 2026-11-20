@@ -21,6 +21,7 @@ import type { AppUpdater } from 'electron-updater';
 import { APP_IDENTITY } from '../app-identity';
 import { formatErrorForLog, type StartupLogger } from '../startup-log';
 import { delay, shutdownForUpdate } from '../shutdown';
+import { pickAutoUpdater } from './load-auto-updater';
 import { buildReadyPrompt, updaterErrorMessage } from './updater-messages';
 import { initialUpdaterState, reduce, type UpdaterEvent } from './updater-state';
 import { UPDATER_CHANNELS, type UpdaterInstallResult, type UpdaterState } from './updater-contract';
@@ -366,7 +367,14 @@ export async function initUpdater(options: {
   const { url, source } = resolveFeedUrl(APP_IDENTITY.updateFeedUrl);
   log('info', `[updater] feed=${url} source=${source} variant=${APP_IDENTITY.variant}`);
 
-  const { autoUpdater } = await import('electron-updater');
+  // Not `const { autoUpdater } = await import(...)`: that is undefined under
+  // Node's CommonJS interop and crashed every start of v0.1.4. See
+  // load-auto-updater.ts.
+  const autoUpdater = pickAutoUpdater<AppUpdater>(await import('electron-updater'));
+  if (!autoUpdater) {
+    log('error', '[updater] disabled: electron-updater exposed no autoUpdater');
+    return;
+  }
   updater = autoUpdater;
 
   autoUpdater.logger = {
