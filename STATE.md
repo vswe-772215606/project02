@@ -89,8 +89,8 @@ Barkamol, with the chayxana owner:
   finance e2e suite runs by hand in the Docker harness (35 of 307 fail by design).
 
 <!-- auto:git -->
-- branch: feat/auto-update
-- last commit: 7926371 2026-09-30 docs(plan): server money guards, slice 1 implementation plan
-- uncommitted files: 2
-- refreshed: 2026-09-30 22:21
+- branch: fix/updater-init
+- last commit: 19bd68d 2026-11-20 fix(updater): read autoUpdater from the CommonJS exports so the updater starts
+- uncommitted files: 0
+- refreshed: 2026-11-20 10:24
 <!-- /auto:git -->
