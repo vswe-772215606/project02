@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Coins,
   Printer,
   Store,
   AlertCircle,
@@ -95,21 +94,6 @@ export function SettingsPage() {
                     block somebody is told to read out over the phone, and the
                     only place a check can be started by hand. */}
                 <UpdateSettingsGroup />
-
-                <SettingsGroup title="Moliyaviy sozlamalar" icon={Coins}>
-                  <SettingField
-                    label="Maksimal chegirma summasi (UZS)"
-                    readonly={!isOwner}
-                  >
-                    <Input
-                      type="number"
-                      value={getVal('max_discount_amount')}
-                      onChange={(e) => handleChange('max_discount_amount', e.target.value)}
-                      disabled={!isOwner}
-                      numeric
-                    />
-                  </SettingField>
-                </SettingsGroup>
 
                 <PrinterSettingsGroup getVal={getVal} onChange={handleChange} />
 

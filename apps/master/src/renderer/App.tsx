@@ -10,7 +10,6 @@ import { OrdersPage } from './pages/OrdersPage';
 import { MenuPage } from './pages/MenuPage';
 import { TablesPage } from './pages/TablesPage';
 import { UsersPage } from './pages/UsersPage';
-import { DiscountsPage } from './pages/DiscountsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { AuditPage } from './pages/AuditPage';
@@ -38,7 +37,6 @@ function AuthedRoutes() {
         <Route path="/menu" element={<MenuPage />} />
         <Route path="/tables" element={<TablesPage />} />
         <Route path="/users" element={<UsersPage />} />
-        <Route path="/discounts" element={<DiscountsPage />} />
         <Route path="/ombor" element={<OmborPage />} />
         <Route path="/finance" element={<FinancePage />} />
         <Route path="/salaries" element={<SalariesPage />} />

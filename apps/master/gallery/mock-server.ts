@@ -1,6 +1,5 @@
 import { auditRoutes } from './fixtures/audit';
 import { debtsRoutes } from './fixtures/debts';
-import { discountsRoutes } from './fixtures/discounts';
 import { expensesRoutes } from './fixtures/expenses';
 import { financeRoutes } from './fixtures/finance';
 import { menuRoutes } from './fixtures/menu';
@@ -32,7 +31,6 @@ const ROUTES: RouteHandler[] = [
   financeRoutes,
   expensesRoutes,
   debtsRoutes,
-  discountsRoutes,
   settingsRoutes,
   usersRoutes,
   auditRoutes,

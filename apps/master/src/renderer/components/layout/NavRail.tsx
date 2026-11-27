@@ -1,7 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Armchair, BadgeDollarSign, ClipboardCheck, Coins, FileBarChart2, HandCoins,
-  History, LayoutDashboard, LogOut, Package, PanelLeftClose, PanelLeftOpen, Percent,
+  History, LayoutDashboard, LogOut, Package, PanelLeftClose, PanelLeftOpen,
   ReceiptText, Settings, UtensilsCrossed, Users, Wallet,
 } from 'lucide-react';
 
@@ -34,7 +34,6 @@ export const NAV_ICONS: Record<string, React.ReactNode> = {
   settings: <Settings size={ICON} />,
   tables: <Armchair size={ICON} />,
   users: <Users size={ICON} />,
-  discounts: <Percent size={ICON} />,
   salaries: <BadgeDollarSign size={ICON} />,
   audit: <History size={ICON} />,
 };
@@ -77,7 +76,7 @@ export function NavRail() {
 
   const destinations = railFor(user?.role as Role | undefined);
 
-  // The hub entry owns its children: standing on Xodimlar or Chegirmalar, the
+  // The hub entry owns its children: standing on Xodimlar or Maoshlar, the
   // rail still has to say where the operator is, and those screens have no
   // entry of their own to light up.
   const hubRoutes = hubFor(user?.role as Role | undefined).map((dest) => dest.to);

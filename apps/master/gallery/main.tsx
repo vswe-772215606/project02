@@ -21,7 +21,6 @@ import { DebtsPage } from '@/pages/DebtsPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { SalariesPage } from '@/pages/SalariesPage';
 import { UsersPage } from '@/pages/UsersPage';
-import { DiscountsPage } from '@/pages/DiscountsPage';
 import { AuditPage } from '@/pages/AuditPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { Toaster } from '@/components/ui/sonner';
@@ -67,7 +66,6 @@ const VIEWS = [
   { id: 'hisobot', label: 'Hisobot', path: '/reports', app: true },
   { id: 'maosh', label: 'Xodimlar maoshi', path: '/salaries', app: true },
   { id: 'foydalanuvchilar', label: 'Foydalanuvchilar', path: '/users', app: true },
-  { id: 'chegirmalar', label: 'Chegirmalar', path: '/discounts', app: true },
   { id: 'audit', label: 'Amallar tarixi', path: '/audit', app: true },
   { id: 'sozlamalar', label: 'Sozlamalar', path: '/settings', app: true },
   { id: 'design', label: 'Design system', path: '/components', app: false },
@@ -155,7 +153,6 @@ function Preview() {
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/salaries" element={<SalariesPage />} />
               <Route path="/users" element={<UsersPage />} />
-              <Route path="/discounts" element={<DiscountsPage />} />
               <Route path="/audit" element={<AuditPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/components" element={<ComponentsPage />} />

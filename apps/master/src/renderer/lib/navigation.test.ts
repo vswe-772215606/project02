@@ -43,8 +43,13 @@ describe('every destination is reachable from exactly one surface', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
-  it('keeps all fifteen destinations the rail used to carry', () => {
-    expect(RAIL_DESTINATIONS.length + HUB_DESTINATIONS.length).toBe(15);
+  it('keeps the fourteen destinations: fifteen less Chegirmalar', () => {
+    expect(RAIL_DESTINATIONS.length + HUB_DESTINATIONS.length).toBe(14);
+  });
+
+  it('has no Chegirmalar: a discount is typed on the ticket, never picked (money rules D3)', () => {
+    const all = [...RAIL_DESTINATIONS, ...HUB_DESTINATIONS].map((d) => d.to);
+    expect(all).not.toContain('/discounts');
   });
 
   it('does not put the hub inside itself', () => {

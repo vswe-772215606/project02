@@ -17,14 +17,14 @@
  * measure `50N - 2`. 503px therefore holds ten, and ten is the hard ceiling
  * `MAX_RAIL_SLOTS` below.
  *
- * There are fifteen destinations. Nine are daily service; the other six are
+ * There are fourteen destinations. Nine are daily service; the other five are
  * setup a chayxana touches monthly at most, and they live behind the single
  * `Sozlamalar` rail entry that opens the hub. That entry occupies a slot
  * itself — which is why the rail carries nine destinations, not ten.
  *
  * Before this split the rail asked for 748px of a 461px box: five destinations
  * sat below the fold and a sixth was sliced to an 11px sliver. It scrolled, so
- * nothing was unreachable, but the operator saw nine of fifteen doors at rest.
+ * nothing was unreachable, but the operator saw nine of fourteen doors at rest.
  */
 
 /** Matches the plain string the auth store carries. */
@@ -81,7 +81,6 @@ export const RAIL_DESTINATIONS: Destination[] = [
 export const HUB_DESTINATIONS: Destination[] = [
   { to: '/tables', label: 'Stollar', icon: 'tables', roles: STAFF },
   { to: '/users', label: 'Xodimlar', icon: 'users', roles: STAFF },
-  { to: '/discounts', label: 'Chegirmalar', icon: 'discounts', roles: STAFF },
   { to: '/salaries', label: 'Maoshlar', icon: 'salaries', roles: STAFF },
   { to: '/audit', label: 'Amallar tarixi', icon: 'audit', roles: STAFF },
   { to: '/settings', label: 'Tizim sozlamalari', icon: 'settings', roles: STAFF },
