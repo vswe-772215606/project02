@@ -26,6 +26,7 @@ type OrderSpec = {
   debt?: Order['debt'];
   /** Manual so'm discount applied at confirm time (bill-level, not per-line). */
   discount?: number;
+  discountReason?: string;
   lines: LineSpec[];
 };
 
@@ -77,7 +78,7 @@ function buildOrder(spec: OrderSpec): Order {
     discountAmountSnapshot: discount,
     serviceChargeSnapshot: service,
     totalSnapshot: food - discount + service,
-    discountId: null,
+    discountReason: spec.discountReason ?? null,
     serviceChargeWaived: false,
     createdAt: spec.when,
     updatedAt: spec.closedAt ?? spec.canceledAt ?? spec.when,
@@ -155,7 +156,7 @@ const SPECS: OrderSpec[] = [
   },
   {
     id: 'ord-closed-02', tableId: 't-stol1', tableName: 'Stol 1', waiter: AZIZA, status: 'CLOSED', when: hoursAgo(10), closedAt: hoursAgo(10),
-    discount: 8000,
+    discount: 8000, discountReason: 'Doimiy mijoz',
     lines: [{ itemId: 'mi-mastava', qty: 2 }, { itemId: 'mi-somsa', qty: 2 }, { itemId: 'mi-qorachoy', qty: 2 }],
   },
   {
@@ -211,7 +212,7 @@ const SPECS: OrderSpec[] = [
   },
   {
     id: 'ord-closed-12', tableId: 't-xona4', tableName: 'Xona 4', waiter: SARDOR, status: 'CLOSED', when: hoursAgo(3), closedAt: hoursAgo(3),
-    discount: 15000,
+    discount: 15000, discountReason: "Tug'ilgan kun",
     lines: [
       { itemId: 'mi-manti', qty: 3 }, { itemId: 'mi-shorva', qty: 3 }, { itemId: 'mi-koksalat', qty: 3 },
       { itemId: 'mi-kompot', qty: 3 }, { itemId: 'mi-xizmat', qty: 3 },
@@ -278,6 +279,7 @@ export const ordersRoutes: RouteHandler = (path, method, body) => {
       closedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       discountAmountSnapshot: confirmBody.discountAmount ?? 0,
+      discountReason: confirmBody.discountReason ?? null,
       serviceChargeSnapshot: confirmBody.waiveServiceCharge ? 0 : order.serviceChargeSnapshot,
     };
     orders = orders.map((o) => (o.id === id ? closed : o));

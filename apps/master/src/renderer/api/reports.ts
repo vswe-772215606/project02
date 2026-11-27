@@ -225,6 +225,7 @@ export interface DailyReport {
     status: 'CLOSED' | 'CANCELED';
     gross: string;
     discount: string;
+    discountReason: string | null;
     net: string;
     service: string;
     cash: string;

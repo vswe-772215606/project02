@@ -76,14 +76,14 @@ function buildDailyReport(date: string): DailyReport {
       return {
         orderId: o.id, orderNumber: o.orderNumber, at: o.closedAt ?? o.createdAt, tableName: o.tableName,
         waiterName: o.waiter?.fullName ?? '—', status: 'CLOSED' as const,
-        gross: String(gross), discount: String(discount), net: String(gross - discount),
+        gross: String(gross), discount: String(discount), discountReason: o.discountReason ?? null, net: String(gross - discount),
         service: String(o.serviceChargeSnapshot ?? 0), cash: String(split.cash), card: String(split.card), debt: String(split.debt),
       };
     }),
     ...f.canceledToday.map((o) => ({
       orderId: o.id, orderNumber: o.orderNumber, at: o.canceledAt ?? o.createdAt, tableName: o.tableName,
       waiterName: o.waiter?.fullName ?? '—', status: 'CANCELED' as const,
-      gross: '0', discount: '0', net: '0', service: '0', cash: '0', card: '0', debt: '0',
+      gross: '0', discount: '0', discountReason: null, net: '0', service: '0', cash: '0', card: '0', debt: '0',
     })),
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
 

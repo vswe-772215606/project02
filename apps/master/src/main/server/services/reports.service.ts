@@ -143,6 +143,7 @@ function buildOrdersTable(orders: ReportOrder[], status: 'CLOSED' | 'CANCELED') 
       status,
       gross: decStr(gross),
       discount: decStr(discount),
+      discountReason: order.discountReason ?? null,
       net: decStr(gross.minus(discount)),
       service: decStr(order.serviceChargeSnapshot),
       cash: decStr(payments.cash),

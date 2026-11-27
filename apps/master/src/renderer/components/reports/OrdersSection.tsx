@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { DailyReport } from '@/api/reports';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { DateTimeCell } from '@/components/data/DateCell';
-import { FieldLabel, RowMoney } from '@/components/blocks';
+import { FieldLabel, RowMoney, RowSub } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { ReportStatusBadge, Section, sumMoney } from './report-helpers';
 
@@ -58,7 +58,12 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       key: 'discount',
       header: 'Chegirma',
       align: 'right',
-      cell: (row) => <RowMoney className="text-muted-foreground">{formatMoney(row.discount)}</RowMoney>,
+      cell: (row) => (
+        <span className="min-w-0 text-right">
+          <RowMoney className="block text-muted-foreground">{formatMoney(row.discount)}</RowMoney>
+          {row.discountReason ? <RowSub>{row.discountReason}</RowSub> : null}
+        </span>
+      ),
     },
     {
       key: 'net',

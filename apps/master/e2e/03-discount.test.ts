@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Chegirma (F7, F8, C7) and the large-discount alert (F45, C45).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { boot, buildWorld, capturePrints, n, openOrder, sendOrder, type Env, type World } from './harness';
+import { at, boot, buildWorld, capturePrints, n, openOrder, sendOrder, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -120,5 +120,21 @@ describe('Chegirma', () => {
       { reason: alert.includes('Sabab: Egasining mehmoni'), giver: alert.includes('Bergan: Admin'), amount: alert.includes('Chegirma: <b>60 000</b>') },
       alert,
     ).toEqual({ reason: true, giver: true, amount: true });
+  });
+});
+
+describe('Where the reason shows', () => {
+  it('[D3] Hisobot lists the reason beside the discount', async () => {
+    setClock(at('2026-09-28T12:00'));
+    await w.relogin();
+    const id = await sentOrder([[w.items.somsa, 5]]); // 40 000
+    await w.admin.post(`/api/orders/${id}/confirm`, {
+      discountAmount: 4000,
+      discountReason: 'Ofitsiant xatosi',
+      payments: [{ method: 'CASH', amount: 36000 }],
+    });
+    const report = await w.owner.get('/api/reports/daily?date=2026-09-28');
+    const row = report.ordersTable.find((r: any) => r.orderId === id);
+    expect({ discount: row?.discount, reason: row?.discountReason }).toEqual({ discount: '4000', reason: 'Ofitsiant xatosi' });
   });
 });

@@ -297,7 +297,10 @@ export function OrderPanel({
         </Row>
         {discount > 0 ? (
           <Row columns="1fr 130px">
-            <span>Chegirma</span>
+            <span className="min-w-0">
+              Chegirma
+              {order.discountReason ? <RowSub>{order.discountReason}</RowSub> : null}
+            </span>
             <RowMoney className="text-owed">−{formatMoney(discount)}</RowMoney>
           </Row>
         ) : null}

@@ -63,7 +63,7 @@ export interface Order {
   discountAmountSnapshot: number | null;
   serviceChargeSnapshot: number | null;
   totalSnapshot: number | null;
-  discountId: string | null;
+  discountReason: string | null;
   serviceChargeWaived: boolean;
   createdAt: string;
   updatedAt: string;
