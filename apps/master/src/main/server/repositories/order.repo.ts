@@ -213,7 +213,6 @@ export const orderRepo = {
     id: string,
     approverId: string,
     discountId: string | null,
-    serviceChargeWaived: boolean,
     tx?: Tx,
   ) {
     return (tx ?? getPrisma()).order.update({
@@ -232,7 +231,6 @@ export const orderRepo = {
           : {
               disconnect: true,
             },
-        serviceChargeWaived,
       },
     });
   },

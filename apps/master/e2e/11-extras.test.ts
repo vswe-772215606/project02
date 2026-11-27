@@ -58,13 +58,17 @@ describe('Billing edge cases', () => {
     expect(o.totalAmount, `lines: ${JSON.stringify(o.lines.map((l: any) => [l.nameSnapshot, l.quantity, l.price]))}`).toBe(18000);
   });
 
-  it('[issue 38] when the waive switch zeroes Xizmat haqi, the printed bill still adds up', async () => {
-    const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 2]]);
+  it('[issue 38] Xizmat haqi cannot be waived: it is charged, printed, and the bill adds up', async () => {
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 2]]); // 45 000 + 10 000
     await sendOrder(w.w1, id);
-    const closed = await w.admin.post(`/api/orders/${id}/confirm`, { waiveServiceCharge: true, payments: [{ method: 'CASH', amount: 45000 }] });
+    const waived = await w.admin.call('POST', `/api/orders/${id}/confirm`, { waiveServiceCharge: true, payments: [{ method: 'CASH', amount: 45000 }] });
+    const closed = await w.admin.post(`/api/orders/${id}/confirm`, { waiveServiceCharge: true, payments: [{ method: 'CASH', amount: 55000 }] });
     const bill = printer.billFor(id);
-    const sum = bill.lines.reduce((s, l) => s + l.amount, 0);
-    expect(sum, `printed: ${bill.lines.map((l) => `${l.name} ${l.amount}`).join(', ')}; Umumiy ${bill.umumiy}; Xizmat haqi booked ${closed.serviceChargeSnapshot}`).toBe(bill.umumiy);
+    const printed = bill.lines.reduce((s, l) => s + l.amount, 0);
+    expect(
+      { waived: waived.status, service: closed.serviceChargeSnapshot, total: closed.totalSnapshot, printed, umumiy: bill.umumiy },
+      JSON.stringify(waived.body),
+    ).toEqual({ waived: 400, service: 10000, total: 55000, printed: 55000, umumiy: 55000 });
   });
 });
 

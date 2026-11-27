@@ -49,7 +49,6 @@ const confirmSchema = z.object({
   // the service when the discount given is above 0.
   discountAmount: somAmountOrZero.nullable().optional(),
   discountReason: z.string().max(200).nullable().optional(),
-  waiveServiceCharge: z.boolean().optional(),
   payments: z.array(z.object({
     method: z.nativeEnum(PaymentMethod),
     amount: somAmountOrZero,
@@ -223,7 +222,6 @@ export const ordersController = {
         discountId: body.discountId ?? null,
         discountAmount: body.discountAmount ?? null,
         discountReason: body.discountReason ?? null,
-        waiveServiceCharge: body.waiveServiceCharge ?? false,
         payments: body.payments,
         debt: body.debt,
       }));

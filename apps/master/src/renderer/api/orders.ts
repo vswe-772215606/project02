@@ -16,7 +16,6 @@ export interface ConfirmBody {
   discountAmount?: number | null;
   /** Required when discountAmount > 0 (money rules D3); at most 200 characters. */
   discountReason?: string | null;
-  waiveServiceCharge?: boolean;
   payments: ConfirmPayment[];
   debt?: {
     debtorName: string;

@@ -744,7 +744,6 @@ export const orderService = {
     // Takes precedence over `discountId` when both are present.
     discountAmount?: number | null;
     discountReason?: string | null;
-    waiveServiceCharge?: boolean;
     payments: Array<{ method: PaymentMethod; amount: number | string; reference?: string }>;
     requestingUser: RequestingUser;
     debt?: {
@@ -780,7 +779,6 @@ export const orderService = {
       const totals = await billingService.computeTotals(order, {
         discountId: input.discountId ?? null,
         discountAmount: input.discountAmount ?? null,
-        serviceChargeWaived: input.waiveServiceCharge ?? false,
       });
 
       // A discount is never given without a reason (money rules D3). Checked
@@ -809,7 +807,6 @@ export const orderService = {
           order.id,
           input.requestingUser.id,
           input.discountId ?? null,
-          input.waiveServiceCharge ?? false,
           tx,
         );
         await orderRepo.applyTotals(order.id, {
@@ -844,7 +841,6 @@ export const orderService = {
             discountId: input.discountId ?? null,
             discountAmount: input.discountAmount ?? null,
             discountReason,
-            waiveServiceCharge: input.waiveServiceCharge ?? false,
             total: totalDue,
             paymentMethods: input.payments.map((p) => p.method),
           },

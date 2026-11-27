@@ -280,7 +280,7 @@ export const ordersRoutes: RouteHandler = (path, method, body) => {
       updatedAt: new Date().toISOString(),
       discountAmountSnapshot: confirmBody.discountAmount ?? 0,
       discountReason: confirmBody.discountReason ?? null,
-      serviceChargeSnapshot: confirmBody.waiveServiceCharge ? 0 : order.serviceChargeSnapshot,
+      serviceChargeSnapshot: order.serviceChargeSnapshot,
     };
     orders = orders.map((o) => (o.id === id ? closed : o));
     return json({ ...closed, billPrinted: true, printError: null });

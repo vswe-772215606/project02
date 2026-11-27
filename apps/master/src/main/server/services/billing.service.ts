@@ -16,10 +16,6 @@ import { settingsService } from './settings.service';
  * MenuItem rows with kind = SERVICE. The waiter adds them like any other
  * menu item; quantity typically = number of customers. They do not go to
  * the kitchen (filtered out of kitchen tickets).
- *
- * `serviceChargeWaived` parameter is accepted for backward compat with the
- * existing approve flow but is now effectively ignored — if the order has no
- * SERVICE lines, the service charge is naturally zero.
  */
 
 type OrderForBilling = {
@@ -64,7 +60,6 @@ export const billingService = {
       // never end up with a negative net food line. If both discountId and
       // discountAmount are passed, discountAmount wins (it's the new model).
       discountAmount?: number | string | null;
-      serviceChargeWaived: boolean;
     },
   ) {
     const activeLines = order.lines.filter((line) => !line.isCanceled);
@@ -106,9 +101,7 @@ export const billingService = {
     }
 
     const netFood = subtotal - discountAmount;
-    // serviceChargeWaived is accepted for backward compat. In the new model,
-    // the absence of SERVICE lines == zero service charge naturally.
-    const serviceCharge = opts.serviceChargeWaived ? 0 : serviceChargeFromLines;
+    const serviceCharge = serviceChargeFromLines;
     const total = netFood + serviceCharge;
 
     return {
