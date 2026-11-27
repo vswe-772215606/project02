@@ -311,6 +311,9 @@ model Order {
 
   subtotalSnapshot       Decimal?
   discountAmountSnapshot Decimal?
+  /// Why the discount was given (money rules D3). Confirm refuses a discount
+  /// above 0 without one; null on a bill with no discount.
+  discountReason         String?
   serviceChargeSnapshot  Decimal?
   serviceChargeWaived    Boolean     @default(false)
   totalSnapshot          Decimal?

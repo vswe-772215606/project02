@@ -14,6 +14,7 @@ beforeAll(async () => {
   // Osh ×2 (90 000) + Xizmat haqi ×3 (15 000), Chegirma 10 000 → Umumiy 95 000
   order = await sale(w, w.w1, [[w.items.osh, 2], [w.items.xizmat, 3]], {
     discountAmount: 10000,
+    discountReason: 'Doimiy mijoz',
     payments: [{ method: 'CASH', amount: 95000 }],
   });
 });

@@ -45,9 +45,10 @@ const updateLineQuantitySchema = z.object({
 
 const confirmSchema = z.object({
   discountId: z.string().min(1).nullable().optional(),
-  // Direct ad-hoc discount in so'm (admin types whatever they agreed with
-  // the customer). When present, takes precedence over discountId.
-  discountAmount: z.number().int().nonnegative().nullable().optional(),
+  // A typed so'm amount; no cap (money rules D3). The reason is required by
+  // the service when the discount given is above 0.
+  discountAmount: somAmountOrZero.nullable().optional(),
+  discountReason: z.string().max(200).nullable().optional(),
   waiveServiceCharge: z.boolean().optional(),
   payments: z.array(z.object({
     method: z.nativeEnum(PaymentMethod),
@@ -221,6 +222,7 @@ export const ordersController = {
         requestingUser: requester(req),
         discountId: body.discountId ?? null,
         discountAmount: body.discountAmount ?? null,
+        discountReason: body.discountReason ?? null,
         waiveServiceCharge: body.waiveServiceCharge ?? false,
         payments: body.payments,
         debt: body.debt,

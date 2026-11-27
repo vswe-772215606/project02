@@ -84,8 +84,8 @@ beforeAll(async () => {
   { const id = await openOrder(w.owner, w.nextTable(), [[w.items.somsa, 1]]); await sendOrder(w.owner, id);
     await w.admin.post(`/api/orders/${id}/confirm`, cash(8000)); }
   await Api.rawLoginPin(env.base, '8642');
-  // a discount above Maksimal; a count lower than the system expected
-  await sale(w, w.w1, [[w.items.osh, 4], [w.items.salat, 1]], { discountAmount: 150000, payments: [{ method: 'CASH', amount: 50000 }] });
+  // a large discount; a count lower than the system expected
+  await sale(w, w.w1, [[w.items.osh, 4], [w.items.salat, 1]], { discountAmount: 150000, discountReason: 'Egasining mehmoni', payments: [{ method: 'CASH', amount: 50000 }] });
   const osh = await env.prisma.menuItem.findUniqueOrThrow({ where: { id: w.items.osh } });
   await w.admin.post(`/api/stock/${w.items.osh}/count`, { countedQty: (osh.stockCount ?? 0) - 3 });
 

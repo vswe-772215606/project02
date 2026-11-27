@@ -492,6 +492,7 @@ describe('5. Chegirma', () => {
     serviceDiscountOrder = await sentOrder(w.w1, [[w.items.osh, 2], [w.items.xizmat, 1]]);
     const r = await w.admin.call('POST', confirmPath(serviceDiscountOrder), {
       discountAmount: 5_000,
+      discountReason: 'Doimiy mijoz',
       payments: [{ method: 'CASH', amount: 90_000 }],
     });
     expect(r.status, `confirm answered ${r.status} ${errText(r)}`).toBe(200);
@@ -526,6 +527,7 @@ describe('5. Chegirma', () => {
     compedOrder = await sentOrder(w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]]);
     const r = await w.admin.call('POST', confirmPath(compedOrder), {
       discountAmount: 45_000,
+      discountReason: 'Doimiy mijoz',
       payments: [{ method: 'CASH', amount: 5_000 }],
     });
     expect(r.status, `confirm answered ${r.status} ${errText(r)}`).toBe(200);
@@ -549,6 +551,7 @@ describe('5. Chegirma', () => {
     clampedOrder = await sentOrder(w.w1, [[w.items.osh, 1]]);
     const r = await w.admin.call('POST', confirmPath(clampedOrder), {
       discountAmount: 60_000,
+      discountReason: 'Doimiy mijoz',
       payments: [{ method: 'CASH', amount: 0 }],
     });
     record('discount above the food (60 000 on 45 000)', { status: r.status, error: r.body?.error ?? null, discount: r.body?.discountAmountSnapshot, total: r.body?.totalSnapshot });
@@ -585,7 +588,7 @@ describe('5. Chegirma', () => {
   it("preset 10 000 under Maksimal: POST /api/discounts then confirm with its id → Osh ×2 90 000 − 10 000 = 80 000, preset recorded on the bill", async () => {
     const preset = await w.admin.post('/api/discounts', { name: "O'n ming", value: 10_000 });
     presetOrder = await sentOrder(w.w1, [[w.items.osh, 2]]);
-    const r = await w.admin.call('POST', confirmPath(presetOrder), { discountId: preset.id, payments: [{ method: 'CASH', amount: 80_000 }] });
+    const r = await w.admin.call('POST', confirmPath(presetOrder), { discountId: preset.id, discountReason: 'Doimiy mijoz', payments: [{ method: 'CASH', amount: 80_000 }] });
     expect(r.status, `confirm with preset answered ${r.status} ${errText(r)}`).toBe(200);
     presetBill = r.body;
     const got = await w.admin.get(`/api/orders/${presetOrder}`);

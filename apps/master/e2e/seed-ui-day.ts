@@ -52,7 +52,7 @@ async function main() {
   const confirm = (id: string, body: any) => call(admin, 'POST', `/api/orders/${id}/confirm`, body);
 
   await confirm(await order(w1, [[osh, 2], [choy, 2], [xizmat, 2]]), { payments: [{ method: 'CASH', amount: 110000 }] });
-  await confirm(await order(w2, [[somsa, 5], [non, 2], [xizmat, 2]]), { discountAmount: 6000, payments: [{ method: 'CARD', amount: 50000 }] });
+  await confirm(await order(w2, [[somsa, 5], [non, 2], [xizmat, 2]]), { discountAmount: 6000, discountReason: 'Doimiy mijoz', payments: [{ method: 'CARD', amount: 50000 }] });
   await confirm(await order(w1, [[salat, 1], [choy, 1], [xizmat, 1]]), { payments: [{ method: 'DEBT', amount: 30000 }], debt: { debtorName: 'Dilshod' } });
   await call(admin, 'POST', `/api/stock/${somsa}/restock`, { qty: 20, paidUzs: 80000 });
   await call(admin, 'POST', '/api/expenses', { amount: 40000, reason: 'Gaz', occurredAt: new Date().toISOString() });

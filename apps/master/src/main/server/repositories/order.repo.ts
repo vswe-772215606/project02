@@ -197,6 +197,7 @@ export const orderRepo = {
     totals: {
       subtotalSnapshot: Prisma.Decimal | string | number | null;
       discountAmountSnapshot: Prisma.Decimal | string | number | null;
+      discountReason?: string | null;
       serviceChargeSnapshot: Prisma.Decimal | string | number | null;
       totalSnapshot: Prisma.Decimal | string | number | null;
     },

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { MenuItemKind, OrderStatus, PaymentMethod, Prisma, UserRole } from '@prisma/client';
 import { toClientLine } from '../lib/client-order-line';
+import { discountReasonFor } from '../lib/bill-math';
 import { Errors } from '../lib/errors';
 import { deferAfterCommit, deferEmit, flushAfterCommit, flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { alertService } from './alert.service';
@@ -742,6 +743,7 @@ export const orderService = {
     // Direct ad-hoc discount amount in so'm, entered at confirm time.
     // Takes precedence over `discountId` when both are present.
     discountAmount?: number | null;
+    discountReason?: string | null;
     waiveServiceCharge?: boolean;
     payments: Array<{ method: PaymentMethod; amount: number | string; reference?: string }>;
     requestingUser: RequestingUser;
@@ -781,6 +783,11 @@ export const orderService = {
         serviceChargeWaived: input.waiveServiceCharge ?? false,
       });
 
+      // A discount is never given without a reason (money rules D3). Checked
+      // against the discount actually given — the typed amount clamped to the
+      // food — so a discount on a service-only bill needs none.
+      const discountReason = discountReasonFor(totals.discountAmount.toNumber(), input.discountReason);
+
       const totalPaid = input.payments.reduce((sum, p) => sum + decimalToInt(p.amount), 0);
       const totalDue = totals.total.toNumber();
       if (totalPaid !== totalDue) {
@@ -810,6 +817,7 @@ export const orderService = {
           discountAmountSnapshot: totals.discountAmount,
           serviceChargeSnapshot: totals.serviceCharge,
           totalSnapshot: totals.total,
+          discountReason,
         }, tx);
 
         await paymentRepo.createMany(order.id, input.payments, tx);
@@ -835,6 +843,7 @@ export const orderService = {
             orderId: order.id,
             discountId: input.discountId ?? null,
             discountAmount: input.discountAmount ?? null,
+            discountReason,
             waiveServiceCharge: input.waiveServiceCharge ?? false,
             total: totalDue,
             paymentMethods: input.payments.map((p) => p.method),

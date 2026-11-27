@@ -265,7 +265,7 @@ beforeAll(async () => {
   setClock(at(`${D}T11:30`));
   await sale(w, w.w2, [[w.items.osh, 2], [w.items.choy, 2]], { payments: [{ method: 'DEBT', amount: 100000 }], debt: { debtorName: 'Karim aka' } });
   setClock(at(`${D}T11:40`));
-  await sale(w, w.w1, [[w.items.osh, 2], [w.items.xizmat, 1]], { discountAmount: 10000, payments: [{ method: 'CASH', amount: 85000 }] });
+  await sale(w, w.w1, [[w.items.osh, 2], [w.items.xizmat, 1]], { discountAmount: 10000, discountReason: 'Doimiy mijoz', payments: [{ method: 'CASH', amount: 85000 }] });
   setClock(at(`${D}T11:50`));
   L0 = await ledger(D);
 

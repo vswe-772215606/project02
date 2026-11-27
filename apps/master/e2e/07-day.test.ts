@@ -42,7 +42,7 @@ beforeAll(async () => {
   setClock(at(`${D}T10:00`));
   await sale(w, w.w1, [[w.items.osh, 2], [w.items.choy, 2], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 110000 }] });
   setClock(at(`${D}T11:00`));
-  await sale(w, w.w2, [[w.items.somsa, 5], [w.items.non, 2], [w.items.xizmat, 2]], { discountAmount: 6000, payments: [{ method: 'CARD', amount: 50000 }] });
+  await sale(w, w.w2, [[w.items.somsa, 5], [w.items.non, 2], [w.items.xizmat, 2]], { discountAmount: 6000, discountReason: 'Doimiy mijoz', payments: [{ method: 'CARD', amount: 50000 }] });
   setClock(at(`${D}T12:00`));
   await sale(w, w.w1, [[w.items.salat, 1], [w.items.choy, 1], [w.items.xizmat, 1]], { payments: [{ method: 'DEBT', amount: 30000 }], debt: { debtorName: 'Dilshod' } });
   setClock(at(`${D}T13:00`));
