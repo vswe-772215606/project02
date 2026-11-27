@@ -856,6 +856,9 @@ export const orderService = {
         // Owner alerts — queued here, fired last: after the commit, the emits
         // and the print. A large discount and/or a nasiya sale are the two
         // confirm-time events worth pushing immediately.
+        // Re-read once: the receipt prints from it, and approvedBy names who gave
+        // the discount for the owner's alert (money rules §3.8).
+        const closed = await getOrderOrThrow(order.id, tx);
         const orderNumber = order.id.slice(-6).toUpperCase();
         deferAfterCommit(() =>
           alertService.largeDiscount({
@@ -863,6 +866,8 @@ export const orderService = {
             discount: totals.discountAmount.toNumber(),
             total: totalDue,
             waiterName: order.waiter?.fullName ?? null,
+            reason: discountReason,
+            givenBy: closed.approvedBy?.fullName ?? null,
           }),
         );
         if (debtPayment && input.debt) {
@@ -873,7 +878,7 @@ export const orderService = {
           );
         }
 
-        return getOrderOrThrow(order.id, tx);
+        return closed;
       }, { timeout: 30_000, maxWait: 10_000 });
 
       // The sale is committed; what follows is ordered on purpose. A transaction

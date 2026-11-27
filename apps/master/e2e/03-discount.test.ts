@@ -105,4 +105,20 @@ describe('Chegirma', () => {
     spy.mockRestore();
     expect(alerts.length).toBe(1);
   });
+
+  it('[D3] the large-discount alert names the reason and who gave it', async () => {
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage');
+    const id = await sentOrder([[w.items.osh, 2]]); // 90 000
+    await w.admin.post(`/api/orders/${id}/confirm`, {
+      discountAmount: 60000,
+      discountReason: 'Egasining mehmoni',
+      payments: [{ method: 'CASH', amount: 30000 }],
+    });
+    const alert = spy.mock.calls.map((c) => String(c[0])).find((t) => t.includes('chegirma')) ?? '';
+    spy.mockRestore();
+    expect(
+      { reason: alert.includes('Sabab: Egasining mehmoni'), giver: alert.includes('Bergan: Admin'), amount: alert.includes('Chegirma: <b>60 000</b>') },
+      alert,
+    ).toEqual({ reason: true, giver: true, amount: true });
+  });
 });

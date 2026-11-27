@@ -30,6 +30,15 @@ import { settingsService } from './settings.service';
 // with the bill the same money was printed on.
 const money = formatUZS;
 
+/**
+ * Every alert is sent with parse_mode HTML, so typed text — a discount reason,
+ * a name — must not be read as markup: a stray "<" makes Telegram refuse the
+ * whole message and the owner hears nothing.
+ */
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 /** Boolean setting that defaults to `fallback` when the key is missing/blank. */
 function boolSetting(key: string, fallback: boolean): boolean {
   const raw = settingsService.get(key);
@@ -74,21 +83,30 @@ async function send(text: string): Promise<void> {
 }
 
 export const alertService = {
-  /** Discount applied at confirm, alerts only when >= alert_discount_threshold. */
+  /**
+   * Discount applied at confirm, alerts only when >= alert_discount_threshold.
+   * The discount has no cap (money rules D3), so this is its control: it says
+   * why, and who gave it (§3.8).
+   */
   async largeDiscount(p: {
     orderNumber: string;
     discount: number;
     total: number;
     waiterName: string | null;
+    reason: string | null;
+    givenBy: string | null;
   }): Promise<void> {
     const threshold = settingsService.getInt('alert_discount_threshold', 50_000);
     if (p.discount <= 0 || p.discount < threshold) return;
-    const who = p.waiterName ? `\nOfitsiant: ${p.waiterName}` : '';
-    await send(
-      `🏷 <b>Katta chegirma qo'llanildi</b>\n` +
-        `Buyurtma #${p.orderNumber}\n` +
-        `Chegirma: <b>${money(p.discount)}</b> so'm  (jami: ${money(p.total)} so'm)${who}`,
-    );
+    const lines = [
+      `🏷 <b>Katta chegirma qo'llanildi</b>`,
+      `Buyurtma #${p.orderNumber}`,
+      `Chegirma: <b>${money(p.discount)}</b> so'm  (jami: ${money(p.total)} so'm)`,
+    ];
+    if (p.reason) lines.push(`Sabab: ${escapeHtml(p.reason)}`);
+    if (p.givenBy) lines.push(`Bergan: ${escapeHtml(p.givenBy)}`);
+    if (p.waiterName) lines.push(`Ofitsiant: ${escapeHtml(p.waiterName)}`);
+    await send(lines.join('\n'));
   },
 
   /** A bill was closed with a DEBT (nasiya) payment. Always alerts. */

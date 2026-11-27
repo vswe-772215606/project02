@@ -85,3 +85,31 @@ describe('alertService: waiting for Telegram', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('alertService.largeDiscount (money rules §3.8)', () => {
+  beforeAll(async () => {
+    await import('./telegram-bot.service');
+  });
+
+  afterEach(() => {
+    telegram.sendMessage.mockReset();
+  });
+
+  const big = { orderNumber: 'K3J9AB', discount: 60000, total: 30000, waiterName: 'Aziz', givenBy: 'Admin' };
+
+  it('names the reason and who gave the discount', async () => {
+    telegram.sendMessage.mockResolvedValue(undefined);
+    await alertService.largeDiscount({ ...big, reason: 'Egasining mehmoni' });
+    const text = telegram.sendMessage.mock.calls[0]?.[0] ?? '';
+    expect(text).toContain("Chegirma: <b>60 000</b> so'm");
+    expect(text).toContain('Sabab: Egasining mehmoni');
+    expect(text).toContain('Bergan: Admin');
+    expect(text).toContain('Ofitsiant: Aziz');
+  });
+
+  it('escapes typed text, so Telegram does not refuse the message', async () => {
+    telegram.sendMessage.mockResolvedValue(undefined);
+    await alertService.largeDiscount({ ...big, reason: "Mehmon <VIP> & do'st" });
+    expect(telegram.sendMessage.mock.calls[0]?.[0]).toContain("Sabab: Mehmon &lt;VIP&gt; &amp; do'st");
+  });
+});
