@@ -13,12 +13,14 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { confirmBlocker } from '@/lib/ticket-gate';
 import { debtsApi } from '@/api/debts';
 import type { ConfirmBody, Order, PaymentMethod } from '@/api/orders';
 import { addLeg as addLegTo, removeLeg as removeLegFrom, setLegAmount, toPayments, type Leg } from '@/lib/payment-legs';
 
 /** Which field the middle of the panel is currently driving. `null` = the line list. */
-type Editing = { kind: 'discount' } | { kind: 'payment'; index: number } | { kind: 'debtor' } | null;
+type Editing = { kind: 'discount' } | { kind: 'payment'; index: number } | { kind: 'debtor' } | { kind: 'reason' } | null;
 
 /** One person, folded together from however many debts they already carry. */
 type Debtor = { name: string; phone: string | null; outstanding: number; lastAt: string };
@@ -99,6 +101,7 @@ export function OrderTicket({
   onConfirm: (body: ConfirmBody) => void;
 }) {
   const [discount, setDiscount] = useState(0);
+  const [discountReason, setDiscountReason] = useState('');
   const [legs, setLegs] = useState<Leg[]>([{ method: 'CASH', amount: order.totalAmount }]);
   // The seeded CASH leg is the balancing leg — it absorbs whatever the other
   // methods do not cover.
@@ -168,6 +171,7 @@ export function OrderTicket({
   const balanced = paid === due;
   const hasDebtLeg = legs.some((leg) => leg.method === 'DEBT' && leg.amount > 0);
   const needsDebtor = hasDebtLeg && debtorName.trim().length === 0;
+  const blocker = confirmBlocker({ discount, discountReason, needsDebtor });
 
   // Only fetched once a nasiya leg exists — the vast majority of confirms are
   // cash and never touch the debt ledger. Same key as the unfiltered Qarzlar
@@ -232,10 +236,21 @@ export function OrderTicket({
     setTypingNewDebtor(true);
   };
 
+  // Leaving the discount with no reason goes straight to the reason: the bill
+  // cannot close without one (D3), as a nasiya cannot without a debtor.
+  const finishEditing = () => {
+    if (editing?.kind === 'discount' && discount > 0 && discountReason.trim() === '') {
+      setEditing({ kind: 'reason' });
+      return;
+    }
+    setEditing(null);
+  };
+
   const submit = () => {
     const name = debtorName.trim();
     onConfirm({
       discountAmount: discount > 0 ? discount : null,
+      discountReason: discount > 0 ? discountReason.trim() : null,
       payments: toPayments(legs),
       ...(hasDebtLeg && name
         ? { debt: { debtorName: name, ...(debtorPhone ? { debtorPhone } : {}) } }
@@ -265,17 +280,43 @@ export function OrderTicket({
               Farq: {formatMoney(due - paid)} so'm
             </div>
           ) : null}
+          {blocker ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{blocker}</div> : null}
           <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
             <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">To'lanadi</span>
             <span className="text-[22px] font-semibold tabular-nums">{formatMoney(due)}</span>
           </div>
-          <Button size="action" className="w-full" disabled={!balanced || needsDebtor || submitting} onClick={submit}>
+          <Button size="action" className="w-full" disabled={!balanced || blocker !== null || submitting} onClick={submit}>
             {submitting ? 'Saqlanmoqda…' : 'TASDIQLASH'}
           </Button>
         </Seam>
       }
     >
-      {editing?.kind === 'debtor' ? (
+      {editing?.kind === 'reason' ? (
+        <div className="flex min-h-[152px] flex-1 flex-col gap-seam">
+          <RowHeader className="shrink-0">Chegirma sababi</RowHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-seam bg-field-raised p-seam">
+            <Input
+              autoFocus
+              maxLength={200}
+              value={discountReason}
+              onChange={(event) => setDiscountReason(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  setEditing(null);
+                }
+              }}
+              placeholder="Masalan: doimiy mijoz"
+              aria-label="Chegirma sababi"
+            />
+            <div className="flex flex-1 items-end">
+              <Button className="w-full" onClick={() => setEditing(null)}>
+                Tayyor
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : editing?.kind === 'debtor' ? (
         <div className="flex min-h-0 flex-1 flex-col gap-seam">
           <RowHeader className="shrink-0">
             {typingNewDebtor ? 'Yangi qarzdor' : 'Qarzdorni tanlang'}
@@ -347,11 +388,11 @@ export function OrderTicket({
         /* `overflow-auto` is the fix for the clipping: the pad is a fixed
            270px and this column shrinks by 48px for every payment leg above
            it, so on a short panel the bottom row used to be cut in half. */
-        <div className="flex min-h-0 flex-1 flex-col gap-seam overflow-auto bg-field-raised p-seam">
+        <div className="flex min-h-[152px] flex-1 flex-col gap-seam overflow-auto bg-field-raised p-seam">
           <AmountField
             value={editingValue}
             onChange={setEditingValue}
-            onDone={() => setEditing(null)}
+            onDone={finishEditing}
             label={editingLabel}
             showKeypad={showPad}
           />
@@ -370,7 +411,7 @@ export function OrderTicket({
           >
             {showPad ? 'Raqam panelini yashirish' : 'Raqam paneli'}
           </Button>
-          <Button variant="outline" className="w-full shrink-0" onClick={() => setEditing(null)}>
+          <Button variant="outline" className="w-full shrink-0" onClick={finishEditing}>
             Tayyor
           </Button>
         </div>
@@ -392,11 +433,20 @@ export function OrderTicket({
         </div>
       )}
 
-      <Seam className="shrink-0 content-start">
+      <Seam className="min-h-0 content-start overflow-auto">
         <Row columns="1fr 130px" onClick={() => setEditing({ kind: 'discount' })}>
           <span>Chegirma</span>
           <RowMoney>{formatMoney(discount)}</RowMoney>
         </Row>
+
+        {discount > 0 ? (
+          <Row columns="1fr 1fr" onClick={() => setEditing({ kind: 'reason' })}>
+            <span>Sabab</span>
+            <span className={cn('min-w-0 truncate text-right font-semibold', !discountReason.trim() && 'text-owed')}>
+              {discountReason.trim() || 'Yozilmagan'}
+            </span>
+          </Row>
+        ) : null}
 
         {/* A discount never touches the service charge — that is the waiter's
             pay and is meant to survive a comped meal. Without this row a fully
@@ -451,12 +501,6 @@ export function OrderTicket({
               {debtorName.trim() || 'Tanlanmagan'}
             </span>
           </Row>
-        ) : null}
-
-        {needsDebtor ? (
-          <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">
-            Qarzdorni tanlang
-          </div>
         ) : null}
 
         <div className="flex gap-seam bg-field px-pad py-2">
