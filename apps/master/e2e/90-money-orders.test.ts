@@ -625,16 +625,19 @@ describe('5. Chegirma', () => {
     expect.soft({ status: o.status, payments: await paymentRows(id) }, 'bill after the refusal').toEqual({ status: 'SENT', payments: [] });
   });
 
-  it('[issue 15 / §11 #2] ad-hoc 150 000 above Maksimal 100 000 is refused, as the setting promises', async () => {
+  it('[D3] ad-hoc 150 000 on a 200 000 bill (above Maksimal 100 000) is not capped: with a reason it closes at 50 000', async () => {
     const id = await sentOrder(w.w1, [[w.items.osh, 4], [w.items.salat, 1]]); // 180 000 + 20 000 = 200 000
-    const r = await w.admin.call('POST', confirmPath(id), { discountAmount: 150_000, payments: [{ method: 'CASH', amount: 50_000 }] });
+    const r = await w.admin.call('POST', confirmPath(id), {
+      discountAmount: 150_000,
+      discountReason: 'Egasining mehmoni',
+      payments: [{ method: 'CASH', amount: 50_000 }],
+    });
     const o = await w.admin.get(`/api/orders/${id}`);
-    const max = (await w.admin.get('/api/settings')).max_discount_amount;
-    expect.soft(r.status, `Maksimal = ${max}; a typed 150 000 discount on a 200 000 bill was answered ${r.status} ${errText(r)}`).toBe(400);
+    expect.soft(r.status, `a typed 150 000 discount with a reason was answered ${r.status} ${errText(r)}`).toBe(200);
     expect.soft(
-      { status: o.status, discount: o.discountAmountSnapshot, payments: await paymentRows(id) },
-      'the bill after the attempt',
-    ).toEqual({ status: 'SENT', discount: null, payments: [] });
+      { status: o.status, discount: o.discountAmountSnapshot, total: o.totalSnapshot, payments: await paymentRows(id) },
+      'the bill after the confirm',
+    ).toEqual({ status: 'CLOSED', discount: 150_000, total: 50_000, payments: [{ method: 'CASH', amount: 50_000 }] });
   });
 });
 
