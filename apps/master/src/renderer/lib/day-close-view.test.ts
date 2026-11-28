@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeHeadLine, closeInputError, closeView, closedByLine, farqText, reportLine } from './day-close-view';
+import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, farqText, followToday, reportLine } from './day-close-view';
 
 const base = { opening: 200000, typedOpening: null, movement: 70000, counted: 250000, countedTyped: true, carryOver: 100000 };
 
@@ -64,5 +64,26 @@ describe('how a saved close reads', () => {
   });
   it('who and when', () => {
     expect(closedByLine('x', 'Admin', () => '29.09.2026 23:10')).toBe('23:10 · Admin');
+  });
+});
+
+describe('closesDayLine (a morning count of a forgotten night)', () => {
+  it('names the previous day when the close is not of today', () => {
+    expect(closesDayLine('2026-11-29', '2026-11-28')).toBe("Kechagi kun (28.11) yopiladi — tungi sanoq qilinmagan");
+  });
+  it('says nothing when the close is of today', () => {
+    expect(closesDayLine('2026-11-29', '2026-11-29')).toBeNull();
+  });
+});
+
+describe('followToday (Kunlik moliya across 05:00)', () => {
+  it('a screen showing today follows the trading day when it rolls over', () => {
+    expect(followToday({ picked: '2026-11-28', lastToday: '2026-11-28', today: '2026-11-29' })).toBe('2026-11-29');
+  });
+  it('a date the admin picked stays', () => {
+    expect(followToday({ picked: '2026-11-20', lastToday: '2026-11-28', today: '2026-11-29' })).toBe('2026-11-20');
+  });
+  it('nothing moves while the day is the same', () => {
+    expect(followToday({ picked: '2026-11-28', lastToday: '2026-11-28', today: '2026-11-28' })).toBe('2026-11-28');
   });
 });

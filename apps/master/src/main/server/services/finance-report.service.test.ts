@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   findById: vi.fn<(id: string) => Promise<unknown>>(),
   findByDay: vi.fn<(day: string) => Promise<unknown>>(),
   markReportSent: vi.fn<(id: string, at: Date) => Promise<boolean>>(),
+  unreported: vi.fn<(from: string, to: string) => Promise<unknown[]>>(),
   upsert: vi.fn<(key: string, value: string) => Promise<void>>(),
   figuresCorrected: false,
   ledger: { sales: { closedCount: 0 }, money: { kirim: { naqd: '0', karta: '0', jami: '0' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } },
@@ -41,7 +42,7 @@ vi.mock('./day-close.service', () => ({
   dayCloseService: { figures: async () => ({ cashIn: 45000, cashOut: 0, expected: 145000, diff: -5000, handedOver: 100000, corrected: m.figuresCorrected }) },
 }));
 vi.mock('../repositories/dayClose.repo', () => ({
-  dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent },
+  dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent, unreported: m.unreported },
 }));
 vi.mock('../repositories/setting.repo', () => ({ settingRepo: { upsert: m.upsert } }));
 vi.mock('../repositories/user.repo', () => ({
@@ -71,6 +72,7 @@ beforeEach(() => {
   m.findById.mockReset().mockResolvedValue(close());
   m.findByDay.mockReset().mockResolvedValue(null);
   m.markReportSent.mockReset().mockResolvedValue(true);
+  m.unreported.mockReset().mockResolvedValue([]);
   m.upsert.mockReset().mockResolvedValue(undefined);
 });
 
@@ -334,6 +336,21 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     expect(m.markReportSent).toHaveBeenCalledTimes(1);
     expect(metadata()).toEqual([{ date: '2026-11-14', kind: 'closed', channel: 'telegram' }]);
     expect(marker()).toEqual(['2026-11-14']);
+  });
+
+  it('K1: a morning close of a day already marked done still sends its close report, once, and never a second "Kun yopilmadi"', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-20');
+    // The 05:20 count of 20.11 (made on 21.11), whose report failed at the close.
+    const morning = close({ id: 'close-am', day: '2026-11-20', closedAt: new Date('2026-11-21T00:20:00Z') });
+    m.unreported.mockResolvedValueOnce([morning]).mockResolvedValue([]);
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-21T00:40:00Z'));
+    await financeReportService.runOwnerDayReports(new Date('2026-11-21T00:41:00Z'));
+    expect(m.unreported).toHaveBeenCalledWith('2026-11-14', '2026-11-20');
+    expect(m.sendMessage).toHaveBeenCalledTimes(1);
+    expect(m.sendMessage.mock.calls[0]![0].startsWith('<b>Kun yopilmadi</b>')).toBe(false);
+    expect(m.markReportSent).toHaveBeenCalledWith('close-am', expect.any(Date));
+    expect(marker()).toEqual([]);
   });
 
   it('a close already reported sends the late update only when money moved after the count', async () => {

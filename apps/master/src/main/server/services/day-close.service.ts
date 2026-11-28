@@ -11,10 +11,10 @@
  * global client), and inside the transaction only `tx` is used.
  */
 import { Prisma } from '@prisma/client';
-import { closeFigures, closeInputError, stampWithin } from '../lib/day-close';
+import { closeDayFor, closeFigures, closeInputError, stampWithin } from '../lib/day-close';
 import { Errors } from '../lib/errors';
 import { getPrisma } from '../lib/prisma';
-import { tradingDayOf, tradingDayRange } from '../lib/time';
+import { shiftTradingDay, tradingDayOf, tradingDayRange } from '../lib/time';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { expenseRepo } from '../repositories/expense.repo';
 import { orderRepo } from '../repositories/order.repo';
@@ -73,18 +73,29 @@ async function unpaidWaiters(): Promise<{ rows: UnpaidRow[]; total: number }> {
   return { rows, total: rows.reduce((sum, r) => sum + Number(r.owed), 0) };
 }
 
+/** The trading day a count made at `now` closes (`closeDayFor`): the previous day's close is read here. */
+async function closesDayAt(now: Date): Promise<string> {
+  const yesterday = shiftTradingDay(tradingDayOf(now), -1);
+  return closeDayFor(now, (await dayCloseRepo.findByDay(yesterday)) !== null);
+}
+
 export const dayCloseService = {
-  /** What a close made now would say. Never inside a transaction (one connection). */
+  /**
+   * What a close made now would say. Never inside a transaction (one connection). `day` is the
+   * current trading day; `closesDay` is the day the count would close (the previous one for a
+   * morning count of a forgotten night, K1).
+   */
   async preview(now = new Date()) {
     const day = tradingDayOf(now);
+    const closesDay = await closesDayAt(now);
     const previous = await dayCloseRepo.latest();
-    const alreadyClosed = previous?.day === day;
-    const windowStart = previous ? previous.closedAt : tradingDayRange(day).start;
-    const { cashIn, cashOut } = await windowCash(windowStart, now, day);
+    const alreadyClosed = previous?.day === closesDay;
+    const windowStart = previous ? previous.closedAt : tradingDayRange(closesDay).start;
+    const { cashIn, cashOut } = await windowCash(windowStart, now, closesDay);
     const opening = previous ? Number(previous.carryOver) : null;
     const [unpaid, openOrders] = await Promise.all([unpaidWaiters(), orderRepo.countOpen()]);
     return {
-      day, alreadyClosed, firstClose: !previous, windowStart: windowStart.toISOString(),
+      day, closesDay, alreadyClosed, firstClose: !previous, windowStart: windowStart.toISOString(),
       opening: opening === null ? null : String(opening),
       cashIn: String(cashIn), cashOut: String(cashOut), movement: String(cashIn - cashOut),
       expected: opening === null ? null : String(opening + cashIn - cashOut),
@@ -97,7 +108,7 @@ export const dayCloseService = {
     // The count's moment ends the window, stamped here by the server. Everything
     // after it — a bill committing a millisecond later included — is the next close's.
     const closedAt = new Date();
-    const day = tradingDayOf(closedAt);
+    const day = await closesDayAt(closedAt);
     const previous = await dayCloseRepo.latest();
     if (previous?.day === day) throw Errors.DayAlreadyClosed();
     // A clock set back after the last count would date this one before it: its window would end

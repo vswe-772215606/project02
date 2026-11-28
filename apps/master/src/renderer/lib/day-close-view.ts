@@ -103,6 +103,25 @@ export function closeHeadLine(day: string, firstClose: boolean): string {
   return `${d}.${m}.${y} · ${firstClose ? 'kun boshidan' : 'oldingi sanoqdan beri'}`;
 }
 
+/**
+ * The one line the close form shows when the count will close the previous trading day (a morning
+ * count of a forgotten night): `Kechagi kun (28.11) yopiladi — tungi sanoq qilinmagan`. Null when the
+ * close is of today. `day` and `closesDay` are the server's preview fields.
+ */
+export function closesDayLine(day: string, closesDay: string): string | null {
+  if (closesDay === day) return null;
+  const [, m, d] = closesDay.split('-');
+  return `Kechagi kun (${d}.${m}) yopiladi — tungi sanoq qilinmagan`;
+}
+
+/**
+ * The date Kunlik moliya shows after the clock moved: a screen that showed the trading day of its last
+ * look (`lastToday`) follows the new one at 05:00; a date the admin picked stays.
+ */
+export function followToday(p: { picked: string; lastToday: string; today: string }): string {
+  return p.picked === p.lastToday ? p.today : p.picked;
+}
+
 /** The server's answer to a close, as far as the owner's report goes (`PENDING` is a report still going out). */
 export type ReportOutcome = 'SENT' | 'BOT_OFF' | 'FAILED' | 'OFF' | 'PENDING';
 

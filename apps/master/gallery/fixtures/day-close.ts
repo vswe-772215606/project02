@@ -9,6 +9,8 @@ import { dayKey, daysAgo, errorJson, json, splitPath, type RouteHandler } from '
  *   today, default         not closed, a LATER close (Ertalab kassada 200 000 from the last count), two waiters
  *                          with unpaid Qoldiq and 1 open order — type a Sanaldi below 1 280 750 for a shortage
  *   today, ?dayClose=first not closed, the FIRST close ever (Ertalab kassada is typed)
+ *   today, ?dayClose=morning yesterday has no close: a count now closes YESTERDAY (the form says
+ *                          "Kechagi kun (DD.MM) yopiladi — tungi sanoq qilinmagan")
  *   yesterday              closed, Farq 0 "To'g'ri", marked Tuzatildi, the latest close (Sanoqni tuzatish offered)
  *   2 days ago             closed with a shortage, report not yet sent, not the latest
  *   3 days ago             closed with unpaid waiter Qoldiq 35 000
@@ -19,9 +21,12 @@ import { dayKey, daysAgo, errorJson, json, splitPath, type RouteHandler } from '
 
 const params = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
 const FIRST_CLOSE = params.get('dayClose') === 'first';
+const MORNING = params.get('dayClose') === 'morning';
 const REPORT = params.get('report') === 'off' ? ('OFF' as const) : ('SENT' as const);
 
 const TODAY = dayKey(0);
+// The day a count made now closes (the server's `closesDay`).
+const CLOSES_DAY = MORNING ? dayKey(1) : TODAY;
 const OPENING = 200000;
 // The window runs from the last count to now, so the default fixture takes the day's own naqd figures: the
 // Kassa panel beside this form shows the same Kirim (naqd) and Chiqim (naqd). 200 000 + 1 765 750 - 685 000 = 1 280 750.
@@ -70,8 +75,8 @@ const closes = new Map<string, Stored>(
   FIRST_CLOSE
     ? []
     : [
-        // Farq 0, then an expense entered after the count moved Kutilgan: Tuzatildi.
-        stored(1, { opening: 120000, cashIn: 190000, cashOut: 50000, counted: 260000, carryOver: 200000, expectedAtClose: 270000, unpaid: 0, sent: true }),
+        // Farq 0, then an expense entered after the count moved Kutilgan: Tuzatildi. (None with ?dayClose=morning.)
+        ...(MORNING ? [] : [stored(1, { opening: 120000, cashIn: 190000, cashOut: 50000, counted: 260000, carryOver: 200000, expectedAtClose: 270000, unpaid: 0, sent: true })]),
         // A shortage of 20 000, the owner's report not sent yet.
         stored(2, { opening: 100000, cashIn: 130000, cashOut: 40000, counted: 170000, carryOver: 120000, expectedAtClose: 190000, unpaid: 0, sent: false }),
         // Closed with waiters' Qoldiq of 35 000 unpaid.
@@ -92,9 +97,10 @@ function preview(): DayClosePreview {
   const opening = FIRST_CLOSE ? null : OPENING;
   return {
     day: TODAY,
-    alreadyClosed: closes.has(TODAY),
+    closesDay: CLOSES_DAY,
+    alreadyClosed: closes.has(CLOSES_DAY),
     firstClose: FIRST_CLOSE,
-    windowStart: daysAgo(1, 23, 10),
+    windowStart: MORNING ? daysAgo(2, 23, 10) : daysAgo(1, 23, 10),
     opening: opening === null ? null : String(opening),
     cashIn: String(CASH_IN),
     cashOut: String(cashOut),
@@ -132,7 +138,7 @@ export const dayCloseRoutes: RouteHandler = (path, method, body) => {
   }
 
   if (method === 'POST' && base === '/api/day-close') {
-    if (closes.has(TODAY)) return errorJson('DAY_ALREADY_CLOSED', 'Bu kun allaqachon yopilgan', 409);
+    if (closes.has(CLOSES_DAY)) return errorJson('DAY_ALREADY_CLOSED', 'Bu kun allaqachon yopilgan', 409);
     const p = preview();
     const counted = Number(body.counted);
     const carryOver = Number(body.carryOver);
@@ -147,7 +153,7 @@ export const dayCloseRoutes: RouteHandler = (path, method, body) => {
     }
     const close: Stored = {
       id: `dc-${Date.now()}`,
-      day: TODAY,
+      day: CLOSES_DAY,
       windowStart: p.windowStart,
       closedAt: new Date().toISOString(),
       closedBy: { id: 'u-owner', fullName: 'Dilshod Yusupov' },
@@ -161,7 +167,7 @@ export const dayCloseRoutes: RouteHandler = (path, method, body) => {
       reportSentAt: REPORT === 'SENT' ? new Date().toISOString() : null,
       firstClose: FIRST_CLOSE,
     };
-    closes.set(TODAY, close);
+    closes.set(CLOSES_DAY, close);
     return json({ close: toDto(close), report: REPORT }, 201);
   }
 

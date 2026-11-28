@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeFigures, closeInputError, reportDaysDue, stampWithin } from './day-close';
+import { closeDayFor, closeFigures, closeInputError, reportDaysDue, stampWithin } from './day-close';
 
 describe('closeFigures (money rules §3.3)', () => {
   it('a shortage: 200 000 in the morning, 110 000 in, 40 000 out, 250 000 counted', () => {
@@ -106,5 +106,25 @@ describe('stampWithin (a correction is booked inside its count and its day)', ()
     const wide = new Date('2026-09-27T23:00:00+05:00');
     const first = new Date(dayStart.getTime());
     expect(stampWithin({ at: new Date('2026-09-28T12:00:00+05:00'), closedAt: first, windowStart: wide, dayStart }).getTime()).toBe(dayStart.getTime());
+  });
+});
+
+describe('closeDayFor (a morning count closes the day it belongs to)', () => {
+  const t = (hhmm: string) => new Date(`2026-11-29T${hhmm}:00+05:00`);
+  it('04:59 is still the night of the previous trading day: that day, whatever its close', () => {
+    expect(closeDayFor(t('04:59'), false)).toBe('2026-11-28');
+    expect(closeDayFor(t('04:59'), true)).toBe('2026-11-28');
+  });
+  it('05:00 and 11:59 with no close of the previous day: the count is that day\'s close', () => {
+    expect(closeDayFor(t('05:00'), false)).toBe('2026-11-28');
+    expect(closeDayFor(t('11:59'), false)).toBe('2026-11-28');
+  });
+  it('05:00 and 11:59 when the previous day is closed: today, as before', () => {
+    expect(closeDayFor(t('05:00'), true)).toBe('2026-11-29');
+    expect(closeDayFor(t('11:59'), true)).toBe('2026-11-29');
+  });
+  it('from 12:00 on it is always today', () => {
+    expect(closeDayFor(t('12:00'), false)).toBe('2026-11-29');
+    expect(closeDayFor(t('23:59'), false)).toBe('2026-11-29');
   });
 });

@@ -14,6 +14,7 @@ import { settingsService } from './settings.service';
 import { telegramBotService, type DeliveryResult } from './telegram-bot.service';
 import {
   clockToTradingMinutes,
+  shiftTradingDay,
   tradingMinutes,
   tradingDayOf,
   tradingDayRange,
@@ -254,7 +255,25 @@ export const financeReportService = {
 
   async runOwnerDayReportsNow(now: Date): Promise<void> {
     if (!this.ownerDayReportEnabled()) return;
-    const due = reportDaysDue(settingsService.get('daily_report_last_sent_date') || null, tradingDayOf(now));
+    const lastDone = settingsService.get('daily_report_last_sent_date') || null;
+    // A morning count of a forgotten night (K1) closes a day whose duty may already be done (its
+    // "Kun yopilmadi" went at 05:00). Its close report is still owed: send it, and retry it like any
+    // other, without moving the marker or sending the day's "Kun yopilmadi" again.
+    if (lastDone) {
+      const oldest = shiftTradingDay(tradingDayOf(now), -7);
+      for (const c of await dayCloseRepo.unreported(oldest, lastDone)) {
+        const key = `close:${c.id}`;
+        if ((retryNotBefore.get(key) ?? 0) > now.getTime()) return;
+        const result = await sendCloseReportNow(c, false);
+        if (result === 'BOT_OFF') return;
+        if (result === 'FAILED') {
+          retryNotBefore.set(key, now.getTime() + RETRY_AFTER_FAILURE_MS);
+          return;
+        }
+        retryNotBefore.delete(key);
+      }
+    }
+    const due = reportDaysDue(lastDone, tradingDayOf(now));
     for (const day of due) {
       if ((retryNotBefore.get(day) ?? 0) > now.getTime()) return;
       const result = await dayDuty(day);

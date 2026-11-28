@@ -43,6 +43,15 @@ export const dayCloseRepo = {
     });
   },
 
+  /** Closes of the days `from`..`to` (inclusive) whose report was never accepted, oldest first. */
+  async unreported(from: string, to: string, tx?: Tx) {
+    return (tx ?? getPrisma()).dayClose.findMany({
+      where: { reportSentAt: null, day: { gte: from, lte: to } },
+      orderBy: { closedAt: 'asc' },
+      include,
+    });
+  },
+
   async create(data: Prisma.DayCloseUncheckedCreateInput, tx: Tx) {
     return tx.dayClose.create({ data, include });
   },

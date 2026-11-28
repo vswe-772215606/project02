@@ -2,7 +2,7 @@
  * Closing the day (money rules D12, §3.3). Whole so'm in, whole so'm out; no
  * Prisma, no clock, so the formulas are tested on their own.
  */
-import { shiftTradingDay } from './time';
+import { clockToTradingMinutes, shiftTradingDay, tradingDayOf, tradingMinutes } from './time';
 
 export type CloseInput = { opening: number; cashIn: number; cashOut: number; counted: number; carryOver: number };
 export type CloseFigures = { expected: number; diff: number; handedOver: number };
@@ -17,6 +17,18 @@ export function closeInputError(i: { counted: number; carryOver: number; opening
   if (!i.firstClose && i.opening !== undefined) return 'Ertalab kassada oldingi yopishdan olinadi';
   if (i.carryOver > i.counted) return "Ertaga qoladigan pul sanalgan puldan ko'p bo'lishi mumkin emas";
   return null;
+}
+
+/**
+ * The trading day a count made at `now` closes. A count between 05:00 and 12:00 Tashkent, when the
+ * previous trading day has no close, is that previous day's close: the night count was forgotten
+ * and made in the morning. Otherwise it is the current trading day's close. (A default ruled by the
+ * controller pending the owner's answer to the "morning count" question.)
+ */
+export function closeDayFor(now: Date, previousTradingDayHasClose: boolean): string {
+  const today = tradingDayOf(now);
+  if (!previousTradingDayHasClose && tradingMinutes(now) < clockToTradingMinutes(12, 0)) return shiftTradingDay(today, -1);
+  return today;
 }
 
 /** Trading days that have ended and still owe the owner their report (D21). */

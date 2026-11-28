@@ -8,7 +8,7 @@ import { AmountField, Field, FieldLabel, Row, RowMoney, Seam } from '@/component
 import { ExpenseCreateDialog } from '@/components/expenses/ExpenseCreateDialog';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { Button } from '@/components/ui/button';
-import { closeHeadLine, closeView, farqText } from '@/lib/day-close-view';
+import { closeHeadLine, closesDayLine, closeView, farqText } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDate, formatMoney } from '@/lib/format';
 
@@ -145,7 +145,9 @@ export function DayClosePanel({
     );
   }
 
-  const day = correcting?.day ?? preview!.day;
+  // A new close names the day it closes (the previous one for a morning count of a forgotten night).
+  const day = correcting?.day ?? preview!.closesDay;
+  const morningLine = !isCorrection && preview ? closesDayLine(preview.day, preview.closesDay) : null;
   const unpaid = preview?.unpaidWaiters ?? [];
   const unpaidTotal = Number(preview?.unpaidTotal ?? 0);
   const openOrders = preview?.openOrders ?? 0;
@@ -164,6 +166,7 @@ export function DayClosePanel({
             <div className="text-[13px] text-muted-foreground">
               {isCorrection ? formatDate(`${day}T12:00:00+05:00`) : closeHeadLine(day, firstClose)}
             </div>
+            {morningLine ? <div className="text-[13px] font-semibold">{morningLine}</div> : null}
           </>
         }
         foot={

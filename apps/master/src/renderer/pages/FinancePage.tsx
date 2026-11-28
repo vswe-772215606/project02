@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { dayCloseApi, type DayCloseDto, type DayCloseReport } from '@/api/day-close';
@@ -12,6 +12,7 @@ import { DayCloseSummary } from '@/components/finance/DayCloseSummary';
 import { DayClosePanel } from '@/components/finance/DayClosePanel';
 import { FinanceWorkArea } from '@/components/finance/FinanceWorkArea';
 import { FinanceDrawerPanel } from '@/components/finance/FinanceDrawerPanel';
+import { followToday } from '@/lib/day-close-view';
 import { nightNote, tradingDayKey } from '@/lib/trading-day';
 
 /**
@@ -22,6 +23,23 @@ export function FinancePage() {
   usePageTitle('Kunlik moliya');
   // Trading-day key — matches backend bucketing regardless of host TZ.
   const [date, setDate] = useState(() => tradingDayKey());
+  // A screen left open across 05:00 follows the new trading day when it was showing today; a date the
+  // admin picked stays. Looked at every minute and whenever the window gets focus.
+  const lastToday = useRef(date);
+  useEffect(() => {
+    const tick = () => {
+      const today = tradingDayKey();
+      const last = lastToday.current;
+      lastToday.current = today;
+      if (today !== last) setDate((picked) => followToday({ picked, lastToday: last, today }));
+    };
+    const timer = window.setInterval(tick, 60_000);
+    window.addEventListener('focus', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+    };
+  }, []);
   const note = nightNote(new Date(), date);
   const [closing, setClosing] = useState<null | { correcting?: DayCloseDto }>(null);
   // The report outcome the server gave when this screen closed the day (a saved close does not carry it).

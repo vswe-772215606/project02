@@ -179,4 +179,31 @@ describe("The owner's day report (D21)", () => {
     const rows = await env.prisma.auditLog.findMany({ where: { action: 'REPORT_SENT' }, orderBy: { createdAt: 'asc' } });
     expect(rows.length - sentBefore).toBe(1);
   });
+  // K1: nobody counted on 04.10. At 05:00 on 05.10 the owner gets "Kun yopilmadi"; the 05:20 count is
+  // 04.10's close, and its close report follows. A failed send of it is retried, never a second "Kun yopilmadi".
+  it('[K1] a morning count of a forgotten night sends that day\'s close report after the "Kun yopilmadi"', async () => {
+    setClock(at('2026-10-04T13:00'));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.somsa, 1]], { payments: [{ method: 'CASH', amount: 8000 }] });
+    const unclosed = await run('2026-10-05T05:01');
+    expect(unclosed).toHaveLength(1);
+    expect(unclosed[0]!.startsWith('<b>Kun yopilmadi</b>')).toBe(true);
+
+    // Ertalab kassada 44 000 + the 8 000 bill = 52 000. Telegram refuses the close report.
+    setClock(at('2026-10-05T05:20'));
+    await w.relogin();
+    const refuse = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('FAILED');
+    const r = await closeDay({ counted: 52000, carryOver: 52000, expectedSeen: 52000 });
+    refuse.mockRestore();
+    expect([r.status, r.body.close?.day, r.body.report]).toEqual([201, '2026-10-04', 'FAILED']);
+
+    const retried = await run('2026-10-05T05:40');
+    const again = await run('2026-10-05T05:41');
+    expect({ retried: retried.length, again: again.length }).toEqual({ retried: 1, again: 0 });
+    expect(retried[0]!.startsWith('<b>Kun yopilmadi</b>')).toBe(false);
+    expect(retried[0]).toContain('Savdo kuni: 04.10 05:00 — 05.10 05:00');
+    expect(retried[0]).toContain("Kutilgan: <b>52 000</b> so'm");
+    const row = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: '2026-10-04' } });
+    expect(!!row.reportSentAt).toBe(true);
+  });
 });

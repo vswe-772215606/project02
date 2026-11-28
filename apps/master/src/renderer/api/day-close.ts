@@ -15,6 +15,9 @@ export type UnpaidWaiterRow = { waiterId: string; waiterName: string; owed: stri
 export type DayClosePreview = {
   /** The current trading day. */
   day: string;
+  /** The day a count made now closes: the previous day for a morning count of a forgotten night. */
+  closesDay: string;
+  /** `closesDay` already has its close. */
   alreadyClosed: boolean;
   /** No close exists yet: Ertalab kassada is typed, `opening` and `expected` are null. */
   firstClose: boolean;
