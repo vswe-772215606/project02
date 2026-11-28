@@ -162,7 +162,6 @@ model User {
   ordersAsWaiter    Order[]      @relation("OrderWaiter")
   ordersApproved    Order[]      @relation("OrderApprover")
   auditEntries      AuditLog[]   @relation("AuditActor")
-  discountsCreated  Discount[]   @relation("DiscountCreator")
   printJobs         PrintJob[]   @relation("PrintJobTrigger")
   expensesCreated   Expense[]    @relation("ExpenseCreator")
   debtsCreated      Debt[]       @relation("DebtCreator")
@@ -317,7 +316,6 @@ model Order {
   serviceChargeSnapshot  Decimal?
   serviceChargeWaived    Boolean     @default(false)
   totalSnapshot          Decimal?
-  appliedDiscountId      String?
 
   // Lifecycle timestamps. Each is set exactly once, at the transition that
   // produces the named state. Reports bucket by these instead of `updatedAt`
@@ -336,7 +334,6 @@ model Order {
   table           Table?          @relation(fields: [tableId], references: [id])
   waiter          User            @relation("OrderWaiter", fields: [waiterId], references: [id])
   approvedBy      User?           @relation("OrderApprover", fields: [approvedById], references: [id])
-  appliedDiscount Discount?       @relation(fields: [appliedDiscountId], references: [id])
   lines           OrderLine[]
   payments        Payment[]
   debt            Debt?
@@ -384,27 +381,8 @@ model OrderLine {
 }
 
 // ============================================================
-// DISCOUNTS, PAYMENTS
+// PAYMENTS
 // ============================================================
-
-model Discount {
-  id          String       @id @default(cuid())
-  name        String
-  /// Always a whole so'm amount. There was a `type` discriminator with a
-  /// PERCENT variant beside FIXED; the chayxana only ever gives a sum off,
-  /// so the discriminator was a choice the operator had to make on every
-  /// discount and could get wrong. See migration `drop_percent_discount`.
-  value       Decimal
-  isActive    Boolean      @default(true)
-  createdById String
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-
-  createdBy   User         @relation("DiscountCreator", fields: [createdById], references: [id])
-  appliedTo   Order[]
-
-  @@index([isActive])
-}
 
 model Payment {
   id        String        @id @default(cuid())

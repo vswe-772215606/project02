@@ -721,7 +721,7 @@ describe('Roles', () => {
     `/api/finance/daily?date=${D}`, `/api/finance/service-charge?from=${D}&to=${D}`,
     `/api/reports/daily?date=${D}`, `/api/reports/monthly?month=${OCT}`, `/api/reports/summary?from=${D}&to=${D}`,
     '/api/debts', `/api/expenses?date=${D}`, '/api/expense-categories', '/api/stock', '/api/menu/items',
-    '/api/users', `/api/users/today-stats?date=${D}`, '/api/settings', '/api/audit', '/api/discounts', '/api/printers',
+    '/api/users', `/api/users/today-stats?date=${D}`, '/api/settings', '/api/audit', '/api/printers',
   ];
 
   it('WAITER: every money and admin surface answers 403 FORBIDDEN', async () => {

@@ -17,8 +17,8 @@ export const somAmount = z.union([
 
 /**
  * A whole so'm amount where 0 is allowed: a payment leg (the ticket sends
- * empty legs, and a fully discounted bill can pay 0), a menu price, a discount
- * preset.
+ * empty legs, and a fully discounted bill can pay 0), a menu price, a typed
+ * discount.
  */
 export const somAmountOrZero = z.union([
   z.number().int().nonnegative(),

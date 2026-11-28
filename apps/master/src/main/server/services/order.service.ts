@@ -739,9 +739,7 @@ export const orderService = {
    */
   async confirm(input: {
     orderId: string;
-    discountId?: string | null;
-    // Direct ad-hoc discount amount in so'm, entered at confirm time.
-    // Takes precedence over `discountId` when both are present.
+    // The typed discount in so'm, entered at confirm time.
     discountAmount?: number | null;
     discountReason?: string | null;
     payments: Array<{ method: PaymentMethod; amount: number | string; reference?: string }>;
@@ -777,7 +775,6 @@ export const orderService = {
       }
 
       const totals = await billingService.computeTotals(order, {
-        discountId: input.discountId ?? null,
         discountAmount: input.discountAmount ?? null,
       });
 
@@ -803,12 +800,7 @@ export const orderService = {
           throw Errors.IllegalStateTransition(current?.status ?? order.status, OrderStatus.CLOSED);
         }
 
-        await orderRepo.setApproval(
-          order.id,
-          input.requestingUser.id,
-          input.discountId ?? null,
-          tx,
-        );
+        await orderRepo.setApproval(order.id, input.requestingUser.id, tx);
         await orderRepo.applyTotals(order.id, {
           subtotalSnapshot: totals.subtotal,
           discountAmountSnapshot: totals.discountAmount,
@@ -838,7 +830,6 @@ export const orderService = {
           entityId: order.id,
           metadata: {
             orderId: order.id,
-            discountId: input.discountId ?? null,
             discountAmount: input.discountAmount ?? null,
             discountReason,
             total: totalDue,

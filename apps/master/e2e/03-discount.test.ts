@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Chegirma (F7, F8, C7) and the large-discount alert (F45, C45).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { at, boot, buildWorld, capturePrints, n, openOrder, sendOrder, setClock, type Env, type World } from './harness';
+import { at, boot, buildWorld, capturePrints, openOrder, sendOrder, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -23,31 +23,29 @@ async function sentOrder(lines: Array<[string, number]>) {
 }
 
 describe('Chegirma', () => {
-  it('control: a preset above "Maksimal" (100 000) cannot be created', async () => {
-    const r = await w.admin.call('POST', '/api/discounts', { name: 'Katta', value: 150000 });
-    expect(r.status).toBeGreaterThanOrEqual(400);
+  it('[D3] the presets are gone: /api/discounts answers 404', async () => {
+    const list = await w.admin.call('GET', '/api/discounts');
+    const create = await w.admin.call('POST', '/api/discounts', { name: 'Katta', value: 150000 });
+    expect({ list: list.status, create: create.status }).toEqual({ list: 404, create: 404 });
   });
 
-  it("[PRD 14 G3] a preset must be whole so'm: a negative or fractional one is refused", async () => {
-    // A negative preset would add money to the bill: the confirm takes min(value, subtotal) off it.
-    const before = await env.prisma.discount.count();
-    const negative = await w.admin.call('POST', '/api/discounts', { name: 'Minus', value: -5000 });
-    const fractional = await w.admin.call('POST', '/api/discounts', { name: 'Yarim', value: 2500.5 });
-    const kept = await w.admin.post('/api/discounts', { name: 'Besh ming', value: 5000 }); // control: a whole preset still saves
-    const edited = await w.admin.call('PATCH', `/api/discounts/${kept.id}`, { value: -1000 });
-    const created = (await env.prisma.discount.count()) - before;
-    const row = await env.prisma.discount.findUniqueOrThrow({ where: { id: kept.id } });
-    expect(
-      {
-        negative: negative.status,
-        code: negative.body?.error?.code,
-        fractional: fractional.status,
-        edited: edited.status,
-        created,
-        stored: n(row.value),
-      },
-      JSON.stringify([negative.body?.error, fractional.body?.error, edited.body?.error]),
-    ).toEqual({ negative: 400, code: 'VALIDATION', fractional: 400, edited: 400, created: 1, stored: 5000 });
+  it('[D3] "Maksimal" is gone: no setting carries it and the owner cannot set it', async () => {
+    const settings = await w.owner.get('/api/settings');
+    const set = await w.owner.call('PATCH', '/api/settings', { key: 'max_discount_amount', value: '1' });
+    expect({ listed: 'max_discount_amount' in settings, set: set.status }).toEqual({ listed: false, set: 403 });
+  });
+
+  it("[PRD 14 G3] a typed discount is whole so'm: a negative or fractional one is refused", async () => {
+    const id = await sentOrder([[w.items.osh, 1]]); // 45 000
+    const negative = await w.admin.call('POST', `/api/orders/${id}/confirm`, {
+      discountAmount: -5000, discountReason: 'Xato', payments: [{ method: 'CASH', amount: 50000 }],
+    });
+    const fractional = await w.admin.call('POST', `/api/orders/${id}/confirm`, {
+      discountAmount: 2500.5, discountReason: 'Xato', payments: [{ method: 'CASH', amount: 42500 }],
+    });
+    const order = await env.prisma.order.findUniqueOrThrow({ where: { id } });
+    expect({ negative: negative.status, code: negative.body?.error?.code, fractional: fractional.status, status: order.status })
+      .toEqual({ negative: 400, code: 'VALIDATION', fractional: 400, status: 'SENT' });
   });
 
   it('[D3] there is no cap: 150 000 off a 200 000 bill closes at 50 000 when a reason is given', async () => {

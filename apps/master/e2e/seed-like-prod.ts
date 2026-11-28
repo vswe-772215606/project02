@@ -17,7 +17,6 @@ export async function seedLikeProd(prisma: PrismaClient): Promise<void> {
   });
   await prisma.setting.createMany({
     data: [
-      { key: 'max_discount_amount', value: '100000' },
       { key: 'admin_printer_name', value: 'POS-80' },
       { key: 'store_heading', value: 'Chayxana' },
       { key: 'variance_alert_threshold', value: '50000' },

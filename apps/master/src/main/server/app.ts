@@ -4,7 +4,6 @@ import express, { Express } from 'express';
 import { auditRouter } from './routes/audit.routes';
 import { authRouter } from './routes/auth.routes';
 import { debtRouter } from './routes/debt.routes';
-import { discountsRouter } from './routes/discounts.routes';
 import { expenseCategoryRouter } from './routes/expense-category.routes';
 import { expenseRouter } from './routes/expense.routes';
 import { financeRouter } from './routes/finance.routes';
@@ -31,7 +30,6 @@ export function createApp(): Express {
   app.use('/api/menu', menuRouter);
   app.use('/api/tables', tablesRouter);
   app.use('/api/orders', ordersRouter);
-  app.use('/api/discounts', discountsRouter);
   app.use('/api/expense-categories', expenseCategoryRouter);
   app.use('/api/expenses', expenseRouter);
   app.use('/api/stock', stockRouter);

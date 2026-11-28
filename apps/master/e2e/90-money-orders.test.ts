@@ -585,47 +585,26 @@ describe('5. Chegirma', () => {
 
   let presetOrder: string;
   let presetBill: any;
-  it("preset 10 000 under Maksimal: POST /api/discounts then confirm with its id → Osh ×2 90 000 − 10 000 = 80 000, preset recorded on the bill", async () => {
-    const preset = await w.admin.post('/api/discounts', { name: "O'n ming", value: 10_000 });
+  it("typed 10 000 with a reason: Osh ×2 90 000 − 10 000 = 80 000, the reason is kept on the bill", async () => {
     presetOrder = await sentOrder(w.w1, [[w.items.osh, 2]]);
-    const r = await w.admin.call('POST', confirmPath(presetOrder), { discountId: preset.id, discountReason: 'Doimiy mijoz', payments: [{ method: 'CASH', amount: 80_000 }] });
-    expect(r.status, `confirm with preset answered ${r.status} ${errText(r)}`).toBe(200);
+    const r = await w.admin.call('POST', confirmPath(presetOrder), { discountAmount: 10_000, discountReason: 'Doimiy mijoz', payments: [{ method: 'CASH', amount: 80_000 }] });
+    expect(r.status, `confirm with a typed discount answered ${r.status} ${errText(r)}`).toBe(200);
     presetBill = r.body;
     const got = await w.admin.get(`/api/orders/${presetOrder}`);
-    // Osh 45 000 × 2 = 90 000; preset 10 000 → total 80 000; tan narx 50 000
+    // Osh 45 000 × 2 = 90 000; discount 10 000 → total 80 000; tan narx 50 000
     const expected = { status: 'CLOSED', subtotal: 90_000, discount: 10_000, service: 0, total: 80_000 };
     expect.soft(figures(r.body), 'confirm response').toEqual(expected);
     expect.soft(figures(got), 'GET after confirm').toEqual(expected);
     expect.soft(await cogsOf(presetOrder), 'tan narx on the live lines').toBe(50_000);
-    expect.soft(got.appliedDiscountId, 'appliedDiscountId').toBe(preset.id);
+    expect.soft(got.discountReason, 'discountReason').toBe('Doimiy mijoz');
     expect.soft(await paymentRows(presetOrder), 'Payment rows').toEqual([{ method: 'CASH', amount: 80_000 }]);
   });
 
-  it('the slip of the preset bill: Osh 90 000 = Jami; Jami − 10 000 = Umumiy 80 000', () => {
-    receiptAddsUp('preset discount', presetOrder, presetBill);
+  it('the slip of the discounted bill: Osh 90 000 = Jami; Jami − 10 000 = Umumiy 80 000', () => {
+    receiptAddsUp('typed discount', presetOrder, presetBill);
   });
 
-  it('a preset above Maksimal (150 000 > 100 000) cannot be created → 400 DISCOUNT_CAP_EXCEEDED', async () => {
-    const r = await w.admin.call('POST', '/api/discounts', { name: 'Katta', value: 150_000 });
-    expect(err(r), errText(r)).toEqual({ status: 400, code: 'DISCOUNT_CAP_EXCEEDED' });
-  });
-
-  it('a preset that Maksimal no longer allows is refused at confirm: preset 80 000, Maksimal lowered to 50 000 → 400 DISCOUNT_CAP_EXCEEDED', async () => {
-    const preset = await w.admin.post('/api/discounts', { name: 'Sakson ming', value: 80_000 });
-    await w.owner.patch('/api/settings', { key: 'max_discount_amount', value: '50000' });
-    const id = await sentOrder(w.w1, [[w.items.osh, 2]]); // 90 000
-    let r;
-    try {
-      r = await w.admin.call('POST', confirmPath(id), { discountId: preset.id, payments: [{ method: 'CASH', amount: 10_000 }] });
-    } finally {
-      await w.owner.patch('/api/settings', { key: 'max_discount_amount', value: '100000' });
-    }
-    const o = await w.admin.get(`/api/orders/${id}`);
-    expect.soft(err(r), `preset over the lowered cap: ${errText(r)}`).toEqual({ status: 400, code: 'DISCOUNT_CAP_EXCEEDED' });
-    expect.soft({ status: o.status, payments: await paymentRows(id) }, 'bill after the refusal').toEqual({ status: 'SENT', payments: [] });
-  });
-
-  it('[D3] ad-hoc 150 000 on a 200 000 bill (above Maksimal 100 000) is not capped: with a reason it closes at 50 000', async () => {
+  it('[D3] ad-hoc 150 000 on a 200 000 bill is not capped: with a reason it closes at 50 000', async () => {
     const id = await sentOrder(w.w1, [[w.items.osh, 4], [w.items.salat, 1]]); // 180 000 + 20 000 = 200 000
     const r = await w.admin.call('POST', confirmPath(id), {
       discountAmount: 150_000,

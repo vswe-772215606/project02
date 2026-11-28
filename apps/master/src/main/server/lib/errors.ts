@@ -32,8 +32,6 @@ export const Errors = {
     ),
   ItemUnavailable: (itemName: string) =>
     new AppError('ITEM_UNAVAILABLE', 409, `${itemName} is unavailable`),
-  DiscountCapExceeded: (msg: string) =>
-    new AppError('DISCOUNT_CAP_EXCEEDED', 400, msg),
   PrintFailed: (msg: string, details?: unknown) =>
     new AppError('PRINT_FAILED', 500, msg, details),
   Locked: (until: Date) =>

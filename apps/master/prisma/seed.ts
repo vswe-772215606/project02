@@ -116,7 +116,6 @@ async function main() {
   });
 
   for (const setting of [
-    { key: 'max_discount_amount', value: '100000' },
     { key: 'daily_report_telegram_enabled', value: 'false' },
     { key: 'daily_report_telegram_time', value: '23:30' },
     { key: 'monthly_report_telegram_enabled', value: 'false' },
@@ -261,38 +260,6 @@ async function main() {
       },
     });
   }
-
-  await prisma.discount.upsert({
-    where: { id: 'seed-discount-10k' },
-    create: {
-      id: 'seed-discount-10k',
-      name: "10 000 so'm chegirma",
-      value: '10000',
-      isActive: true,
-      createdById: USER_IDS.owner,
-    },
-    update: {
-      name: "10 000 so'm chegirma",
-      value: '10000',
-      isActive: true,
-    },
-  });
-
-  await prisma.discount.upsert({
-    where: { id: 'seed-discount-fixed-5k' },
-    create: {
-      id: 'seed-discount-fixed-5k',
-      name: "5 000 so'm chegirma",
-      value: '5000',
-      isActive: true,
-      createdById: USER_IDS.owner,
-    },
-    update: {
-      name: "5 000 so'm chegirma",
-      value: '5000',
-      isActive: true,
-    },
-  });
 
   await prisma.combo.upsert({
     where: { id: COMBO_ID },

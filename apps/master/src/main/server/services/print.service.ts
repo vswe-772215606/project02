@@ -36,10 +36,6 @@ type PrintableOrder = {
     id: string;
     name: string;
   } | null;
-  appliedDiscount: {
-    id: string;
-    name: string;
-  } | null;
   approvedById?: string | null;
 };
 

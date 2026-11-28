@@ -10,9 +10,7 @@ export interface ConfirmPayment {
 }
 
 export interface ConfirmBody {
-  discountId?: string | null;
-  // Ad-hoc discount amount in so'm — preferred over discountId for the
-  // new confirm flow. When set, the server uses it directly (no preset/percent).
+  // The typed discount in so'm.
   discountAmount?: number | null;
   /** Required when discountAmount > 0 (money rules D3); at most 200 characters. */
   discountReason?: string | null;

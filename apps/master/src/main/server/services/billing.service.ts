@@ -1,21 +1,14 @@
 import { MenuItemKind, Prisma } from '@prisma/client';
-import { Errors } from '../lib/errors';
-import { discountRepo } from '../repositories/discount.repo';
-import { settingsService } from './settings.service';
+import { billTotals } from '../lib/bill-math';
 
 /**
- * Billing math (UI_UX_RULES + locked decisions):
+ * Billing math (money-model §3):
  *
- *   Subtotal      = sum(line.qty × line.price)  WHERE menuItem.kind = FOOD
- *   Discount      = applied to Subtotal only (services are waiter income, not discountable)
- *   Net food      = Subtotal − Discount
- *   Service charge= sum(line.qty × line.price)  WHERE menuItem.kind = SERVICE
- *   Total         = Net food + Service charge
+ *   subtotal = Σ qty × price over FOOD lines   Xizmat haqi is the waiter's pay, never discounted
+ *   discount = min(typed, subtotal)
+ *   total    = subtotal − discount + Xizmat haqi
  *
- * Service charge is NOT a system-wide setting any more — it comes from
- * MenuItem rows with kind = SERVICE. The waiter adds them like any other
- * menu item; quantity typically = number of customers. They do not go to
- * the kitchen (filtered out of kitchen tickets).
+ * Service charge comes from SERVICE lines; there is no setting, no preset and no cap (money rules D3).
  */
 
 type OrderForBilling = {
@@ -48,67 +41,26 @@ function toDecimal(value: number): Prisma.Decimal {
 }
 
 export const billingService = {
-  async computeTotals(
-    order: OrderForBilling,
-    opts: {
-      // Preset Discount FK — legacy path, still supported for any caller
-      // that still picks from the configured Discount table.
-      discountId?: string | null;
-      // Direct ad-hoc discount entered at confirm time, in so'm. Bypasses
-      // the amount cap from settings; admin keys in whatever they
-      // agreed with the customer. Capped only at the food subtotal so we
-      // never end up with a negative net food line. If both discountId and
-      // discountAmount are passed, discountAmount wins (it's the new model).
-      discountAmount?: number | string | null;
-    },
-  ) {
-    const activeLines = order.lines.filter((line) => !line.isCanceled);
-
-    const subtotal = activeLines
-      .filter((line) => line.menuItem.kind === MenuItemKind.FOOD)
-      .reduce((sum, line) => sum + decimalToInt(line.unitPriceSnapshot) * line.quantity, 0);
-
-    const serviceChargeFromLines = activeLines
-      .filter((line) => line.menuItem.kind === MenuItemKind.SERVICE)
-      .reduce((sum, line) => sum + decimalToInt(line.unitPriceSnapshot) * line.quantity, 0);
-
-    let discountAmount = 0;
-
-    if (opts.discountAmount !== undefined && opts.discountAmount !== null) {
-      const raw = decimalToInt(opts.discountAmount);
-      if (raw < 0) {
-        throw Errors.Validation('Chegirma manfiy bo\'lishi mumkin emas');
-      }
-      // Cap at subtotal — admin types a number, we silently clamp instead of
-      // erroring so they never see "discount > food" weirdness on screen.
-      discountAmount = Math.min(raw, subtotal);
-    } else if (opts.discountId) {
-      const discount = await discountRepo.findById(opts.discountId);
-      if (!discount || !discount.isActive) {
-        throw Errors.Validation('Discount is not active');
-      }
-
-      // A preset is a whole so'm amount. There used to be a PERCENT variant
-      // here too, computed against the food subtotal — dropped because the
-      // chayxana only ever takes a sum off a bill, and the discriminator was
-      // one more thing to get wrong on every discount.
-      discountAmount = Math.min(decimalToInt(discount.value), subtotal);
-
-      const maxAmount = settingsService.getInt('max_discount_amount');
-      if (discountAmount > maxAmount) {
-        throw Errors.DiscountCapExceeded('Discount exceeds fixed amount cap');
-      }
-    }
-
-    const netFood = subtotal - discountAmount;
-    const serviceCharge = serviceChargeFromLines;
-    const total = netFood + serviceCharge;
-
+  /**
+   * The bill as Decimals, from the order's lines and the typed discount. Reads
+   * nothing else — no preset, no setting — so it can run inside a transaction
+   * without a client of its own.
+   */
+  async computeTotals(order: OrderForBilling, opts: { discountAmount?: number | string | null }) {
+    const totals = billTotals(
+      order.lines.map((line) => ({
+        kind: line.menuItem.kind === MenuItemKind.SERVICE ? 'SERVICE' : 'FOOD',
+        unitPrice: decimalToInt(line.unitPriceSnapshot),
+        quantity: line.quantity,
+        isCanceled: line.isCanceled,
+      })),
+      opts.discountAmount === undefined || opts.discountAmount === null ? null : decimalToInt(opts.discountAmount),
+    );
     return {
-      subtotal: toDecimal(subtotal),
-      discountAmount: toDecimal(discountAmount),
-      serviceCharge: toDecimal(serviceCharge),
-      total: toDecimal(total),
+      subtotal: toDecimal(totals.subtotal),
+      discountAmount: toDecimal(totals.discountAmount),
+      serviceCharge: toDecimal(totals.serviceCharge),
+      total: toDecimal(totals.total),
     };
   },
 };

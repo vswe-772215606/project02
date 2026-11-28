@@ -44,7 +44,6 @@ const updateLineQuantitySchema = z.object({
 });
 
 const confirmSchema = z.object({
-  discountId: z.string().min(1).nullable().optional(),
   // A typed so'm amount; no cap (money rules D3). The reason is required by
   // the service when the discount given is above 0.
   discountAmount: somAmountOrZero.nullable().optional(),
@@ -219,7 +218,6 @@ export const ordersController = {
       res.json(await orderService.confirm({
         orderId: req.params.id,
         requestingUser: requester(req),
-        discountId: body.discountId ?? null,
         discountAmount: body.discountAmount ?? null,
         discountReason: body.discountReason ?? null,
         payments: body.payments,

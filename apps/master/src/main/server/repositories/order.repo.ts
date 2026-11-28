@@ -65,7 +65,6 @@ export const orderRepo = {
             fullName: true,
           },
         },
-        appliedDiscount: true,
         approvedBy: {
           select: {
             id: true,
@@ -212,7 +211,6 @@ export const orderRepo = {
   async setApproval(
     id: string,
     approverId: string,
-    discountId: string | null,
     tx?: Tx,
   ) {
     return (tx ?? getPrisma()).order.update({
@@ -224,13 +222,6 @@ export const orderRepo = {
             id: approverId,
           },
         },
-        appliedDiscount: discountId
-          ? {
-              connect: { id: discountId },
-            }
-          : {
-              disconnect: true,
-            },
       },
     });
   },
