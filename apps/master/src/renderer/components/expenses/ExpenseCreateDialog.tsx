@@ -106,15 +106,17 @@ export function ExpenseCreateDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>To&apos;lov</Label>
-            <Seam direction="row" columns="1fr 1fr">
-              <Button type="button" aria-pressed={method === 'CASH'} variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
-                Naqd
-              </Button>
-              <Button type="button" aria-pressed={method === 'CARD'} variant={method === 'CARD' ? 'default' : 'secondary'} onClick={() => setMethod('CARD')}>
-                Karta
-              </Button>
-            </Seam>
+            <Label id="expense-method-label">To&apos;lov</Label>
+            <div role="group" aria-labelledby="expense-method-label">
+              <Seam direction="row" columns="1fr 1fr">
+                <Button type="button" aria-pressed={method === 'CASH'} variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
+                  Naqd
+                </Button>
+                <Button type="button" aria-pressed={method === 'CARD'} variant={method === 'CARD' ? 'default' : 'secondary'} onClick={() => setMethod('CARD')}>
+                  Karta
+                </Button>
+              </Seam>
+            </div>
             <p className="text-[13px] text-muted-foreground">
               Karta bilan to&apos;langan chiqim kassadan chiqmaydi, lekin foydani kamaytiradi.
             </p>
