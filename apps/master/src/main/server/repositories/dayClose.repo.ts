@@ -37,8 +37,8 @@ export const dayCloseRepo = {
     return tx.dayClose.create({ data, include });
   },
 
-  async hasNext(id: string, tx: Tx): Promise<boolean> {
-    return (await tx.dayClose.count({ where: { previousCloseId: id } })) > 0;
+  async hasNext(id: string, tx?: Tx): Promise<boolean> {
+    return (await (tx ?? getPrisma()).dayClose.count({ where: { previousCloseId: id } })) > 0;
   },
 
   /**

@@ -1,18 +1,173 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Closing the day with a cash count (money rules D12, §3.3), end to end.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { at, boot, capturePrints, setClock, type Env } from './harness';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
+let w: World;
+const D1 = '2026-09-28';
+const D2 = '2026-09-29';
+const D3 = '2026-09-30';
+
+const preview = () => w.admin.get('/api/day-close/current');
+const close = (body: Record<string, unknown>) => w.admin.call('POST', '/api/day-close', body);
+const closeOf = async (day: string) => (await w.admin.get(`/api/day-close/day/${day}`)).close;
+const figs = (c: any) => ({
+  opening: n(c.opening), cashIn: n(c.cashIn), cashOut: n(c.cashOut), expected: n(c.expected),
+  counted: n(c.counted), diff: n(c.diff), carryOver: n(c.carryOver), handedOver: n(c.handedOver),
+});
 
 beforeAll(async () => {
-  setClock(at('2026-09-28T09:00'));
+  setClock(at(`${D1}T09:00`));
   env = await boot('day-close');
+  w = await buildWorld(env.base);
+  // P6's migration starts Qoldiq at the first of the month it ran in (real time), which is after
+  // these days; Task 5 reads Qoldiq from D1 on, as P6's own 20-waiter-pay test does.
+  await env.prisma.setting.upsert({ where: { key: 'waiter_pay_since' }, update: { value: '2026-09-01' }, create: { key: 'waiter_pay_since', value: '2026-09-01' } });
+  await env.svc.settings.loadAll();
+  // D1: cash 110 000 (Osh 2 + Choy 2 + Xizmat 2), card 50 000, Gaz 40 000 naqd.
+  // P7: a discount needs discountReason, or confirm answers 400.
+  setClock(at(`${D1}T10:00`));
+  await sale(w, w.w1, [[w.items.osh, 2], [w.items.choy, 2], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 110000 }] });
+  setClock(at(`${D1}T11:00`));
+  await sale(w, w.w2, [[w.items.somsa, 5], [w.items.non, 2], [w.items.xizmat, 2]], { discountAmount: 6000, discountReason: 'Doimiy mijoz', payments: [{ method: 'CARD', amount: 50000 }] });
+  setClock(at(`${D1}T14:00`));
+  await w.admin.post('/api/expenses', { amount: 40000, reason: 'Gaz', paymentMethod: 'CASH', occurredAt: at(`${D1}T14:00`).toISOString() });
+  setClock(at(`${D1}T23:00`));
+  await w.relogin();
 });
 afterAll(async () => {
   printer.restore();
   await env?.close();
+});
+
+describe('Closing the first day', () => {
+  it('[D12] the first close asks for Ertalab kassada, and Kassa is naqd only', async () => {
+    const p = await preview();
+    expect({ day: p.day, firstClose: p.firstClose, opening: p.opening, cashIn: n(p.cashIn), cashOut: n(p.cashOut), movement: n(p.movement) })
+      .toEqual({ day: D1, firstClose: true, opening: null, cashIn: 110000, cashOut: 40000, movement: 70000 });
+  });
+
+  it('[D12] Ertaga qoladi above Sanaldi, a missing Ertalab kassada and a stale Kutilgan are refused', async () => {
+    const tooMuch = await close({ opening: 200000, counted: 250000, carryOver: 260000, expectedSeen: 270000 });
+    const noOpening = await close({ counted: 250000, carryOver: 100000, expectedSeen: 270000 });
+    const stale = await close({ opening: 200000, counted: 250000, carryOver: 100000, expectedSeen: 999 });
+    expect([tooMuch.status, noOpening.status, stale.status, stale.body.error.code, n(stale.body.error.details.expected)])
+      .toEqual([400, 400, 409, 'DAY_CLOSE_STALE', 270000]);
+    expect(await env.prisma.dayClose.count()).toBe(0);
+  });
+
+  it('[D12] a negative, fractional or non-numeric Sanaldi or Ertaga qoladi is refused before anything is read', async () => {
+    const bodies = [
+      { opening: 200000, counted: -250000, carryOver: 0, expectedSeen: 270000 },
+      { opening: 200000, counted: 250000, carryOver: -1, expectedSeen: 270000 },
+      { opening: 200000, counted: 250000.5, carryOver: 0, expectedSeen: 270000 },
+      { opening: -5, counted: 250000, carryOver: 0, expectedSeen: 270000 },
+      { opening: 200000, counted: '1e5', carryOver: 0, expectedSeen: 270000 },
+      { opening: 200000, counted: 250000, carryOver: 0, expectedSeen: 270000.5 },
+    ];
+    const got = [];
+    for (const b of bodies) {
+      const r = await close(b);
+      got.push([r.status, r.body.error.code]);
+    }
+    expect(got).toEqual(bodies.map(() => [400, 'VALIDATION']));
+    expect(await env.prisma.dayClose.count()).toBe(0);
+  });
+
+  it('[D12] closing saves Kutilgan, Sanaldi, Farq, Ertaga qoladi and Egasiga berildi, with who and when', async () => {
+    const before = await env.svc.reports.dailyLedger(D1);
+    setClock(at(`${D1}T23:10`));
+    const r = await close({ opening: 200000, counted: 250000, carryOver: 100000, expectedSeen: 270000 });
+    expect(r.status).toBe(201);
+    expect(figs(r.body.close)).toEqual({
+      opening: 200000, cashIn: 110000, cashOut: 40000, expected: 270000,
+      counted: 250000, diff: -20000, carryOver: 100000, handedOver: 150000,
+    });
+    expect({ day: r.body.close.day, by: r.body.close.closedBy.fullName, at: r.body.close.closedAt })
+      .toEqual({ day: D1, by: 'Admin', at: at(`${D1}T23:10`).toISOString() });
+    const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CLOSED' } });
+    expect(audit.metadata).toMatchObject({ day: D1, expected: 270000, counted: 250000, diff: -20000, handedOver: 150000 });
+    // The handover to the owner is not Chiqim: the day's ledger is the same after the close.
+    expect(await env.svc.reports.dailyLedger(D1)).toEqual(before);
+  });
+
+  it('[D12] a trading day closes once', async () => {
+    const again = await close({ counted: 250000, carryOver: 100000, expectedSeen: 250000 });
+    expect([again.status, again.body.error.code]).toEqual([409, 'DAY_ALREADY_CLOSED']);
+  });
+
+  it('[D12] a bill paid in cash after the count belongs to the next close', async () => {
+    setClock(at(`${D1}T23:30`));
+    await sale(w, w.w2, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    expect(figs(await closeOf(D1))).toMatchObject({ expected: 270000, diff: -20000 });
+  });
+
+  it('[D12] waiters cannot reach the close', async () => {
+    const r = await w.w1.call('GET', '/api/day-close/current');
+    expect(r.status).toBe(403);
+  });
+});
+
+describe('The next day', () => {
+  beforeAll(async () => {
+    setClock(at(`${D2}T12:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.somsa, 2], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 26000 }] });
+  });
+
+  it("[D12] the next close opens with the stored Ertaga qoladi, and its window starts at the last count", async () => {
+    setClock(at(`${D2}T20:00`));
+    await w.relogin();
+    const p = await preview();
+    // 50 000 from the 23:30 bill of D1 + 26 000 today.
+    expect({ day: p.day, firstClose: p.firstClose, opening: n(p.opening), cashIn: n(p.cashIn), cashOut: n(p.cashOut), expected: n(p.expected), windowStart: p.windowStart })
+      .toEqual({ day: D2, firstClose: false, opening: 100000, cashIn: 76000, cashOut: 0, expected: 176000, windowStart: at(`${D1}T23:10`).toISOString() });
+  });
+});
+
+// Two admins press Yopish at the same moment. The interleaving is forced: the first close
+// reads the latest close (outside any transaction) and waits there while the second runs to
+// the end; then the first goes on with what it read.
+describe('Two closes at once', () => {
+  it('[D12] one is saved and the other is refused with DAY_ALREADY_CLOSED', async () => {
+    setClock(at(`${D3}T20:00`));
+    await w.relogin();
+    const p = await preview();
+    const body = { counted: n(p.expected), carryOver: 0, expectedSeen: n(p.expected) };
+    const before = await env.prisma.dayClose.count();
+
+    const { dayCloseRepo } = await import('../src/main/server/repositories/dayClose.repo');
+    const original = dayCloseRepo.latest.bind(dayCloseRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    const spy = vi.spyOn(dayCloseRepo, 'latest').mockImplementation(async (tx?: any) => {
+      const row = await original(tx);
+      if (!held && !tx) { held = true; reached(); await gate; }
+      return row;
+    });
+    let first;
+    let second;
+    try {
+      const firstCall = close(body);
+      await atGate;
+      second = await close(body);
+      release();
+      first = await firstCall;
+    } finally {
+      spy.mockRestore();
+    }
+    expect({
+      first: first.status, firstCode: first.body?.error?.code,
+      second: second.status, day: second.body?.close?.day,
+      saved: (await env.prisma.dayClose.count()) - before,
+      audits: await env.prisma.auditLog.count({ where: { action: 'DAY_CLOSED' } }),
+    }).toEqual({ first: 409, firstCode: 'DAY_ALREADY_CLOSED', second: 201, day: D3, saved: 1, audits: 2 });
+  });
 });
 
 // The repository's own behaviour: the window lookups, the unique day, the report stamp,
@@ -31,6 +186,8 @@ describe('dayCloseRepo', () => {
   beforeAll(async () => {
     repo = (await import('../src/main/server/repositories/dayClose.repo')).dayCloseRepo;
     adminId = (await env.prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } })).id;
+    // The closes above form a chain, and RESTRICT refuses to delete a close another follows.
+    await env.prisma.dayClose.updateMany({ data: { previousCloseId: null } });
     await env.prisma.dayClose.deleteMany();
   });
   // Later describes close real days on this database: leave no rows behind. RESTRICT

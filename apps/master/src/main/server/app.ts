@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { Express } from 'express';
 import { auditRouter } from './routes/audit.routes';
 import { authRouter } from './routes/auth.routes';
+import { dayCloseRouter } from './routes/day-close.routes';
 import { debtRouter } from './routes/debt.routes';
 import { expenseCategoryRouter } from './routes/expense-category.routes';
 import { expenseRouter } from './routes/expense.routes';
@@ -34,6 +35,7 @@ export function createApp(): Express {
   app.use('/api/expenses', expenseRouter);
   app.use('/api/stock', stockRouter);
   app.use('/api/finance', financeRouter);
+  app.use('/api/day-close', dayCloseRouter);
   app.use('/api/debts', debtRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/audit', auditRouter);
