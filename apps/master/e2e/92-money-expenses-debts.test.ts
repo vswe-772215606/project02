@@ -389,10 +389,11 @@ describe('D1 — Nasiya', () => {
       debt: { openedTodayCount: 5, openedTodayAmount: 530000, repaidTodayAmount: 180000, outstandingAsOfEod: 350000 },
     });
     expect.soft(admin.ledger, 'GET /api/finance/daily .ledger == dailyLedger').toEqual(json(l));
+    // Kassa is cash only (D9): naqd Kirim 50 000 + 110 000 repaid in cash - Chiqim 40 000 = 120 000; the 70 000 repaid by card is not in the drawer (was 190 000).
     expect.soft(
       { totalIn: n(admin.cashflow.totalIn), totalOut: n(admin.outflow.totalOut), movement: n(admin.drawer.movement), outstanding: n(admin.drawer.outstandingDebts), profit: n(admin.pnl.profit) },
       'admin page projection',
-    ).toEqual({ totalIn: 230000, totalOut: 40000, movement: 190000, outstanding: 350000, profit: 580000 });
+    ).toEqual({ totalIn: 230000, totalOut: 40000, movement: 120000, outstanding: 350000, profit: 580000 });
     // Karim#2 120 000 + Salim 70 000 + Olim 40 000 + Rustam 120 000 = 350 000
     expect.soft(live, 'Qarzlar Σ OPEN|PARTIAL').toBe(350000);
     expect.soft(rebuilt, 'Σ(original − Σ repayments) over the rows').toBe(350000);

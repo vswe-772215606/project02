@@ -20,10 +20,10 @@ function decStr(value: Prisma.Decimal | null | undefined): string {
 }
 
 /**
- * Admin-facing daily money flow. This is the operational view: what came in,
- * what went out, today's drawer movement, debt outstanding. NO profit.
- *
- * Owner uses /api/reports/daily for the full P&L picture. Admin uses this.
+ * Admin-facing daily money flow: what came in, what went out, the drawer's
+ * Kassa, debt outstanding. ADMIN sees Foyda, tan narx and per-dish Foyda too
+ * (money rules D18). `drawer.movement` is Kassa, the drawer's cash alone (D9);
+ * card money is `money.kirim.karta`.
  */
 export const financeService = {
   /**
@@ -32,9 +32,6 @@ export const financeService = {
    * drill-down, and lifetime outstanding-debt). The canonical numbers — sales,
    * cashflow, outflow, P&L — come from one place; the legacy shape below is
    * preserved so FinancePage keeps working until T10 switches to `ledger.*`.
-   *
-   * Renderer hides `pnl.profit` from admin role; we still emit it because
-   * removing it without renderer changes would break the "Yakun" card.
    */
   async dailyForAdmin(date: Date) {
     const localDay = tradingDayOf(date);
@@ -78,24 +75,8 @@ export const financeService = {
 
     // Numbers below come from the ledger; expense detail comes from the local
     // listByDate calls (their items array is admin-only and not in canonical).
-    const grossSales = new Prisma.Decimal(ledger.sales.gross);
-    const discounts = new Prisma.Decimal(ledger.sales.discount);
     const netSales = new Prisma.Decimal(ledger.sales.netSales);
     const serviceCharge = new Prisma.Decimal(ledger.sales.serviceCharge);
-    const cashIn = new Prisma.Decimal(ledger.cashflow.orderCash);
-    const cardIn = new Prisma.Decimal(ledger.cashflow.orderCard);
-    const debtOpened = new Prisma.Decimal(ledger.sales.debtSales);
-    const debtRepaidCash = new Prisma.Decimal(ledger.cashflow.debtRepaidCash);
-    const debtRepaidCard = new Prisma.Decimal(ledger.cashflow.debtRepaidCard);
-    const expenseReturnsTotal = new Prisma.Decimal(ledger.cashflow.expenseReturns);
-    const expensesNet = new Prisma.Decimal(ledger.outflow.expenseNet);
-    // Cash that actually left the till = gross − same-day reversals. Using
-    // expenseNet (gross − ALL reversals) here was the bug: a prior-day purchase
-    // reversed today made cashOut go negative and inflated the drawer.
-    const cashOut = new Prisma.Decimal(ledger.cashflow.cashOut);
-    const operatingExpense = new Prisma.Decimal(ledger.outflow.operatingExpense);
-    const pendingRepayable = new Prisma.Decimal(ledger.outflow.pendingRepayable);
-    const purchasesTotal = new Prisma.Decimal(ledger.outflow.ingredientPurchases);
     // The dish table's totals are food only (issue 10). The Xizmat haqi row
     // stays in the table itself, but it is the waiter's pay, not a dish sold:
     // the "Sotuv" / portions totals must agree with the Brutto savdo tile,
@@ -111,14 +92,13 @@ export const financeService = {
       new Prisma.Decimal(0),
     );
 
-    // Drawer math: real cash that crossed the till today.
-    //   totalIn  = sales-cash + sales-card + debt-repaid + expense-returns
-    //   totalOut = cashOut (gross − same-day reversals). Purchases live inside
-    //              Expense too, so this covers them without double-count; a
-    //              cross-day reversal does NOT count as cash returning today.
-    const totalIn = cashIn.plus(cardIn).plus(debtRepaidCash).plus(debtRepaidCard).plus(expenseReturnsTotal);
-    const totalOut = cashOut;
-    const drawerMovement = totalIn.minus(totalOut);
+    // Every money figure below comes from the ledger's words, not re-added here.
+    const money = ledger.money;
+    const serviceMeals = ledger.lines.mealSales.filter((row) => row.isService);
+    const serviceLine = {
+      qty: serviceMeals.reduce((count, row) => count + row.qty, 0),
+      amount: decStr(serviceMeals.reduce((sum, row) => sum.plus(row.grossRevenue), new Prisma.Decimal(0))),
+    };
 
     // A to-do, not a figure: dishes with no tan narx right now, whatever day is shown.
     const missingCostCount = await menuRepo.countFoodMissingCost();
@@ -141,7 +121,7 @@ export const financeService = {
         debtRepaidCash: ledger.cashflow.debtRepaidCash,
         debtRepaidCard: ledger.cashflow.debtRepaidCard,
         expenseReturns: ledger.cashflow.expenseReturns,
-        totalIn: decStr(totalIn),
+        totalIn: money.kirim.jami,
       },
       outflow: {
         purchasesTotal: ledger.outflow.ingredientPurchases,
@@ -155,14 +135,14 @@ export const financeService = {
         pendingRepayable: ledger.outflow.pendingRepayable,
         // Cash that actually left the till today (drives "Jami ketgan" + drawer).
         cashOut: ledger.cashflow.cashOut,
-        totalOut: ledger.cashflow.cashOut,
+        totalOut: money.chiqim.jami,
         // What the day gave up on: avans and nasiya written off today. Both are
         // losses in the P&L (inside operatingExpense), never cash out.
         avansWriteOffs: ledger.outflow.avansWriteOffs,
         debtWriteOffs: ledger.outflow.debtWriteOffs,
       },
       drawer: {
-        movement: decStr(drawerMovement),
+        movement: money.kassa,
         outstandingDebts: decStr(outstandingDebtsAsOfDay),
       },
       // Lists for drill-down
@@ -185,6 +165,7 @@ export const financeService = {
         repayStatus: e.repayStatus,
         purchaseId: e.purchaseId,
         status: e.status,
+        paymentMethod: e.paymentMethod,
       })),
       closedOrders: closedOrderRows.map((o) => ({
         id: o.id,
@@ -199,7 +180,7 @@ export const financeService = {
       // discount, since v1 has no per-line discount allocation). Field is
       // named `revenue` for back-compat with FinancePage; canonical DTO
       // calls the same value `grossRevenue` to flag this.
-      mealSales: ledger.lines.mealSales.map((r) => ({
+      mealSales: foodRows.map((r) => ({
         menuItemId: r.menuItemId,
         menuItemName: r.menuItemName,
         categoryId: r.categoryId,
@@ -221,7 +202,7 @@ export const financeService = {
           cogs: Prisma.Decimal;
         };
         const map = new Map<string, Row>();
-        for (const meal of ledger.lines.mealSales) {
+        for (const meal of foodRows) {
           const existing = map.get(meal.categoryId) ?? {
             categoryId: meal.categoryId,
             categoryName: meal.categoryName,
@@ -262,6 +243,7 @@ export const financeService = {
         repayable: e.repayable,
         repayStatus: e.repayStatus,
         status: e.status,
+        paymentMethod: e.paymentMethod,
       })),
       operatingExpensesTotal: {
         count: operatingExpenseSummary.items.length,
@@ -304,6 +286,9 @@ export const financeService = {
         operatingExpense: ledger.pnl.operatingExpense,
         profit: ledger.pnl.profit,
       },
+
+      money,
+      serviceLine,
 
       // Canonical DTO for renderers ready to switch (T10).
       ledger,

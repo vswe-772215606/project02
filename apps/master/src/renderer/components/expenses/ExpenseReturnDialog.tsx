@@ -48,7 +48,7 @@ export function ExpenseReturnDialog({
       onSuccess?.();
       onClose();
     },
-    onError: (err: Error) => setError(err.message || "Qaytimni saqlab bo'lmadi"),
+    onError: (err: Error) => setError(err.message || "Qaytgan avansni saqlab bo'lmadi"),
   });
 
   const handleSubmit = () => {
@@ -65,7 +65,7 @@ export function ExpenseReturnDialog({
     <Dialog open={!!target} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Qaytim qo&apos;shish</DialogTitle>
+          <DialogTitle>Qaytgan avans</DialogTitle>
           <DialogDescription>
             {target ? (
               <>
@@ -77,7 +77,7 @@ export function ExpenseReturnDialog({
         </DialogHeader>
 
         <div className="space-y-1.5">
-          <Label htmlFor="return-amount">Qaytim summasi (UZS)</Label>
+          <Label htmlFor="return-amount">Qaytgan summa (UZS)</Label>
           <Input
             id="return-amount"
             type="number"

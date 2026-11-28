@@ -5,6 +5,7 @@ import { expenseService } from './expense.service';
 import { stockService } from './stock.service';
 import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { chunkTelegramLines } from '../lib/telegram-chunks';
+import { buildSummaryWorkbook } from './summary-workbook';
 import {
   tradingDayAnchor,
   tradingDayOf,
@@ -13,10 +14,17 @@ import {
   tradingMonthRange,
 } from '../lib/time';
 
-function formatMoney(value: string | number) {
-  return new Intl.NumberFormat('uz-UZ', {
-    maximumFractionDigits: 0,
-  }).format(Number(value));
+// Explicit ASCII-space grouping: `uz-UZ` groups with commas or NBSP depending on the ICU data (money rules §4, 33).
+const formatMoney = formatUZS;
+
+/** Names typed by people (dishes, categories, waiters, reasons) go into HTML messages: escape them. */
+function esc(value: unknown): string {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** "Kirim: <b>jami</b> so'm (naqd n · karta k)" for a ledger Naqd/Karta split. */
+function splitLine(label: string, split: { naqd: string; karta: string; jami: string }): string {
+  return `  ${label}: <b>${formatMoney(split.jami)}</b> so'm (naqd ${formatMoney(split.naqd)} · karta ${formatMoney(split.karta)})`;
 }
 
 /** "DD.MM.YYYY" of the trading day containing `date`. */
@@ -214,10 +222,7 @@ export const telegramBotService = {
       const sendExpensesToday = async (ctx: any) => {
         try {
           try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
-          // Trading-day anchor for today; the underlying repo uses tradingDayRangeAt.
-          const today = tradingDayAnchor();
-          const summary = await expenseService.listByDate(today);
-          const message = this.formatExpensesMessage(today, summary);
+          const message = await this.buildExpensesMessage(tradingDayOf());
           await ctx.replyWithHTML(message, mainMenu);
         } catch (error) {
           console.error('[TelegramBot] Xarajatlar olishda xatolik:', error);
@@ -340,64 +345,14 @@ export const telegramBotService = {
         try {
           try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
           const report = await reportsService.summary({ from, to });
-          const lines: string[] = [];
-          lines.push(`📑 <b>Umumiy hisobot</b>  (${formatDateLabel(from)} → ${formatDateLabel(to)})`);
-          lines.push('');
-
-          lines.push('<b>Kirimlar — kategoriya bo\'yicha</b>');
-          if (report.incomes.byMenuCategory.length === 0) {
-            lines.push('  <i>Sotuv yo\'q</i>');
-          } else {
-            for (const r of report.incomes.byMenuCategory) {
-              lines.push(`  • ${r.categoryName}: ${formatMoney(r.revenue)} so'm  <i>(${r.qty} ta)</i>`);
-            }
-            lines.push(`  <b>Jami sotuv:</b> ${formatMoney(report.incomes.totals.revenue)} so'm`);
-            lines.push(`  <b>Jami tan narxi:</b> ${formatMoney(report.incomes.totals.cogs)} so'm`);
-          }
-          if (Number(report.incomes.other.debtRepaid) > 0 || Number(report.incomes.other.expenseReturns) > 0) {
-            lines.push('  <i>Boshqa:</i>');
-            if (Number(report.incomes.other.debtRepaid) > 0) {
-              lines.push(`    qarz qaytimi: ${formatMoney(report.incomes.other.debtRepaid)} so'm`);
-            }
-            if (Number(report.incomes.other.expenseReturns) > 0) {
-              lines.push(`    avans qaytimi: ${formatMoney(report.incomes.other.expenseReturns)} so'm`);
-            }
-          }
-          lines.push('');
-
-          lines.push('<b>Sof foyda</b>');
-          if (report.pnl.expensesByCategory.length > 0) {
-            for (const r of report.pnl.expensesByCategory) {
-              lines.push(`  − ${r.categoryName}: ${formatMoney(r.amount)} so'm`);
-            }
-          }
-          lines.push(`  Sotuv:       ${formatMoney(report.pnl.grossRevenue)} so'm`);
-          if (Number(report.pnl.discount) > 0) {
-            lines.push(`  Chegirma:    − ${formatMoney(report.pnl.discount)} so'm`);
-          }
-          lines.push(`  Tan narxi:   − ${formatMoney(report.pnl.cogs)} so'm`);
-          lines.push(`  Chiqim:      − ${formatMoney(report.pnl.operatingExpense)} so'm`);
-          lines.push(`  <b>Sof foyda:  ${formatMoney(report.pnl.profit)} so'm</b>`);
-          lines.push('');
-
-          lines.push('<b>Pul harakati</b>');
-          if (report.cash.expensesByCategory.length > 0) {
-            for (const r of report.cash.expensesByCategory) {
-              lines.push(`  − ${r.categoryName}: ${formatMoney(r.amount)} so'm`);
-            }
-          }
-          lines.push(`  Jami kelgan: ${formatMoney(report.cash.totalIn)} so'm`);
-          lines.push(`  Jami ketgan: ${formatMoney(report.cash.totalOut)} so'm`);
-          lines.push(`  <b>Farq: ${formatMoney(report.cash.farq)} so'm</b>`);
-
-          await ctx.replyWithHTML(lines.join('\n'), mainMenu);
+          await ctx.replyWithHTML(this.formatSummaryMessage(report), mainMenu);
         } catch (error) {
           console.error('[TelegramBot] Umumiy hisobot xatosi:', error);
           await ctx.reply('❌ Umumiy hisobotni olishda xatolik yuz berdi.');
         }
       };
 
-      // Generate XLSX with 4 sheets (Kirimlar, P&L chiqim, Cash chiqim, Yakun)
+      // Generate XLSX with 4 sheets (Sotuv, Xarajat, Kirim va chiqim, Yakun)
       // and send as a Telegram document. Mirrors sendDailyPdf's tmp-file pattern.
       const sendSummaryExcel = async (ctx: any, from: Date, to: Date) => {
         let tmpPath: string | null = null;
@@ -406,101 +361,11 @@ export const telegramBotService = {
           await ctx.reply('📊 Excel tayyorlanmoqda, biroz kuting…');
 
           const report = await reportsService.summary({ from, to });
-          const ExcelJS = (await import('exceljs')).default;
           const os = await import('os');
           const path = await import('path');
           const fs = await import('fs/promises');
 
-          const wb = new ExcelJS.Workbook();
-          wb.creator = 'Chayxana POS';
-          wb.created = new Date();
-
-          // 1) Kirimlar (incomes by menu category)
-          const incomesSheet = wb.addWorksheet('Kirimlar');
-          incomesSheet.columns = [
-            { header: 'Kategoriya', key: 'cat', width: 28 },
-            { header: 'Soni', key: 'qty', width: 8 },
-            { header: 'Sotuv (so\'m)', key: 'revenue', width: 16 },
-            { header: 'Tan narxi (so\'m)', key: 'cogs', width: 16 },
-            { header: 'Foyda (so\'m)', key: 'profit', width: 16 },
-          ];
-          incomesSheet.getRow(1).font = { bold: true };
-          for (const r of report.incomes.byMenuCategory) {
-            incomesSheet.addRow({
-              cat: r.categoryName,
-              qty: r.qty,
-              revenue: Number(r.revenue),
-              cogs: Number(r.cogs),
-              profit: Number(r.profit),
-            });
-          }
-          const incTotalRow = incomesSheet.addRow({
-            cat: 'JAMI',
-            qty: report.incomes.totals.qty,
-            revenue: Number(report.incomes.totals.revenue),
-            cogs: Number(report.incomes.totals.cogs),
-            profit: Number(report.incomes.totals.revenue) - Number(report.incomes.totals.cogs),
-          });
-          incTotalRow.font = { bold: true };
-          ['C', 'D', 'E'].forEach((col) => {
-            incomesSheet.getColumn(col).numFmt = '#,##0';
-          });
-
-          // 2) Sof foyda chiqimlari
-          const pnlSheet = wb.addWorksheet('Foyda chiqimi');
-          pnlSheet.columns = [
-            { header: 'Kategoriya', key: 'cat', width: 28 },
-            { header: 'Summa (so\'m)', key: 'amount', width: 18 },
-          ];
-          pnlSheet.getRow(1).font = { bold: true };
-          for (const r of report.pnl.expensesByCategory) {
-            pnlSheet.addRow({ cat: r.categoryName, amount: Number(r.amount) });
-          }
-          pnlSheet.addRow({});
-          pnlSheet.addRow({ cat: 'Sotuv', amount: Number(report.pnl.grossRevenue) }).font = { bold: true };
-          if (Number(report.pnl.discount) > 0) {
-            pnlSheet.addRow({ cat: 'Chegirma', amount: -Number(report.pnl.discount) });
-          }
-          pnlSheet.addRow({ cat: 'Tan narxi', amount: -Number(report.pnl.cogs) });
-          pnlSheet.addRow({ cat: 'Chiqim', amount: -Number(report.pnl.operatingExpense) });
-          const pnlRow = pnlSheet.addRow({ cat: 'SOF FOYDA', amount: Number(report.pnl.profit) });
-          pnlRow.font = { bold: true };
-          pnlSheet.getColumn('B').numFmt = '#,##0';
-
-          // 3) Pul harakati chiqimlari
-          const cashSheet = wb.addWorksheet('Pul harakati');
-          cashSheet.columns = [
-            { header: 'Kategoriya', key: 'cat', width: 28 },
-            { header: 'Summa (so\'m)', key: 'amount', width: 18 },
-          ];
-          cashSheet.getRow(1).font = { bold: true };
-          for (const r of report.cash.expensesByCategory) {
-            cashSheet.addRow({ cat: r.categoryName, amount: Number(r.amount) });
-          }
-          cashSheet.addRow({});
-          cashSheet.addRow({ cat: 'Jami kelgan', amount: Number(report.cash.totalIn) }).font = { bold: true };
-          cashSheet.addRow({ cat: 'Jami ketgan', amount: -Number(report.cash.totalOut) });
-          const cashRow = cashSheet.addRow({ cat: 'FARQ', amount: Number(report.cash.farq) });
-          cashRow.font = { bold: true };
-          cashSheet.getColumn('B').numFmt = '#,##0';
-
-          // 4) Yakun — qisqacha
-          const summarySheet = wb.addWorksheet('Yakun');
-          summarySheet.columns = [
-            { header: 'Ko\'rsatkich', key: 'k', width: 30 },
-            { header: 'Sof foyda', key: 'pnl', width: 18 },
-            { header: 'Pul harakati', key: 'cash', width: 18 },
-          ];
-          summarySheet.getRow(1).font = { bold: true };
-          summarySheet.addRow({ k: 'Davr boshi', pnl: report.from, cash: report.from });
-          summarySheet.addRow({ k: 'Davr oxiri', pnl: report.to, cash: report.to });
-          summarySheet.addRow({});
-          summarySheet.addRow({ k: 'Sotuv / Kelgan pul', pnl: Number(report.pnl.revenue), cash: Number(report.cash.totalIn) });
-          summarySheet.addRow({ k: 'Tan narxi / —', pnl: Number(report.pnl.cogs), cash: '—' });
-          summarySheet.addRow({ k: 'Chiqim / Ketgan pul', pnl: Number(report.pnl.operatingExpense), cash: Number(report.cash.totalOut) });
-          const finalRow = summarySheet.addRow({ k: 'YAKUN', pnl: Number(report.pnl.profit), cash: Number(report.cash.farq) });
-          finalRow.font = { bold: true };
-          ['B', 'C'].forEach((col) => { summarySheet.getColumn(col).numFmt = '#,##0'; });
+          const wb = await buildSummaryWorkbook(report);
 
           const filename = `chayxana-umumiy-${report.from}-${report.to}.xlsx`;
           tmpPath = path.join(os.tmpdir(), `chayxana-bot-${Date.now()}-${filename}`);
@@ -700,114 +565,125 @@ export const telegramBotService = {
   /**
    * Daily P&L message.
    *
-   * Reads from the canonical `report.ledger` DTO (PRD 13 / T7) where present —
-   * that's the single source of truth across surfaces. Falls back to legacy
-   * field reads so this still works if called with a pre-PRD-13 payload (e.g.
-   * old scheduler in-flight at deploy time).
-   *
-   * The canonical P&L (`ledger.pnl.profit`) is `netSales − cogs − operatingExpense`
-   * — the same number the owner sees in `daily.results.salesBasedProfit`.
+   * Every figure is read from `report.ledger` (`ledger.money` for Sotuv, Kirim, Chiqim,
+   * Tan narx, Xarajat, Foyda and Kassa); this formatter adds nothing up itself. Callers pass a
+   * current `reportsService.daily()` payload.
    */
   formatReportMessage(date: Date, report: any): string {
-    // Prefer the canonical ledger projection where available.
-    const L = report.ledger ?? null;
-    const sales = L ? {
-      closedOrders: L.sales.closedCount,
-      canceledOrders: L.sales.canceledCount,
-      grossSales: L.sales.gross,
-      discounts: L.sales.discount,
-      netSales: L.sales.netSales,
-      serviceCharge: L.sales.serviceCharge,
-      debtSales: L.sales.debtSales,
-    } : report.sales;
-    const cashflow = L ? {
-      orderCash: L.cashflow.orderCash,
-      orderCard: L.cashflow.orderCard,
-      debtRepaymentsCash: L.cashflow.debtRepaidCash,
-      debtRepaymentsCard: L.cashflow.debtRepaidCard,
-      realCashIn: L.cashflow.realCashIn,
-    } : report.cashflow;
-    const expenses = L ? {
-      gross: L.outflow.expenseGross,
-      reversal: L.outflow.expenseReversal,
-      sameDayReversal: L.outflow.expenseSameDayReversal,
-      operating: L.outflow.operatingExpense,
-      pendingRepayable: L.outflow.pendingRepayable,
-      // byCategory only lives on the legacy expense block (admin detail).
-      byCategory: report.expenses?.byCategory ?? [],
-    } : report.expenses;
-    // Canonical P&L profit. The legacy `salesBasedProfit` field is exactly
-    // this value after T8 — single canonical formula.
-    const salesProfit = L ? L.pnl.profit : report.results.salesBasedProfit;
-    // Cash drawer uses cashOut (gross − same-day reversals), not expenseNet, so a
-    // prior-day purchase reversed today doesn't inflate "Kassa o'zgarishi".
-    const cashflowNet = report.results?.cashflowBasedNet
-      ?? (L ? String(Number(L.cashflow.realCashIn) - Number(L.cashflow.cashOut)) : '0');
-    const outstanding = L ? L.debt.outstandingAsOfEod : report.debtSnapshot.outstandingTotal;
-
+    const L = report.ledger;
+    const money = L.money;
     const lines: string[] = [];
-    lines.push(`📊 <b>${formatDateLabel(date)} — kunlik moliyaviy hisobot</b>`);
+    lines.push(`📊 <b>${formatDateLabel(date)} — kunlik hisobot</b>`);
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push(`🍽 <b>Sotuv</b>`);
-    lines.push(`  Yopilgan buyurtmalar: <b>${sales.closedOrders}</b> ta`);
-    lines.push(`  Yalpi sotuv: <b>${formatMoney(sales.grossSales)}</b> so'm`);
-    if (Number(sales.discounts) > 0) {
-      lines.push(`  Chegirmalar: <b>−${formatMoney(sales.discounts)}</b> so'm`);
+    lines.push(`  Yopilgan buyurtmalar: <b>${L.sales.closedCount}</b> ta`);
+    lines.push(`  Ovqat jami: <b>${formatMoney(L.sales.gross)}</b> so'm`);
+    if (Number(L.sales.discount) > 0) {
+      lines.push(`  Chegirma: <b>-${formatMoney(L.sales.discount)}</b> so'm`);
     }
-    lines.push(`  Sof sotuv: <b>${formatMoney(sales.netSales)}</b> so'm`);
-    lines.push(`  ✨ Xizmat haqi (ofitsiantlarga): <b>${formatMoney(sales.serviceCharge)}</b> so'm`);
-    if (sales.canceledOrders > 0) {
-      lines.push(`  Bekor qilinganlar: <b>${sales.canceledOrders}</b> ta`);
+    lines.push(`  Sotuv: <b>${formatMoney(money.sotuv)}</b> so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(money.xizmatHaqi)}</b> so'm`);
+    if (Number(L.sales.debtSales) > 0) {
+      lines.push(`  Nasiyaga sotildi: <b>${formatMoney(L.sales.debtSales)}</b> so'm`);
+    }
+    if (L.sales.canceledCount > 0) {
+      lines.push(`  Bekor qilinganlar: <b>${L.sales.canceledCount}</b> ta`);
     }
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`💵 <b>Kassaga kelgan pul</b>`);
-    lines.push(`  Naqd (sotuvdan): <b>${formatMoney(cashflow.orderCash)}</b> so'm`);
-    lines.push(`  Karta (sotuvdan): <b>${formatMoney(cashflow.orderCard)}</b> so'm`);
-    if (Number(sales.debtSales) > 0) {
-      lines.push(`  Qarzga sotildi: <b>${formatMoney(sales.debtSales)}</b> so'm`);
+    lines.push(`📥 <b>Kirim</b>`);
+    lines.push(`  Naqd sotuv: <b>${formatMoney(L.cashflow.orderCash)}</b> so'm`);
+    lines.push(`  Karta sotuv: <b>${formatMoney(L.cashflow.orderCard)}</b> so'm`);
+    if (Number(L.cashflow.debtRepaidCash) > 0) {
+      lines.push(`  Nasiya to'lovi (naqd): <b>${formatMoney(L.cashflow.debtRepaidCash)}</b> so'm`);
     }
-    const debtRepaidTotal =
-      Number(cashflow.debtRepaymentsCash) + Number(cashflow.debtRepaymentsCard);
-    if (debtRepaidTotal > 0) {
-      lines.push(`  Qaytgan qarz: <b>${formatMoney(debtRepaidTotal)}</b> so'm`);
+    if (Number(L.cashflow.debtRepaidCard) > 0) {
+      lines.push(`  Nasiya to'lovi (karta): <b>${formatMoney(L.cashflow.debtRepaidCard)}</b> so'm`);
     }
-    lines.push(`  📥 Jami kelgan: <b>${formatMoney(cashflow.realCashIn)}</b> so'm`);
+    if (Number(L.cashflow.expenseReturns) > 0) {
+      lines.push(`  Qaytgan avans: <b>${formatMoney(L.cashflow.expenseReturns)}</b> so'm`);
+    }
+    lines.push(`  Kirim: <b>${formatMoney(money.kirim.jami)}</b> so'm`);
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`📤 <b>Chiqimlar</b>`);
-    lines.push(`  Kiritilgan: <b>${formatMoney(expenses.gross)}</b> so'm`);
-    if (Number(expenses.sameDayReversal ?? '0') > 0) {
-      lines.push(`  Bekor qilingan: <b>−${formatMoney(expenses.sameDayReversal)}</b> so'm`);
+    lines.push(`📤 <b>Chiqim</b>`);
+    lines.push(`  Naqd: <b>${formatMoney(money.chiqim.naqd)}</b> so'm`);
+    if (Number(money.chiqim.karta) > 0) {
+      lines.push(`  Karta: <b>${formatMoney(money.chiqim.karta)}</b> so'm`);
     }
-    lines.push(`  Foyda hisobida: <b>${formatMoney(expenses.operating)}</b> so'm`);
-    if (Number(expenses.pendingRepayable) > 0) {
-      lines.push(`  ⏳ Kutilayotgan qaytim: <b>${formatMoney(expenses.pendingRepayable)}</b> so'm`);
-    }
-    if (Array.isArray(expenses.byCategory) && expenses.byCategory.length > 0) {
-      const top = [...expenses.byCategory]
+    lines.push(`  Chiqim: <b>${formatMoney(money.chiqim.jami)}</b> so'm`);
+    const byCategory = report.expenses?.byCategory;
+    if (Array.isArray(byCategory) && byCategory.length > 0) {
+      const top = [...byCategory]
         .filter((c: any) => Number(c.amount) > 0)
         .sort((a: any, b: any) => Number(b.amount) - Number(a.amount))
         .slice(0, 3);
       if (top.length > 0) {
         lines.push(`  Eng katta turkumlar:`);
         top.forEach((c: any) => {
-          lines.push(`    • ${c.categoryName}: ${formatMoney(c.amount)} so'm`);
+          lines.push(`    • ${esc(c.categoryName)}: ${formatMoney(c.amount)} so'm`);
         });
       }
+    }
+    if (Number(L.outflow.pendingRepayable) > 0) {
+      lines.push(`  ⏳ Qaytishi kutilayotgan avans: <b>${formatMoney(L.outflow.pendingRepayable)}</b> so'm`);
     }
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`💰 <b>Foyda</b>`);
-    const profitIcon = Number(salesProfit) >= 0 ? '🟢' : '🔴';
-    lines.push(`  ${profitIcon} Sof foyda: <b>${formatMoney(salesProfit)}</b> so'm`);
-    lines.push(`  Kassa o'zgarishi: <b>${formatMoney(cashflowNet)}</b> so'm`);
-    lines.push(`  Qarz qoldig'i: <b>${formatMoney(outstanding)}</b> so'm`);
+    lines.push(`💰 <b>Natija</b>`);
+    lines.push(`  Tan narx: <b>${formatMoney(money.tanNarx)}</b> so'm`);
+    lines.push(`  Xarajat: <b>${formatMoney(money.xarajat)}</b> so'm`);
+    lines.push(`  ${Number(money.foyda) >= 0 ? '🟢' : '🔴'} Foyda: <b>${formatMoney(money.foyda)}</b> so'm`);
+    lines.push(`  💵 Kassa: <b>${formatMoney(money.kassa)}</b> so'm (naqd)`);
+    lines.push(`  Qarz qoldig'i: <b>${formatMoney(L.debt.outstandingAsOfEod)}</b> so'm`);
+
+    return lines.join('\n');
+  },
+
+  /** /umumiy: the period in the ledger's words (Sotuv, Tan narx, Xarajat, Foyda, Kirim, Chiqim, Kassa). */
+  formatSummaryMessage(report: any): string {
+    const money = report.money;
+    const lines: string[] = [];
+    lines.push(`📑 <b>Umumiy hisobot</b>  (${formatDayKeyUZ(report.from)} → ${formatDayKeyUZ(report.to)})`);
+    lines.push('');
+
+    lines.push("<b>Sotuv — kategoriyalar bo'yicha</b>");
+    if (report.incomes.byMenuCategory.length === 0) {
+      lines.push("  <i>Sotuv yo'q</i>");
+    } else {
+      for (const r of report.incomes.byMenuCategory) {
+        lines.push(`  • ${esc(r.categoryName)}: ${formatMoney(r.revenue)} so'm  <i>(${r.qty} ta)</i>`);
+      }
+    }
+    lines.push(`  Ovqat jami: <b>${formatMoney(report.pnl.grossRevenue)}</b> so'm`);
+    if (Number(report.pnl.discount) > 0) {
+      lines.push(`  Chegirma: <b>-${formatMoney(report.pnl.discount)}</b> so'm`);
+    }
+    lines.push(`  Sotuv: <b>${formatMoney(money.sotuv)}</b> so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(money.xizmatHaqi)}</b> so'm`);
+    lines.push('');
+
+    lines.push('<b>Foyda</b>');
+    lines.push(`  Tan narx: <b>${formatMoney(money.tanNarx)}</b> so'm`);
+    lines.push(`  Xarajat: <b>${formatMoney(money.xarajat)}</b> so'm`);
+    for (const r of report.pnl.expensesByCategory) {
+      lines.push(`    • ${esc(r.categoryName)}: ${formatMoney(r.amount)} so'm`);
+    }
+    lines.push(`  ${Number(money.foyda) >= 0 ? '🟢' : '🔴'} Foyda: <b>${formatMoney(money.foyda)}</b> so'm`);
+    lines.push('');
+
+    lines.push('<b>Kirim va chiqim</b>');
+    lines.push(splitLine('Kirim', money.kirim));
+    lines.push(splitLine('Chiqim', money.chiqim));
+    for (const r of report.cash.expensesByCategory) {
+      lines.push(`    • ${esc(r.categoryName)}: ${formatMoney(r.amount)} so'm`);
+    }
+    lines.push(`  💵 Kassa: <b>${formatMoney(money.kassa)}</b> so'm (naqd)`);
 
     return lines.join('\n');
   },
@@ -816,6 +692,7 @@ export const telegramBotService = {
   formatMonthlyMessage(report: any): string {
     const lines: string[] = [];
     const totals = report.totals;
+    const money = totals.money;
     lines.push(`📈 <b>${formatMonthLabel(report.month)} — oylik hisobot</b>`);
     lines.push('');
 
@@ -825,45 +702,43 @@ export const telegramBotService = {
     if (totals.canceledOrders > 0) {
       lines.push(`  Bekor qilinganlar: <b>${totals.canceledOrders}</b> ta`);
     }
-    lines.push(`  Yalpi sotuv: <b>${formatMoney(totals.grossSales)}</b> so'm`);
+    lines.push(`  Ovqat jami: <b>${formatMoney(totals.grossSales)}</b> so'm`);
     if (Number(totals.discounts) > 0) {
-      lines.push(`  Chegirmalar: <b>−${formatMoney(totals.discounts)}</b> so'm`);
+      lines.push(`  Chegirma: <b>-${formatMoney(totals.discounts)}</b> so'm`);
     }
-    lines.push(`  Sof sotuv: <b>${formatMoney(totals.netSales)}</b> so'm`);
-    lines.push(`  ✨ Xizmat haqi (ofitsiantlarga): <b>${formatMoney(totals.serviceCharge)}</b> so'm`);
+    lines.push(`  Sotuv: <b>${formatMoney(money.sotuv)}</b> so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(money.xizmatHaqi)}</b> so'm`);
     if (Number(totals.debtSales) > 0) {
-      lines.push(`  Qarzga sotildi: <b>${formatMoney(totals.debtSales)}</b> so'm`);
+      lines.push(`  Nasiyaga sotildi: <b>${formatMoney(totals.debtSales)}</b> so'm`);
     }
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`💵 <b>Pul harakati</b>`);
-    lines.push(`  📥 Kassaga kelgan: <b>${formatMoney(totals.realCashIn)}</b> so'm`);
-    lines.push(`  📤 Jami chiqim: <b>${formatMoney(totals.expensesNet)}</b> so'm`);
+    lines.push(`📥 <b>Kirim va chiqim</b>`);
+    lines.push(splitLine('Kirim', money.kirim));
+    lines.push(splitLine('Chiqim', money.chiqim));
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`💰 <b>Foyda</b>`);
-    const salesProfit = Number(totals.salesBasedProfit);
-    const cashflowNet = Number(totals.cashflowBasedNet);
-    const sProf = salesProfit >= 0 ? '🟢' : '🔴';
-    const cProf = cashflowNet >= 0 ? '🟢' : '🔴';
-    lines.push(`  ${sProf} Sof foyda: <b>${formatMoney(totals.salesBasedProfit)}</b> so'm`);
-    lines.push(`  ${cProf} Kassa o'zgarishi: <b>${formatMoney(totals.cashflowBasedNet)}</b> so'm`);
+    lines.push(`💰 <b>Natija</b>`);
+    lines.push(`  Tan narx: <b>${formatMoney(money.tanNarx)}</b> so'm`);
+    lines.push(`  Xarajat: <b>${formatMoney(money.xarajat)}</b> so'm`);
+    lines.push(`  ${Number(money.foyda) >= 0 ? '🟢' : '🔴'} Foyda: <b>${formatMoney(money.foyda)}</b> so'm`);
+    lines.push(`  💵 Kassa: <b>${formatMoney(money.kassa)}</b> so'm (naqd)`);
     lines.push(`  Oy oxiri qarz qoldig'i: <b>${formatMoney(totals.outstandingDebtEndOfMonth)}</b> so'm`);
     lines.push('');
 
-    // Top 5 days by net sales
+    // Top 5 days by Sotuv
     const dailySorted = [...(report.daily ?? [])]
       .filter((d: any) => d.sales.closedOrders > 0)
-      .sort((a: any, b: any) => Number(b.sales.netSales) - Number(a.sales.netSales))
+      .sort((a: any, b: any) => Number(b.money.sotuv) - Number(a.money.sotuv))
       .slice(0, 5);
     if (dailySorted.length > 0) {
       lines.push('━━━━━━━━━━━━━━━━━━━━');
       lines.push(`📆 <b>Eng yaxshi kunlar (top ${dailySorted.length})</b>`);
       dailySorted.forEach((d: any) => {
         const dDate = d.date.split('-').slice(-1)[0]; // day part
-        lines.push(`  ${dDate}-kuni: <b>${formatMoney(d.sales.netSales)}</b> so'm · ${d.sales.closedOrders} buyurtma`);
+        lines.push(`  ${dDate}-kuni: <b>${formatMoney(d.money.sotuv)}</b> so'm · ${d.sales.closedOrders} buyurtma`);
       });
     }
 
@@ -901,19 +776,29 @@ export const telegramBotService = {
     return lines.join('\n');
   },
 
-  formatExpensesMessage(date: Date, summary: any): string {
+  /** /xarajatlar: the day's Chiqim (what was paid out) and Xarajat (what reduces Foyda), both from the ledger. */
+  async buildExpensesMessage(dayKey: string): Promise<string> {
+    const anchor = tradingDayStart(dayKey);
+    const summary = await expenseService.listByDate(anchor);
+    const { money } = await reportsService.dailyLedger(dayKey);
+    return this.formatExpensesMessage(anchor, summary, money);
+  },
+
+  formatExpensesMessage(date: Date, summary: any, money: { xarajat: string }): string {
+    const t = summary.totals;
     const lines: string[] = [];
     lines.push(`📤 <b>${formatDateLabel(date)} — chiqimlar</b>`);
     lines.push('');
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`  Kiritilgan: <b>${formatMoney(summary.totals.gross)}</b> so'm`);
-    if (Number(summary.totals.reversal) > 0) {
-      lines.push(`  Bekor qilingan: <b>−${formatMoney(summary.totals.reversal)}</b> so'm`);
+    lines.push(`  Kiritilgan: <b>${formatMoney(t.gross)}</b> so'm`);
+    if (Number(t.sameDayReversal) > 0) {
+      lines.push(`  Bekor qilingan (shu kun): <b>-${formatMoney(t.sameDayReversal)}</b> so'm`);
     }
-    lines.push(`  Jami chiqim: <b>${formatMoney(summary.totals.net)}</b> so'm`);
-    lines.push(`  Foyda hisobida: <b>${formatMoney(summary.totals.operating)}</b> so'm`);
-    if (Number(summary.totals.pendingRepayable) > 0) {
-      lines.push(`  ⏳ Kutilayotgan qaytim: <b>${formatMoney(summary.totals.pendingRepayable)}</b> so'm`);
+    lines.push(`  Chiqim: <b>${formatMoney(t.cashOut)}</b> so'm`);
+    lines.push(`  Naqd: ${formatMoney(t.cashOutNaqd)} so'm · Karta: ${formatMoney(t.cashOutKarta)} so'm`);
+    lines.push(`  Xarajat: <b>${formatMoney(money.xarajat)}</b> so'm (foydani kamaytiradi)`);
+    if (Number(t.pendingRepayable) > 0) {
+      lines.push(`  ⏳ Qaytishi kutilayotgan avans: <b>${formatMoney(t.pendingRepayable)}</b> so'm`);
     }
     lines.push('');
 
@@ -925,7 +810,7 @@ export const telegramBotService = {
         lines.push('━━━━━━━━━━━━━━━━━━━━');
         lines.push(`<b>Turkumlar bo'yicha</b>`);
         cats.forEach((c: any) => {
-          lines.push(`  • ${c.categoryName}: <b>${formatMoney(c.amount)}</b> so'm`);
+          lines.push(`  • ${esc(c.categoryName)}: <b>${formatMoney(c.amount)}</b> so'm`);
         });
         lines.push('');
       }
@@ -936,8 +821,9 @@ export const telegramBotService = {
       lines.push('━━━━━━━━━━━━━━━━━━━━');
       lines.push(`<b>So'nggi yozuvlar</b>`);
       recent.forEach((it: any) => {
+        const card = it.paymentMethod === 'CARD' ? '💳 ' : '';
         const flag = it.status === 'REVERSED' ? '🚫 ' : it.repayable ? '⏳ ' : '';
-        lines.push(`  ${flag}${it.reason} — <b>${formatMoney(it.amount)}</b> so'm`);
+        lines.push(`  ${card}${flag}${esc(it.reason)} — <b>${formatMoney(it.amount)}</b> so'm`);
       });
       if (summary.items.length > recent.length) {
         lines.push(`  … va yana ${summary.items.length - recent.length} ta yozuv`);
@@ -995,13 +881,13 @@ export const telegramBotService = {
       totalOrders += orders;
       totalRevenue += revenue;
       totalService += service;
-      lines.push(`  ${idx + 1}. <b>${r.waiterName}</b>`);
-      lines.push(`     ${orders} buyurtma · ${formatMoney(revenue)} so'm · ✨ ${formatMoney(service)} so'm`);
+      lines.push(`  ${idx + 1}. <b>${esc(r.waiterName)}</b>`);
+      lines.push(`     ${orders} buyurtma · Sotuv ${formatMoney(revenue)} so'm · ✨ ${formatMoney(service)} so'm`);
     });
     lines.push('');
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`  Jami: <b>${totalOrders}</b> buyurtma · ${formatMoney(totalRevenue)} so'm`);
-    lines.push(`  ✨ Xizmat haqi (jami): <b>${formatMoney(totalService)}</b> so'm`);
+    lines.push(`  Jami: <b>${totalOrders}</b> buyurtma · Sotuv ${formatMoney(totalRevenue)} so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(totalService)}</b> so'm`);
     return lines.join('\n');
   },
 
@@ -1019,51 +905,43 @@ export const telegramBotService = {
     lines.push(`📋 <b>So'nggi 7 kun yakuni</b>  (${formatDateLabel(first)} → ${formatDateLabel(last)})`);
     lines.push('');
 
-    let totalSales = 0;
-    let totalCashIn = 0;
-    let totalOperating = 0;
-    let totalProfit = 0;
-    let totalServiceCharge = 0;
-    let totalOrders = 0;
+    const total = { orders: 0, sotuv: 0, xizmat: 0, kirim: 0, chiqim: 0, xarajat: 0, foyda: 0, kassa: 0 };
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push('<b>Kun           Savdo · Foyda</b>');
+    lines.push('<b>Kun           Sotuv · Foyda</b>');
     days.forEach(({ date, report }) => {
-      // Prefer canonical ledger fields; fall back to legacy shape.
-      const L = report?.ledger;
-      const sales = L
-        ? Number(L.sales.netSales) + Number(L.sales.serviceCharge)
-        : Number(report?.sales?.netSales ?? 0) + Number(report?.sales?.serviceCharge ?? 0);
-      const profit = L ? Number(L.pnl.profit) : Number(report?.results?.salesBasedProfit ?? 0);
-      const orders = L ? L.sales.closedCount : (report?.sales?.closedOrders ?? 0);
-      const cashIn = L ? Number(L.cashflow.realCashIn) : Number(report?.cashflow?.realCashIn ?? 0);
-      const operating = L ? Number(L.outflow.operatingExpense) : Number(report?.expenses?.operating ?? 0);
-      const serviceCharge = L ? Number(L.sales.serviceCharge) : Number(report?.sales?.serviceCharge ?? 0);
+      const L = report.ledger;
+      const money = L.money;
+      const orders = L.sales.closedCount;
+      const foyda = Number(money.foyda);
 
-      totalSales += sales;
-      totalCashIn += cashIn;
-      totalOperating += operating;
-      totalProfit += profit;
-      totalServiceCharge += serviceCharge;
-      totalOrders += orders;
+      total.orders += orders;
+      total.sotuv += Number(money.sotuv);
+      total.xizmat += Number(money.xizmatHaqi);
+      total.kirim += Number(money.kirim.jami);
+      total.chiqim += Number(money.chiqim.jami);
+      total.xarajat += Number(money.xarajat);
+      total.foyda += foyda;
+      total.kassa += Number(money.kassa);
 
       const dayLabel = formatDateLabel(date).padEnd(11, ' ');
-      const profitSign = profit < 0 ? '−' : '+';
-      const profitAbs = Math.abs(profit);
+      const sign = foyda < 0 ? '-' : '+';
       lines.push(
-        `  ${dayLabel}  ${orders.toString().padStart(2, ' ')} buyurtma · ${formatMoney(sales).padStart(10, ' ')} · ${profitSign}${formatMoney(profitAbs)}`,
+        `  ${dayLabel}  ${orders.toString().padStart(2, ' ')} buyurtma · ${formatMoney(money.sotuv).padStart(10, ' ')} · ${sign}${formatMoney(Math.abs(foyda))}`,
       );
     });
 
     lines.push('');
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push('<b>📊 Jami</b>');
-    lines.push(`  Buyurtmalar: <b>${totalOrders}</b> ta`);
-    lines.push(`  Sotuv: <b>${formatMoney(totalSales)}</b> so'm`);
-    lines.push(`  ✨ Xizmat haqi (jami): <b>${formatMoney(totalServiceCharge)}</b> so'm`);
-    lines.push(`  Kassaga kelgan: <b>${formatMoney(totalCashIn)}</b> so'm`);
-    lines.push(`  Chiqim: <b>${formatMoney(totalOperating)}</b> so'm`);
-    lines.push(`  Sof foyda: <b>${formatMoney(totalProfit)}</b> so'm`);
+    lines.push(`  Buyurtmalar: <b>${total.orders}</b> ta`);
+    lines.push(`  Sotuv: <b>${formatMoney(total.sotuv)}</b> so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(total.xizmat)}</b> so'm`);
+    lines.push(`  Kirim: <b>${formatMoney(total.kirim)}</b> so'm`);
+    lines.push(`  Chiqim: <b>${formatMoney(total.chiqim)}</b> so'm`);
+    lines.push(`  Xarajat: <b>${formatMoney(total.xarajat)}</b> so'm`);
+    lines.push(`  Foyda: <b>${formatMoney(total.foyda)}</b> so'm`);
+    lines.push(`  💵 Kassa: <b>${formatMoney(total.kassa)}</b> so'm (naqd)`);
 
     return lines.join('\n');
   },

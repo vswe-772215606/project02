@@ -666,7 +666,7 @@ export function ReportsPage() {
       />
 
       {isForbidden ? (
-        <ReportMessage title="Ruxsat yo'q" hint="Faqat egasi (Owner) bu sahifani ko'ra oladi." />
+        <ReportMessage title="Ruxsat yo'q" hint="Bu sahifa faqat ega va administrator uchun." />
       ) : isLoading ? (
         <ReportMessage title="Yuklanmoqda…" />
       ) : error ? (

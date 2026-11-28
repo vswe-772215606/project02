@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { addLeg, fitLegsToDue, type Leg } from '../src/renderer/lib/payment-legs';
 import { formatMoney } from '../src/renderer/lib/format';
+import { formatMoney as orderAppMoney } from '../../order/src/renderer/lib/format';
 
 /**
  * Mirrors OrderTicket.tsx: `due` and the effect that fits the legs to it whenever `due`
@@ -58,5 +59,12 @@ describe('Numbers that are not money', () => {
   it('[latent] "portions per bill" 1.50 is not rounded like money', () => {
     // reports.service.ts:180 sends avgPerOrder as "1.50"; MealSalesSection renders it through formatMoney.
     expect(formatMoney('1.50')).toBe('1.5');
+  });
+});
+
+describe('Money in the order app (§4, issue 33)', () => {
+  it('[issue 33] groups 1 673 000 with spaces, never commas, whatever the device locale', () => {
+    expect(orderAppMoney(1673000)).toBe('1\u00a0673\u00a0000');
+    expect(orderAppMoney(-40000)).toBe('-40\u00a0000');
   });
 });

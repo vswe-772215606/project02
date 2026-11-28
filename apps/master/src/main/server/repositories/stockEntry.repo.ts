@@ -36,6 +36,22 @@ export const stockEntryRepo = {
     return n > 0;
   },
 
+  /** A later Keldi of this dish that set the tan narx (same ordering as hasCountAfter). */
+  async hasCostSetAfter(menuItemId: string, entry: { occurredAt: Date; createdAt: Date }, tx: Tx): Promise<boolean> {
+    const n = await tx.stockEntry.count({
+      where: {
+        menuItemId,
+        kind: 'RESTOCK',
+        costPriceSet: true,
+        OR: [
+          { occurredAt: { gt: entry.occurredAt } },
+          { occurredAt: entry.occurredAt, createdAt: { gt: entry.createdAt } },
+        ],
+      },
+    });
+    return n > 0;
+  },
+
   async listForItem(menuItemId: string, limit = 50, tx?: Tx) {
     return (tx ?? getPrisma()).stockEntry.findMany({
       where: { menuItemId },

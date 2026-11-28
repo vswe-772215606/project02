@@ -59,6 +59,18 @@ export const expenseRepo = {
     });
   },
 
+  /**
+   * ACTIVE → REVERSED as one conditional statement, so two undos at the same
+   * moment reverse it once. False when it was no longer ACTIVE.
+   */
+  async markReversedIfActive(id: string, tx: Tx): Promise<boolean> {
+    const result = await tx.expense.updateMany({
+      where: { id, status: ExpenseStatus.ACTIVE },
+      data: { status: ExpenseStatus.REVERSED },
+    });
+    return result.count === 1;
+  },
+
   async listForDate(date: Date, tx?: Tx) {
     const { start, end } = tradingDayRangeAt(date);
     return (tx ?? getPrisma()).expense.findMany({

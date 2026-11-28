@@ -66,7 +66,7 @@ export const RAIL_DESTINATIONS: Destination[] = [
   { to: '/ombor', label: 'Ombor', icon: 'stock', roles: STAFF },
   { to: '/finance', label: 'Kunlik moliya', icon: 'finance', roles: STAFF },
   { to: '/menu', label: 'Menyu', icon: 'menu', roles: STAFF },
-  { to: '/reports', label: 'Hisobot', icon: 'reports', roles: ['OWNER'] },
+  { to: '/reports', label: 'Hisobot', icon: 'reports', roles: STAFF },
   { to: '/debts', label: 'Qarzlar', icon: 'debts', roles: STAFF },
   { to: '/expenses', label: 'Chiqimlar', icon: 'expenses', roles: STAFF },
 ];

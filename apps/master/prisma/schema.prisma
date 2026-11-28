@@ -41,6 +41,13 @@ enum PaymentMethod {
   DEBT
 }
 
+/// How an expense was paid (money rules D10). Naqd leaves the drawer; Karta does
+/// not. Both reduce profit the same way. A REVERSAL row carries its original's.
+enum ExpensePaymentMethod {
+  CASH
+  CARD
+}
+
 enum PrintJobType {
   BILL
   BILL_REPRINT
@@ -434,6 +441,7 @@ model Expense {
   status            ExpenseStatus @default(ACTIVE)
   reversedExpenseId String?
   purchaseId        String?       @unique
+  paymentMethod     ExpensePaymentMethod @default(CASH)
 
   // Repayable expense lifecycle (avans, zalog, vaqtinchalik qarz).
   // - repayable=false: oddiy chiqim. Foydaga to'liq ta'sir qiladi.

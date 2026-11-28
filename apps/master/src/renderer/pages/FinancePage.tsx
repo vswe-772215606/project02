@@ -10,11 +10,8 @@ import { FinanceDrawerPanel } from '@/components/finance/FinanceDrawerPanel';
 import { nightNote, tradingDayKey } from '@/lib/trading-day';
 
 /**
- * Kunlik moliya — ADMIN's daily money screen.
- *
- * `pnl.profit` is never read here: Sof foyda is OWNER-only and lives in
- * Hisobot. The cash drawer — the number this page actually exists to answer —
- * is a pinned panel rather than the last of eight scrolling regions.
+ * Kunlik moliya — ADMIN's daily money screen. Foyda is shown (money rules
+ * D18); the pinned panel is the drawer's cash (D9).
  */
 export function FinancePage() {
   usePageTitle('Kunlik moliya');

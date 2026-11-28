@@ -1,5 +1,18 @@
 import { api } from './client';
 
+/** The day in the words every surface shows (money rules §3.9). Read it; never recompute it. */
+export type MoneySplit = { naqd: string; karta: string; jami: string };
+export interface DayMoney {
+  sotuv: string;
+  xizmatHaqi: string;
+  tanNarx: string;
+  kirim: MoneySplit;
+  chiqim: MoneySplit;
+  xarajat: string;
+  kassa: string; // naqd Kirim − naqd Chiqim: the drawer, cash only
+  foyda: string; // Sotuv − Tan narx − Xarajat
+}
+
 /**
  * Canonical daily ledger DTO (PRD 13). All daily/admin/Telegram surfaces
  * project from this — fields are byte-identical across `daily.ledger`,
@@ -11,6 +24,8 @@ import { api } from './client';
  */
 export interface DailyLedger {
   date: string; // YYYY-MM-DD in Tashkent
+  /** The day in the ledger's words; screens read these and add nothing up. */
+  money: DayMoney;
   sales: {
     closedCount: number;
     canceledCount: number;

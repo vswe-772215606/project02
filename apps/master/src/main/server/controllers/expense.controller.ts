@@ -12,6 +12,7 @@ const createExpenseSchema = z.object({
   note: z.string().optional(),
   occurredAt: z.string().datetime(),
   repayable: z.boolean().optional(),
+  paymentMethod: z.enum(['CASH', 'CARD']).optional(),
 });
 
 const reverseExpenseSchema = z.object({
@@ -88,6 +89,7 @@ export const expenseController = {
         note: body.note,
         occurredAt: new Date(body.occurredAt),
         repayable: body.repayable,
+        paymentMethod: body.paymentMethod,
         actorUserId: req.user!.id,
       }));
     } catch (error) {

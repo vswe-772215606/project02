@@ -30,7 +30,7 @@ function statusChip(item: ExpenseItem) {
  *
  * Selecting a row is the only way in now — its actions used to be 28px
  * buttons crowded into this same row; they live in the panel instead, where
- * `Qaytim` and `Yo'qotish` get room and the 16px moat.
+ * `Avans qaytdi` and `Yo'qotish` get room and the 16px moat.
  */
 export function ExpenseList({
   items,
@@ -93,6 +93,7 @@ export function ExpenseList({
                   {item.reason}
                 </span>
                 {item.purchaseId ? <Chip tone="inert" className="ml-2">Xarid</Chip> : null}
+                {item.paymentMethod === 'CARD' ? <Chip tone="inert" className="ml-2">Karta</Chip> : null}
                 <RowSub>
                   {formatDateTime(item.occurredAt)} · {item.categoryName}
                 </RowSub>

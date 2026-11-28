@@ -1,4 +1,4 @@
-import { ExpenseStatus, Prisma } from '@prisma/client';
+import { ExpensePaymentMethod, ExpenseStatus, Prisma } from '@prisma/client';
 import { Errors } from '../lib/errors';
 import { expenseContribution } from '../lib/expense-contribution';
 import { getPrisma } from '../lib/prisma';
@@ -61,6 +61,7 @@ function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
     note: item.note,
     occurredAt: item.occurredAt.toISOString(),
     status: item.status,
+    paymentMethod: item.paymentMethod,
     reversedExpenseId: item.reversedExpenseId,
     purchaseId: item.purchaseId,
     repayable: item.repayable,
@@ -113,8 +114,14 @@ export const expenseService = {
     // day's fetched list. See docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md.
     const idsInDay = new Set(items.map((item) => item.id));
     let sameDayReversal = new Prisma.Decimal(0);
+    // Kassa needs the naqd part of cash out (money rules D10). Each row's share
+    // of cashOut is `sign` below: + amount for ACTIVE/REVERSED, - amount for a
+    // same-day REVERSAL, 0 for a cross-day one, so the two parts always add up
+    // to `gross - sameDayReversal`, the ledger's cashOut.
+    let cashOutNaqd = new Prisma.Decimal(0);
+    let cashOutKarta = new Prisma.Decimal(0);
 
-    // Xarajat (operating) and Kutilayotgan qaytim (pending) for the P&L: one
+    // Xarajat (operating) and Qaytishi kutilayotgan avans (pending) for the P&L: one
     // rule per row, as of this day's end — lib/expense-contribution.ts. The
     // loss of anything written off today is added after the loop.
     let operating = new Prisma.Decimal(0);
@@ -158,6 +165,11 @@ export const expenseService = {
       const sign = item.status === ExpenseStatus.REVERSAL
         ? (isSameDayReversal ? item.amount.negated() : new Prisma.Decimal(0))
         : item.amount;
+      if (item.paymentMethod === ExpensePaymentMethod.CARD) {
+        cashOutKarta = cashOutKarta.plus(sign);
+      } else {
+        cashOutNaqd = cashOutNaqd.plus(sign);
+      }
       const existing = byCategoryMap.get(item.categoryId) ?? {
         categoryId: item.categoryId,
         categoryName: item.category.name,
@@ -188,6 +200,8 @@ export const expenseService = {
         // whose original was also today. Cross-day reversals excluded.
         sameDayReversal: decimalToString(sameDayReversal),
         cashOut: decimalToString(gross.minus(sameDayReversal)),
+        cashOutNaqd: decimalToString(cashOutNaqd),
+        cashOutKarta: decimalToString(cashOutKarta),
         operating: decimalToString(operating),
         pendingRepayable: decimalToString(pendingRepayable),
         writeOffLoss: decimalToString(writeOffLoss),
@@ -238,6 +252,7 @@ export const expenseService = {
     note?: string;
     occurredAt: Date;
     repayable?: boolean;
+    paymentMethod?: ExpensePaymentMethod;
     actorUserId: string;
   }) {
     // Default category for manual expenses is "Operatsion". Admin no longer
@@ -282,6 +297,7 @@ export const expenseService = {
         note: input.note?.trim() || null,
         occurredAt: input.occurredAt,
         repayable: input.repayable ?? false,
+        paymentMethod: input.paymentMethod ?? ExpensePaymentMethod.CASH,
         createdBy: { connect: { id: input.actorUserId } },
       }, tx);
 
@@ -296,6 +312,7 @@ export const expenseService = {
           amount: created.amount.toFixed(0),
           reason: created.reason,
           repayable: input.repayable ?? false,
+          paymentMethod: created.paymentMethod,
           occurredAt: created.occurredAt.toISOString(),
         },
       }, tx);
@@ -303,9 +320,9 @@ export const expenseService = {
       return created;
     });
 
-    // Owner alert (post-commit, fire-and-forget). Only manual expenses go
-    // through here; ingredient purchases create their expense via
-    // purchaseService and are intentionally excluded from this alert.
+    // Owner alert (post-commit, fire-and-forget) for a manual expense. A paid Keldi
+    // raises the same alert from stock.service.ts; purchaseService expenses are not
+    // alerted here.
     void alertService.largeExpense({
       reason: input.reason.trim(),
       amount: amount.toNumber(),
@@ -335,7 +352,7 @@ export const expenseService = {
 
     const amount = new Prisma.Decimal(input.amount);
     if (amount.lte(0)) {
-      throw Errors.Validation('Qaytim summasi 0 dan katta bo\'lishi kerak');
+      throw Errors.Validation('Qaytgan summa 0 dan katta bo\'lishi kerak');
     }
 
     // Sum of existing returns must not exceed the original amount.
@@ -346,7 +363,7 @@ export const expenseService = {
     const remaining = original.amount.minus(returned);
     if (amount.gt(remaining)) {
       throw Errors.Validation(
-        `Qaytim qoldiqdan oshib ketmasligi kerak (qoldiq: ${remaining.toFixed(0)})`,
+        `Qaytgan summa qoldiqdan oshib ketmasligi kerak (qoldiq: ${remaining.toFixed(0)})`,
       );
     }
 
@@ -480,7 +497,11 @@ export const expenseService = {
       }
 
       const result = await getPrisma().$transaction(async (tx) => {
-        await expenseRepo.updateStatus(original.id, ExpenseStatus.REVERSED, tx);
+        // Claim the expense first: the checks above ran outside the transaction, so another
+        // undo may have got here before us. Only one of two simultaneous undos changes the row.
+        if (!(await expenseRepo.markReversedIfActive(original.id, tx))) {
+          throw Errors.ExpenseAlreadyReversed();
+        }
 
         const reversal = await expenseRepo.create({
           category: { connect: { id: original.categoryId } },
@@ -489,6 +510,8 @@ export const expenseService = {
           note: input.note.trim(),
           occurredAt: new Date(),
           status: ExpenseStatus.REVERSAL,
+          // The undo takes back the same money the expense took: Naqd or Karta, as the original.
+          paymentMethod: original.paymentMethod,
           reversedExpense: { connect: { id: original.id } },
           createdBy: { connect: { id: input.actorUserId } },
         }, tx);

@@ -58,9 +58,10 @@ describe('every destination is reachable from exactly one surface', () => {
 });
 
 describe('role filtering', () => {
-  it('hands an owner the reports the admin must not see', () => {
+  it('hands the owner and the admin Hisobot, and a waiter no Hisobot (D22)', () => {
     expect(railFor('OWNER').map((d) => d.to)).toContain('/reports');
-    expect(railFor('ADMIN').map((d) => d.to)).not.toContain('/reports');
+    expect(railFor('ADMIN').map((d) => d.to)).toContain('/reports');
+    expect(railFor('WAITER').map((d) => d.to)).not.toContain('/reports');
   });
 
   it('gives a waiter no setup hub, since every item inside it is staff-only', () => {

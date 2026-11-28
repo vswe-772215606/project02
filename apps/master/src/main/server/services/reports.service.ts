@@ -1,6 +1,7 @@
-import { ExpenseStatus, OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { ExpensePaymentMethod, ExpenseStatus, OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { expenseService } from './expense.service';
 import { writeOffService, type WriteOffLoss } from './write-off.service';
+import { cogsForProfit, dayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
 import { expenseContribution } from '../lib/expense-contribution';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { getPrisma } from '../lib/prisma';
@@ -507,6 +508,8 @@ export const reportsService = {
       expenseSameDayReversal: Prisma.Decimal;
       operatingExpense: Prisma.Decimal;
       cogs: Prisma.Decimal;
+      cashOutNaqd: Prisma.Decimal;
+      cashOutKarta: Prisma.Decimal;
     };
     const emptyAgg = (): DayAgg => ({
       closedCount: 0,
@@ -525,6 +528,8 @@ export const reportsService = {
       expenseSameDayReversal: new Prisma.Decimal(0),
       operatingExpense: new Prisma.Decimal(0),
       cogs: new Prisma.Decimal(0),
+      cashOutNaqd: new Prisma.Decimal(0),
+      cashOutKarta: new Prisma.Decimal(0),
     });
     const dayMap = new Map<string, DayAgg>();
     const getDay = (key: string): DayAgg => {
@@ -589,8 +594,11 @@ export const reportsService = {
       const dayKey = tradingDayOf(expense.occurredAt);
       const agg = getDay(dayKey);
       const isIngredientPurchase = expense.category.id === INGREDIENT_EXPENSE_CATEGORY_ID;
+      const isCard = expense.paymentMethod === ExpensePaymentMethod.CARD;
       if (expense.status === ExpenseStatus.ACTIVE || expense.status === ExpenseStatus.REVERSED) {
         agg.expenseGross = agg.expenseGross.plus(expense.amount);
+        if (isCard) agg.cashOutKarta = agg.cashOutKarta.plus(expense.amount);
+        else agg.cashOutNaqd = agg.cashOutNaqd.plus(expense.amount);
       } else if (expense.status === ExpenseStatus.REVERSAL) {
         agg.expenseReversal = agg.expenseReversal.plus(expense.amount);
         const originalDay = expense.reversedExpenseId
@@ -598,6 +606,8 @@ export const reportsService = {
           : undefined;
         if (originalDay === dayKey) {
           agg.expenseSameDayReversal = agg.expenseSameDayReversal.plus(expense.amount);
+          if (isCard) agg.cashOutKarta = agg.cashOutKarta.minus(expense.amount);
+          else agg.cashOutNaqd = agg.cashOutNaqd.minus(expense.amount);
         }
       }
       // Xarajat: the one rule every surface uses (lib/expense-contribution).
@@ -623,6 +633,26 @@ export const reportsService = {
       const agg = getDay(tradingDayOf(loss.writtenOffAt));
       agg.operatingExpense = agg.operatingExpense.plus(loss.amount);
     }
+
+    // The same grouping dailyLedger feeds dayMoney, from this month's own sums.
+    const partsOf = (agg: DayAgg): MoneyParts => ({
+      netSales: decStr(agg.gross.minus(agg.discount)),
+      serviceCharge: decStr(agg.serviceCharge),
+      // Tan narx as the term that makes Foyda equal the profit figure above (the cost can end in .5).
+      cogs: cogsForProfit(
+        decStr(agg.gross.minus(agg.discount)),
+        decStr(agg.operatingExpense),
+        decStr(agg.gross.minus(agg.discount).minus(agg.cogs).minus(agg.operatingExpense)),
+      ),
+      operatingExpense: decStr(agg.operatingExpense),
+      orderCash: decStr(agg.orderCash),
+      orderCard: decStr(agg.orderCard),
+      debtRepaidCash: decStr(agg.debtRepaidCash),
+      debtRepaidCard: decStr(agg.debtRepaidCard),
+      expenseReturns: decStr(agg.expenseReturns),
+      cashOutNaqd: decStr(agg.cashOutNaqd),
+      cashOutKarta: decStr(agg.cashOutKarta),
+    });
 
     // ─── Walk every Tashkent day in the month, emit one row per day ────
     const daily: Array<{
@@ -666,6 +696,7 @@ export const reportsService = {
       debtSnapshot: {
         outstandingTotal: string;
       };
+      money: DayMoney;
     }> = [];
 
     const totals = emptyAgg();
@@ -731,6 +762,7 @@ export const reportsService = {
         debtSnapshot: {
           outstandingTotal: decStr(outstandingAsOfEod),
         },
+        money: dayMoney(partsOf(agg)),
       });
 
       // Roll up to month totals.
@@ -750,6 +782,8 @@ export const reportsService = {
       totals.expenseSameDayReversal = totals.expenseSameDayReversal.plus(agg.expenseSameDayReversal);
       totals.operatingExpense = totals.operatingExpense.plus(agg.operatingExpense);
       totals.cogs = totals.cogs.plus(agg.cogs);
+      totals.cashOutNaqd = totals.cashOutNaqd.plus(agg.cashOutNaqd);
+      totals.cashOutKarta = totals.cashOutKarta.plus(agg.cashOutKarta);
       totalProfit = totalProfit.plus(profit);
       totalCashflowNet = totalCashflowNet.plus(cashflowNet);
     }
@@ -778,6 +812,7 @@ export const reportsService = {
         salesBasedProfit: decStr(totalProfit),
         cashflowBasedNet: decStr(totalCashflowNet),
         outstandingDebtEndOfMonth: decStr(outstandingAtMonthEnd),
+        money: dayMoney(partsOf(totals)),
       },
       daily,
     };
@@ -881,8 +916,10 @@ export const reportsService = {
     // Umumiy "Sof foyda" matches the daily/monthly basis (netSales = gross −
     // discount), instead of ignoring discounts entirely.
     let rangeDiscount = new Prisma.Decimal(0);
+    let serviceCharge = new Prisma.Decimal(0);
     for (const o of closedOrders) {
       rangeDiscount = rangeDiscount.plus(dec(o.discountAmountSnapshot));
+      serviceCharge = serviceCharge.plus(dec(o.serviceChargeSnapshot));
       for (const p of o.payments) {
         if (p.method === PaymentMethod.CASH) salesCash = salesCash.plus(p.amount);
         else if (p.method === PaymentMethod.CARD) salesCard = salesCard.plus(p.amount);
@@ -934,6 +971,8 @@ export const reportsService = {
     const expCatMap = new Map<string, ExpCatRow>();
     let cashOutTotal = new Prisma.Decimal(0);
     let operatingTotalAll = new Prisma.Decimal(0);
+    let cashOutNaqd = new Prisma.Decimal(0);
+    let cashOutKarta = new Prisma.Decimal(0);
 
     // A REVERSAL only offsets cash-out if its ORIGINAL also occurred inside this
     // range. A prior-range purchase reversed/deleted inside the range unwinds
@@ -941,6 +980,7 @@ export const reportsService = {
     // negative cash-out here would inflate the cash "Farq". Same-day rule as the
     // daily ledger, widened to the range. See docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md.
     const idsInRange = new Set(expenses.map((e) => e.id));
+    const expenseDayById = new Map(expenses.map((e) => [e.id, tradingDayOf(e.occurredAt)]));
 
     for (const e of expenses) {
       const row = expCatMap.get(e.categoryId) ?? {
@@ -960,6 +1000,16 @@ export const reportsService = {
       }
       row.cashGross = row.cashGross.plus(cashDelta);
       cashOutTotal = cashOutTotal.plus(cashDelta);
+      // The Naqd/Karta split that feeds `money` follows the days' rule (same TRADING
+      // day, as monthly), so one word is one number over a range (money rules D17).
+      // `cashDelta` above stays as it was for cash.farq / cashOut.
+      let moneyDelta = cashDelta;
+      if (e.status === ExpenseStatus.REVERSAL) {
+        const originalDay = e.reversedExpenseId ? expenseDayById.get(e.reversedExpenseId) : undefined;
+        moneyDelta = originalDay === tradingDayOf(e.occurredAt) ? e.amount.neg() : new Prisma.Decimal(0);
+      }
+      if (e.paymentMethod === ExpensePaymentMethod.CARD) cashOutKarta = cashOutKarta.plus(moneyDelta);
+      else cashOutNaqd = cashOutNaqd.plus(moneyDelta);
 
       // Xarajat side: the one rule every surface uses (lib/expense-contribution).
       // A Keldi purchase is tan narx when the dish sells, never Xarajat; a
@@ -1073,6 +1123,22 @@ export const reportsService = {
         profit: pnlProfit.toFixed(0),
       },
 
+      // The period in the day's words (money rules D17), built by the same dayMoney.
+      money: dayMoney({
+        netSales: netFoodRevenue.toFixed(0),
+        serviceCharge: serviceCharge.toFixed(0),
+        // Tan narx as the term that makes Foyda equal pnl.profit (the cost can end in .5).
+        cogs: cogsForProfit(netFoodRevenue.toFixed(0), operatingForPnl.toFixed(0), pnlProfit.toFixed(0)),
+        operatingExpense: operatingForPnl.toFixed(0),
+        orderCash: salesCash.toFixed(0),
+        orderCard: salesCard.toFixed(0),
+        debtRepaidCash: debtRepaidCash.toFixed(0),
+        debtRepaidCard: debtRepaidCard.toFixed(0),
+        expenseReturns: expenseReturns.toFixed(0),
+        cashOutNaqd: cashOutNaqd.toFixed(0),
+        cashOutKarta: cashOutKarta.toFixed(0),
+      }),
+
       // Cash basis — haqiqiy pul harakati
       cash: {
         expensesByCategory: expensesByCategoryCash,
@@ -1102,6 +1168,7 @@ export const reportsService = {
    *                      never Xarajat; an avans is a receivable until written
    *                      off) plus the losses written off ON this day (D14)
    *   profit           = revenue − cogs − operatingExpense
+   * `money` is the day in the vocabulary of money rules §3.9 — read it, don't recompute it.
    */
   async dailyLedger(localDay: string) {
     const { start: dayStart, end: dayEnd } = tradingDayRange(localDay);
@@ -1307,6 +1374,29 @@ export const reportsService = {
 
     const profit = netSales.minus(cogs).minus(operatingExpense);
 
+    // The day in the words every surface shows (money rules D17). Inputs are the
+    // sums above, unchanged; dayMoney only groups them (Kassa = naqd Kirim -
+    // naqd Chiqim) and is the one place that grouping exists.
+    // The naqd and karta parts of cashOut (money rules D10). Any cash outflow the
+    // ledger learns later joins one of these, so Kassa follows it.
+    const cashOutNaqd = new Prisma.Decimal(expenseSummary.totals.cashOutNaqd);
+    const cashOutKarta = new Prisma.Decimal(expenseSummary.totals.cashOutKarta);
+    // P6 adds the day's waiter payouts to the naqd part, as it adds them to cashOut.
+    const money = dayMoney({
+      netSales: decStr(netSales),
+      serviceCharge: decStr(serviceCharge),
+      // Tan narx as the term that makes Foyda equal pnl.profit (the cost can end in .5).
+      cogs: cogsForProfit(decStr(netSales), decStr(operatingExpense), decStr(profit)),
+      operatingExpense: decStr(operatingExpense),
+      orderCash: decStr(orderCash),
+      orderCard: decStr(orderCard),
+      debtRepaidCash: decStr(debtRepaidCash),
+      debtRepaidCard: decStr(debtRepaidCard),
+      expenseReturns: decStr(expenseReturnsTotal),
+      cashOutNaqd: decStr(cashOutNaqd),
+      cashOutKarta: decStr(cashOutKarta),
+    });
+
     // ─── Line items for drill-down ─────────────────────────────────────
     const ordersTable = closedOrders.map((order) => {
       const payments = paymentBreakdown(order.payments);
@@ -1370,6 +1460,7 @@ export const reportsService = {
         operatingExpense: decStr(operatingExpense),
         profit: decStr(profit),
       },
+      money,
       debt: {
         openedTodayCount: debtsOpenedAgg._count,
         openedTodayAmount: decStr(debtsOpenedAgg._sum.originalAmount ?? new Prisma.Decimal(0)),

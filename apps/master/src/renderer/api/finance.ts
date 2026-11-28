@@ -1,10 +1,14 @@
 import { api } from './client';
-import type { DailyLedger } from './reports';
+import type { DailyLedger, DayMoney } from './reports';
 
-export type { DailyLedger };
+export type { DailyLedger, DayMoney };
 
 export type FinanceDaily = {
   date: string;
+  /** The day in the ledger's words (money rules §3.9). Every figure on Bugun and Kunlik moliya is read from here. */
+  money: DayMoney;
+  /** The Xizmat haqi rows, which are not in the dish tables (food only, D17). */
+  serviceLine: { qty: number; amount: string };
   sales: {
     closedOrders: number;
     grossSales: string;
@@ -36,6 +40,7 @@ export type FinanceDaily = {
     totalOut: string;
   };
   drawer: {
+    // Kassa: cash only (naqd Kirim − naqd Chiqim). Same as money.kassa.
     movement: string;
     outstandingDebts: string;
   };
@@ -58,6 +63,7 @@ export type FinanceDaily = {
     repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
     purchaseId: string | null;
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+    paymentMethod: 'CASH' | 'CARD';
   }>;
   closedOrders: Array<{
     id: string;
@@ -102,6 +108,7 @@ export type FinanceDaily = {
     repayable: boolean;
     repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+    paymentMethod: 'CASH' | 'CARD';
   }>;
   operatingExpensesTotal: {
     count: number;

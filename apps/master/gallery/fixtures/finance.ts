@@ -1,5 +1,5 @@
 import type { FinanceDaily, ServiceChargeMatrix, WaiterPayMonth, WaiterPayout } from '@/api/finance';
-import type { DailyLedger } from '@/api/reports';
+import type { DailyLedger, DayMoney } from '@/api/reports';
 import { categoryName, items } from './menu';
 import { orders } from './orders';
 import { todayStats } from './users';
@@ -65,6 +65,16 @@ function buildMealFacts(): MealFact[] {
 }
 
 const mealFacts = buildMealFacts();
+// Kunlik moliya's dish tables are food only (money rules D17): the Xizmat haqi rows are their own line.
+const foodFacts = mealFacts.filter((f) => !f.isService);
+const serviceFacts = mealFacts.filter((f) => f.isService);
+const serviceLine = { qty: sum(serviceFacts.map((f) => f.qty)), amount: sum(serviceFacts.map((f) => f.revenue)) };
+const foodSalesTotal = {
+  qty: sum(foodFacts.map((f) => f.qty)),
+  revenue: sum(foodFacts.map((f) => f.revenue)),
+  cogs: sum(foodFacts.map((f) => f.cogs)),
+  profit: sum(foodFacts.map((f) => f.profit)),
+};
 const mealSalesTotal = {
   qty: sum(mealFacts.map((f) => f.qty)),
   revenue: sum(mealFacts.map((f) => f.revenue)),
@@ -72,9 +82,9 @@ const mealSalesTotal = {
   profit: sum(mealFacts.map((f) => f.profit)),
 };
 
-function mealSalesByCategoryRows() {
+function mealSalesByCategoryRows(facts: MealFact[]) {
   const byCategory = new Map<string, { categoryId: string; categoryName: string; qty: number; revenue: number; cogs: number; profit: number }>();
-  for (const f of mealFacts) {
+  for (const f of facts) {
     const row = byCategory.get(f.categoryId) ?? { categoryId: f.categoryId, categoryName: f.categoryName, qty: 0, revenue: 0, cogs: 0, profit: 0 };
     row.qty += f.qty;
     row.revenue += f.revenue;
@@ -107,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = FinanceDaily['operatingExpenses'][number];
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -118,6 +128,9 @@ const operatingExpenses: ExpenseRow[] = [
   { id: 'x-15', occurredAt: hoursAgo(7), reason: "Taksi puli (xato kiritilgan)", amount: '20000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'REVERSED' },
   { id: 'x-15r', occurredAt: hoursAgo(7), reason: "Taksi puli (xato kiritilgan) — bekor qilindi", amount: '20000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'REVERSAL' },
 ];
+// Which of those rows were paid by card (x-12 only; the rest Naqd), as in expenses.ts.
+const cardExpenseIds = new Set(['x-12']);
+const methodOf = (id: string): 'CASH' | 'CARD' => (cardExpenseIds.has(id) ? 'CARD' : 'CASH');
 const operatingExpensesActive = operatingExpenses.filter((e) => e.status !== 'REVERSAL');
 const operatingExpensesReversals = operatingExpenses.filter((e) => e.status === 'REVERSAL');
 const expensesGross = sum(operatingExpensesActive.map((e) => e.amount));
@@ -134,10 +147,40 @@ const debtRepaidCash = 260000;
 const debtRepaidCard = 0;
 const expenseReturns = 40000;
 
+const cashOutKarta = sum(operatingExpensesActive.filter((e) => methodOf(e.id) === 'CARD').map((e) => e.amount))
+  - sum(operatingExpensesReversals.filter((e) => methodOf(e.id.replace(/r$/, '')) === 'CARD').map((e) => e.amount));
+const cashOutNaqd = cashOut - cashOutKarta;
+
 const totalIn = sum([orderCash, orderCard, debtRepaidCash, debtRepaidCard, expenseReturns]);
 const totalOut = sum([purchasesTotal, operatingExpenseNet]);
 const realCashIn = sum([orderCash, debtRepaidCash, expenseReturns]);
 const drawerMovement = totalIn - totalOut;
+
+/**
+ * The day in the ledger's words, from the numbers above. Kassa is the drawer's
+ * cash alone (naqd Kirim - naqd Chiqim); Foyda is the profit figure.
+ */
+function moneyWords(p: {
+  sotuv: number; xizmat: number; tanNarx: number; xarajat: number; foyda: number;
+  kirimNaqd: number; kirimKarta: number; chiqimNaqd: number; chiqimKarta: number;
+}): DayMoney {
+  return {
+    sotuv: String(p.sotuv),
+    xizmatHaqi: String(p.xizmat),
+    tanNarx: String(p.tanNarx),
+    kirim: { naqd: String(p.kirimNaqd), karta: String(p.kirimKarta), jami: String(p.kirimNaqd + p.kirimKarta) },
+    chiqim: { naqd: String(p.chiqimNaqd), karta: String(p.chiqimKarta), jami: String(p.chiqimNaqd + p.chiqimKarta) },
+    xarajat: String(p.xarajat),
+    kassa: String(p.kirimNaqd - p.chiqimNaqd),
+    foyda: String(p.foyda),
+  };
+}
+const todayMoney = moneyWords({
+  sotuv: netSales, xizmat: serviceCharge, tanNarx: mealSalesTotal.cogs, xarajat: operatingExpenseNet,
+  foyda: netSales - mealSalesTotal.cogs - operatingExpenseNet,
+  kirimNaqd: orderCash + debtRepaidCash + expenseReturns, kirimKarta: orderCard + debtRepaidCard,
+  chiqimNaqd: cashOutNaqd, chiqimKarta: cashOutKarta,
+});
 const lifetimeOutstandingDebt = 1940000;
 
 type DebtRepaymentRow = DailyLedger['lines']['debtRepayments'][number];
@@ -244,6 +287,13 @@ export function syntheticDayNumbers(dateKey: string): SyntheticDayNumbers {
   };
 }
 
+function thinMoney(d: SyntheticDayNumbers): DayMoney {
+  return moneyWords({
+    sotuv: d.net, xizmat: d.service, tanNarx: d.cogs, xarajat: d.operating, foyda: d.net - d.cogs - d.operating,
+    kirimNaqd: d.cash + d.debtRepay + d.expenseReturn, kirimKarta: d.card, chiqimNaqd: d.operating, chiqimKarta: 0,
+  });
+}
+
 /** A day this preview has no line-item detail for: real top-line numbers, empty drill-down lists. */
 function buildThinDailyLedger(date: string): DailyLedger {
   const d = syntheticDayNumbers(date);
@@ -251,6 +301,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
   const dayRealCashIn = d.cash + d.debtRepay + d.expenseReturn;
   return {
     date,
+    money: thinMoney(d),
     sales: {
       closedCount: d.closedOrders, canceledCount: d.canceledOrders,
       gross: String(d.gross), discount: String(d.discounts), netSales: String(d.net),
@@ -280,6 +331,7 @@ export function buildDailyLedger(date: string): DailyLedger {
   if (!isToday(date)) return buildThinDailyLedger(date);
   return {
     date,
+    money: todayMoney,
     sales: {
       closedCount: closedToday.length,
       canceledCount: canceledToday.length,
@@ -336,8 +388,11 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
   const d = syntheticDayNumbers(date);
   const profit = d.net - d.cogs - d.operating;
   const dayRealCashIn = d.cash + d.debtRepay + d.expenseReturn;
+  const money = thinMoney(d);
   return {
     date,
+    money,
+    serviceLine: { qty: 0, amount: '0' },
     sales: {
       closedOrders: d.closedOrders, grossSales: String(d.gross),
       discounts: String(d.discounts), netFood: String(d.net), serviceCharge: String(d.service),
@@ -353,7 +408,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
       expensesSameDayReversal: '0', expensesNet: String(d.operating), operatingExpense: String(d.operating),
       pendingRepayable: '0', cashOut: String(d.operating), totalOut: String(d.operating),
     },
-    drawer: { movement: String(dayRealCashIn - d.operating), outstandingDebts: String(d.outstanding) },
+    drawer: { movement: money.kassa, outstandingDebts: String(d.outstanding) },
     purchases: [],
     expensesItems: [],
     closedOrders: [],
@@ -377,6 +432,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
   if (!isToday(date)) return buildThinFinanceDaily(date);
   return {
     date,
+    money: todayMoney,
+    serviceLine: { qty: serviceLine.qty, amount: String(serviceLine.amount) },
     sales: {
       closedOrders: closedToday.length,
       grossSales: String(grossSales),
@@ -407,7 +464,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       totalOut: String(totalOut),
     },
     drawer: {
-      movement: String(drawerMovement),
+      movement: todayMoney.kassa,
       outstandingDebts: String(lifetimeOutstandingDebt),
     },
     purchases: [
@@ -423,6 +480,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       repayStatus: e.repayStatus,
       purchaseId: null,
       status: e.status,
+      paymentMethod: methodOf(e.id),
     })),
     closedOrders: closedToday.map((o) => ({
       id: o.id,
@@ -431,7 +489,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       tableName: o.tableName,
       billedTotal: String(o.totalSnapshot ?? o.totalAmount),
     })),
-    mealSales: mealFacts.map((f) => ({
+    mealSales: foodFacts.map((f) => ({
       menuItemId: f.menuItemId,
       menuItemName: f.menuItemName,
       categoryId: f.categoryId,
@@ -442,7 +500,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       cogs: String(f.cogs),
       profit: String(f.profit),
     })),
-    mealSalesByCategory: mealSalesByCategoryRows().map((r) => ({
+    mealSalesByCategory: mealSalesByCategoryRows(foodFacts).map((r) => ({
       categoryId: r.categoryId,
       categoryName: r.categoryName,
       qty: r.qty,
@@ -451,12 +509,12 @@ function buildFinanceDaily(date: string): FinanceDaily {
       profit: String(r.profit),
     })),
     mealSalesTotal: {
-      qty: mealSalesTotal.qty,
-      revenue: String(mealSalesTotal.revenue),
-      cogs: String(mealSalesTotal.cogs),
-      profit: String(mealSalesTotal.profit),
+      qty: foodSalesTotal.qty,
+      revenue: String(foodSalesTotal.revenue),
+      cogs: String(foodSalesTotal.cogs),
+      profit: String(foodSalesTotal.profit),
     },
-    operatingExpenses,
+    operatingExpenses: operatingExpenses.map((e) => ({ ...e, paymentMethod: methodOf(e.id.replace(/r$/, '')) })),
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),

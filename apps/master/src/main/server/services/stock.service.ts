@@ -260,6 +260,7 @@ export const stockService = {
       select: { id: true, stockCount: true, costPrice: true },
     });
     const countedSince = await stockEntryRepo.hasCountAfter(item.id, entry, tx);
+    const laterCostSet = await stockEntryRepo.hasCostSetAfter(item.id, entry, tx);
     const plan = keldiUndoPlan({
       qty: entry.qty,
       stockNow: item.stockCount,
@@ -268,6 +269,7 @@ export const stockService = {
       unitCost: entry.unitCost?.toString() ?? null,
       costSet: entry.costPriceSet,
       costBefore: entry.costPriceBefore?.toString() ?? null,
+      laterCostSet,
     });
     if (plan.stockTakenBack > 0 && plan.stockAfter !== null) {
       await menuRepo.setStock(item.id, plan.stockAfter, tx);
