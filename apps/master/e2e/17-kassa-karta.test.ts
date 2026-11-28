@@ -112,3 +112,22 @@ describe('The month and the range (D17)', () => {
       .toEqual({ row: day, month: day, period: day });
   });
 });
+
+describe('Kunlik moliya (D9, D18)', () => {
+  it('[D9] Kunlik moliya\'s Kassa is 30 000, the cash alone; Karta 50 000 is shown beside it, not inside it', async () => {
+    const admin = await w.admin.get(`/api/finance/daily?date=${D}`);
+    expect({
+      kassa: n(admin.drawer.movement),
+      money: moneyWords(admin.money),
+      kirim: n(admin.cashflow.totalIn),
+      chiqim: n(admin.outflow.totalOut),
+      xizmat: admin.serviceLine,
+    }).toEqual({
+      kassa: TRUTH.kassa,
+      money: moneyWords(ledger.money),
+      kirim: TRUTH.kirim.jami,
+      chiqim: TRUTH.chiqim.jami,
+      xizmat: { qty: 2, amount: '10000' },
+    });
+  });
+});

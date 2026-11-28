@@ -87,18 +87,20 @@ describe('The day ledger (C29–C39)', () => {
     });
   });
 
-  it('control: owner daily, admin daily, the month and the period report agree on the day', async () => {
+  it('control: Kunlik moliya, Hisobot kunlik, oylik and umumiy agree on Foyda and Kassa', async () => {
     const daily = await w.owner.get(`/api/reports/daily?date=${D}`);
     const admin = await w.admin.get(`/api/finance/daily?date=${D}`);
     const month = await w.owner.get(`/api/reports/monthly?month=${D.slice(0, 7)}`);
     const row = month.daily.find((r: any) => r.date === D);
     const period = await w.owner.get(`/api/reports/summary?from=${D}&to=${D}`);
+    // Foyda 165 000 - 73 000 - 40 000 = 52 000; Kassa = naqd Kirim 130 000 (sales 110 000 + avans back 20 000)
+    // - naqd Chiqim 170 000 (Keldi 80 000 + gas 40 000 + avans 50 000) = -40 000. Card 50 000 is not in the drawer.
     expect({
-      ownerProfit: n(daily.results.salesBasedProfit), adminProfit: n(admin.pnl.profit), monthProfit: n(row.pnl.profit), periodProfit: n(period.pnl.profit),
-      ownerDrawer: n(daily.results.cashflowBasedNet), adminDrawer: n(admin.drawer.movement), monthDrawer: n(row.results.cashflowBasedNet), periodDrawer: n(period.cash.farq),
+      ownerFoyda: n(daily.ledger.money.foyda), adminFoyda: n(admin.money.foyda), monthFoyda: n(row.money.foyda), periodFoyda: n(period.money.foyda),
+      ownerKassa: n(daily.ledger.money.kassa), adminKassa: n(admin.drawer.movement), monthKassa: n(row.money.kassa), periodKassa: n(period.money.kassa),
     }).toEqual({
-      ownerProfit: TRUTH.profit, adminProfit: TRUTH.profit, monthProfit: TRUTH.profit, periodProfit: TRUTH.profit,
-      ownerDrawer: TRUTH.drawer, adminDrawer: TRUTH.drawer, monthDrawer: TRUTH.drawer, periodDrawer: TRUTH.drawer,
+      ownerFoyda: TRUTH.profit, adminFoyda: TRUTH.profit, monthFoyda: TRUTH.profit, periodFoyda: TRUTH.profit,
+      ownerKassa: TRUTH.physicalCash, adminKassa: TRUTH.physicalCash, monthKassa: TRUTH.physicalCash, periodKassa: TRUTH.physicalCash,
     });
   });
 });
@@ -118,15 +120,20 @@ describe('Reports on the till (area 6)', () => {
       .toEqual({ sotuv: TRUTH.gross, portions: TRUTH.foodPortions });
   });
 
-  it('[issue 11] every figure labelled "Chiqim" on the admin screens is the same number', async () => {
+  it('[issue 11] every "Chiqim" is all the money paid out, and every "Xarajat" is what reduces profit (D17)', async () => {
     const admin = await w.admin.get(`/api/finance/daily?date=${D}`);
     const expenses = await w.admin.get(`/api/expenses?date=${D}`);
-    const figures = {
-      "Bugun → Chiqim": n(admin.pnl.operatingExpense),
-      'Chiqimlar → Jami chiqim': expenses.items.reduce((s: number, e: any) => s + n(e.signedAmount), 0),
-      "Kunlik moliya → Ketgan": n(admin.outflow.totalOut),
+    const chiqim = {
+      'Bugun → Chiqim': n(admin.money.chiqim.jami),
+      'Chiqimlar → Chiqim': n(expenses.totals.cashOut),
+      'Chiqimlar → rows': expenses.items.reduce((s: number, e: any) => s + n(e.signedAmount), 0),
+      'Kunlik moliya → Chiqim': n(admin.outflow.totalOut),
     };
-    expect(new Set(Object.values(figures)).size, JSON.stringify(figures)).toBe(1);
+    const xarajat = { 'Kunlik moliya → Xarajat': n(admin.money.xarajat), 'Kunlik moliya → pnl': n(admin.pnl.operatingExpense) };
+    expect({ chiqim, xarajat }).toEqual({
+      chiqim: { 'Bugun → Chiqim': 170000, 'Chiqimlar → Chiqim': 170000, 'Chiqimlar → rows': 170000, 'Kunlik moliya → Chiqim': 170000 },
+      xarajat: { 'Kunlik moliya → Xarajat': 40000, 'Kunlik moliya → pnl': 40000 },
+    });
   });
 
   it('[issue 14] in the bill register, Naqd + Karta + Qarz adds up to the "Sof" column for every bill', async () => {

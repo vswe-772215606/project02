@@ -88,10 +88,11 @@ const H_ADMIN: Record<string, number> = {
   'outflow.purchasesTotal': 0, 'outflow.purchasesCount': 0, 'outflow.expensesGross': 90000, 'outflow.expensesReversal': 20000,
   'outflow.expensesSameDayReversal': 20000, 'outflow.expensesNet': 70000, 'outflow.operatingExpense': 30000,
   'outflow.pendingRepayable': 0, 'outflow.cashOut': 70000, 'outflow.totalOut': 70000,
-  'drawer.movement': 270000, 'drawer.outstandingDebts': 140000,
+  // Kassa is the drawer's cash alone (D9): naqd Kirim 225 000 + 20 000 repaid in cash - naqd Chiqim 70 000 = 175 000 (was 270 000 with card 95 000 inside).
+  'drawer.movement': 175000, 'drawer.outstandingDebts': 140000,
   // The dish table: food only (issue 10) — 20 portions = 7 + 10 + 1 + 2, 425 000 so'm, Tan narxi 217 000.
   'mealSalesTotal.qty': 20, 'mealSalesTotal.revenue': 425000, 'mealSalesTotal.cogs': 217000, 'mealSalesTotal.profit': 208000,
-  'mealSales.length': 5, 'mealSalesByCategory.length': 3, // Taomlar, Choy va non, Xizmat
+  'mealSales.length': 4, 'mealSalesByCategory.length': 2, // Taomlar, Choy va non; Xizmat haqi is its own line (serviceLine), not a dish
   'operatingExpensesTotal.count': 3, 'operatingExpensesTotal.gross': 50000, 'operatingExpensesTotal.operating': 30000, // E1, E3, E3's reversal
   'ingredientPurchasesTotal.count': 0, 'ingredientPurchasesTotal.amount': 0,
   'debtToday.openedCount': 1, 'debtToday.openedAmount': 100000, 'debtToday.collectedCount': 1, 'debtToday.collectedAmount': 20000,
@@ -390,7 +391,6 @@ describe(`Every surface reports the same day ${D}`, () => {
     expect.soft(cats, 'mealSalesByCategory').toEqual({
       Taomlar: { qty: 18, revenue: 415000, cogs: 215000 }, // Osh 7 + Somsa 10 + Achichuk 1
       'Choy va non': { qty: 2, revenue: 10000, cogs: 2000 },
-      Xizmat: { qty: 1, revenue: 5000, cogs: 0 },
     });
   });
 

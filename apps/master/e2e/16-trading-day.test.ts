@@ -101,7 +101,8 @@ describe('The trading day ends at 05:00 (D11)', () => {
       monthDrawer: n(row.results.cashflowBasedNet), periodDrawer: n(period.cash.farq),
     }).toEqual({
       ownerProfit: 41000, adminProfit: 41000, monthProfit: 41000, periodProfit: 41000, nextPeriodProfit: 24000,
-      ownerDrawer: 116000, adminDrawer: 116000, monthDrawer: 116000, periodDrawer: 116000,
+      // Kunlik moliya's Kassa is the cash alone (D9): Naqd sales 110 000 - Gaz 15 000 = 95 000; the Karta 21 000 is not in the drawer (was 116 000).
+      ownerDrawer: 116000, adminDrawer: 95000, monthDrawer: 116000, periodDrawer: 116000,
     });
   });
 
