@@ -23,6 +23,14 @@ export const stockController = {
     }
   },
 
+  async missingCost(_req: Request, res: Response, next: NextFunction) {
+    try {
+      res.json(await stockService.listMissingCost());
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async entries(req: Request, res: Response, next: NextFunction) {
     try {
       res.json(await stockService.listEntries(req.params.menuItemId));

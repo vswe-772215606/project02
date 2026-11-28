@@ -214,13 +214,18 @@ export async function buildWorld(base: string) {
     osh: await item({ categoryId: cFood, name: 'Osh', price: 45000, mode: 'COUNTED', costPrice: 25000, initialCount: 50 }),
     somsa: await item({ categoryId: cFood, name: 'Somsa', price: 8000, mode: 'COUNTED', costPrice: 4000, initialCount: 100 }),
     // uncounted, no tan narx — how most dishes came out of the 13.08.2026 migration
-    salat: await item({ categoryId: cFood, name: 'Achichuk', price: 20000, mode: 'UNCOUNTED' }),
-    non: await item({ categoryId: cTea, name: 'Non', price: 3000, mode: 'UNCOUNTED' }),
+    salat: await item({ categoryId: cFood, name: 'Achichuk', price: 20000, mode: 'UNCOUNTED', costPrice: 1 }),
+    non: await item({ categoryId: cTea, name: 'Non', price: 3000, mode: 'UNCOUNTED', costPrice: 1 }),
     // uncounted, with a tan narx (the design's fix for the old 100%-margin items)
     choy: await item({ categoryId: cTea, name: 'Choy', price: 5000, mode: 'UNCOUNTED', costPrice: 1000 }),
     // the waiter's pay
     xizmat: await item({ categoryId: cSvc, name: 'Xizmat haqi', price: 5000, mode: 'SERVICE' }),
   };
+
+  // How most dishes came out of the 13.08.2026 migration: no tan narx. The server no longer saves a
+  // food dish that way (money rules D4), so the gap is planted directly, as old data.
+  const { getPrisma } = await import('../src/main/server/lib/prisma');
+  await getPrisma().menuItem.updateMany({ where: { id: { in: [items.salat, items.non] } }, data: { costPrice: null } });
 
   const world = {
     base,

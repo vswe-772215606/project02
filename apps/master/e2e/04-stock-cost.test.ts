@@ -41,8 +41,39 @@ describe('Stock and food cost', () => {
 
   it('[issue 4] a food dish cannot be saved without a tan narx (decision D4)', async () => {
     const cat = (await w.admin.get('/api/menu/categories'))[0].id;
-    const r = await w.admin.call('POST', '/api/menu/items', { categoryId: cat, name: 'Lagmon', price: 30000, mode: 'UNCOUNTED' });
-    expect(r.status, `a FOOD dish with no tan narx was answered ${r.status}`).toBeGreaterThanOrEqual(400);
+    const before = await env.prisma.menuItem.count();
+    const refused = {
+      createUncounted: await w.admin.call('POST', '/api/menu/items', { categoryId: cat, name: 'Lagmon', price: 30000, mode: 'UNCOUNTED' }),
+      createCounted: await w.admin.call('POST', '/api/menu/items', { categoryId: cat, name: 'Manti', price: 25000, mode: 'COUNTED', costPrice: null, initialCount: 10 }),
+      clearCost: await w.admin.call('PATCH', `/api/menu/items/${w.items.choy}`, { costPrice: null }),
+      renameWithoutCost: await w.admin.call('PATCH', `/api/menu/items/${w.items.non}`, { name: 'Non (tandir)' }),
+      serviceToFood: await w.admin.call('PATCH', `/api/menu/items/${w.items.xizmat}`, { kind: 'FOOD' }),
+    };
+    const allowed = {
+      switchOff: await w.admin.call('PATCH', `/api/menu/items/${w.items.non}`, { isActive: false }),
+      switchOn: await w.admin.call('PATCH', `/api/menu/items/${w.items.non}`, { isActive: true }),
+    };
+    const choy = await env.prisma.menuItem.findUniqueOrThrow({ where: { id: w.items.choy } });
+    const non = await env.prisma.menuItem.findUniqueOrThrow({ where: { id: w.items.non } });
+    expect({
+      refused: Object.fromEntries(Object.entries(refused).map(([k, r]) => [k, [r.status, r.body?.error?.code]])),
+      allowed: Object.fromEntries(Object.entries(allowed).map(([k, r]) => [k, r.status])),
+      created: (await env.prisma.menuItem.count()) - before,
+      choyCost: n(choy.costPrice),
+      non: [non.name, non.isActive],
+    }).toEqual({
+      refused: {
+        createUncounted: [400, 'VALIDATION'],
+        createCounted: [400, 'VALIDATION'],
+        clearCost: [400, 'VALIDATION'],
+        renameWithoutCost: [400, 'VALIDATION'],
+        serviceToFood: [400, 'VALIDATION'],
+      },
+      allowed: { switchOff: 200, switchOn: 200 },
+      created: 0,
+      choyCost: 1000,
+      non: ['Non', true],
+    });
   });
 
   it("[PRD 14 G3] a dish's price must be whole so'm: a negative or fractional one is refused", async () => {
@@ -128,11 +159,54 @@ describe('Stock and food cost', () => {
     ).toEqual({ status: 200, name: 'Keldi sinovi (yangi nom)' });
   });
 
-  it('[issue 4] selling a dish with no tan narx books its food cost, not a 100% margin', async () => {
-    await sale(w, w.w1, [[w.items.salat, 2]], { payments: [{ method: 'CASH', amount: 40000 }] });
-    const ledger = await env.svc.reports.dailyLedger(env.svc.time.localDayKey());
-    const row = ledger.lines.mealSales.find((r: any) => r.menuItemId === w.items.salat)!;
-    expect(n(row.cogs), `Achichuk sold for ${row.grossRevenue}; food cost booked ${row.cogs}; margin counted ${row.profit}`).toBeGreaterThan(0);
+  it('[issue 4] dishes without a tan narx keep selling, and the finance screen counts them (money-model §6)', async () => {
+    const day = env.svc.time.localDayKey();
+    const { closed } = await sale(w, w.w1, [[w.items.non, 2]], { payments: [{ method: 'CASH', amount: 6000 }] });
+    const row = (await env.svc.reports.dailyLedger(day)).lines.mealSales.find((r: any) => r.menuItemId === w.items.non)!;
+    const before = { daily: await w.admin.get(`/api/finance/daily?date=${day}`), list: await w.admin.get('/api/stock/missing-cost') };
+    const waiter = await w.w1.call('GET', '/api/stock/missing-cost');
+    await w.admin.patch(`/api/menu/items/${w.items.salat}`, { costPrice: '8000' });
+    const after = { daily: await w.admin.get(`/api/finance/daily?date=${day}`), list: await w.admin.get('/api/stock/missing-cost') };
+    expect({
+      sold: closed.status,
+      nonFoodCost: n(row.cogs),
+      count: [before.daily.missingCostCount, after.daily.missingCostCount],
+      names: [before.list.map((i: any) => i.name), after.list.map((i: any) => i.name)],
+      waiter: waiter.status,
+      leaks: JSON.stringify(before.list).includes('costPrice'),
+    }).toEqual({
+      sold: 'CLOSED',
+      nonFoodCost: 0,
+      count: [2, 1],
+      names: [['Achichuk', 'Non'], ['Non']],
+      waiter: 403,
+      leaks: false,
+    });
+  });
+
+  it('[D4] an old COUNTED dish with no tan narx still trades: Sanoq, Keldi, sale, off/on, and every list loads', async () => {
+    const cat = (await w.admin.get('/api/menu/categories'))[0].id;
+    const made = await w.admin.post('/api/menu/items', { categoryId: cat, name: 'Eski taom', price: 10000, mode: 'COUNTED', costPrice: 1, initialCount: 5 });
+    await env.prisma.menuItem.update({ where: { id: made.id }, data: { costPrice: null } }); // as the 13.08.2026 migration left it
+    const count = await w.admin.call('POST', `/api/stock/${made.id}/count`, { countedQty: 20 });
+    const restock = await w.admin.call('POST', `/api/stock/${made.id}/restock`, { qty: 5 });
+    const sold = await sale(w, w.w1, [[made.id, 2]], { payments: [{ method: 'CASH', amount: 20000 }] });
+    const off = await w.admin.call('PATCH', `/api/menu/items/${made.id}`, { isActive: false });
+    const on = await w.admin.call('PATCH', `/api/menu/items/${made.id}`, { isActive: true });
+    const lists = {
+      menu: (await w.admin.call('GET', '/api/menu?includeInactive=true')).status,
+      waiterMenu: (await w.w1.call('GET', '/api/menu')).status,
+      stock: (await w.admin.call('GET', '/api/stock')).status,
+      missing: (await w.admin.call('GET', '/api/stock/missing-cost')).status,
+      daily: (await w.admin.call('GET', `/api/finance/daily?date=${env.svc.time.localDayKey()}`)).status,
+    };
+    const waiterMenu = JSON.stringify(await w.w1.get('/api/menu'));
+    expect({
+      count: count.status, restock: restock.status, sold: sold.closed.status, off: off.status, on: on.status, lists,
+      stockLeft: (await itemState(env, made.id)).stock, costStill: (await itemState(env, made.id)).cost,
+      waiterSeesCost: waiterMenu.includes('costPrice'),
+    }).toEqual({ count: 201, restock: 201, sold: 'CLOSED', off: 200, on: 200,
+      lists: { menu: 200, waiterMenu: 200, stock: 200, missing: 200, daily: 200 }, stockLeft: 23, costStill: null, waiterSeesCost: false });
   });
 
   it('[issue 7] the automatic cleanup cancels a stale draft and returns its portions to stock', async () => {

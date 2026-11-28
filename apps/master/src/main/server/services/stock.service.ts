@@ -323,6 +323,18 @@ export const stockService = {
     }));
   },
 
+  /** Active food dishes with no tan narx. Deliberately carries no cost field. */
+  async listMissingCost() {
+    const items = await menuRepo.listFoodMissingCost();
+    return items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      categoryName: i.category.name,
+      counted: i.counted,
+      stockCount: i.stockCount,
+    }));
+  },
+
   async listEntries(menuItemId: string) {
     const rows = await stockEntryRepo.listForItem(menuItemId);
     return rows.map(mapEntry);
