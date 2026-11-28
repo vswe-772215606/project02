@@ -63,12 +63,12 @@ describe('Printed bill (F9)', () => {
 });
 
 describe("Waiter's view of the money (F50)", () => {
-  it("[issue 17] after the bill closes, the waiter's total (sum of lines, as both waiter apps show it) equals what was charged", async () => {
+  it("[issue 17] after the bill closes, both waiter apps show what was charged", async () => {
     const o = await w.w1.get(`/api/orders/${order.id}`);
-    const waiterJami = o.lines
-      .filter((l: any) => !l.isCanceled)
-      .reduce((s: number, l: any) => s + l.price * l.quantity, 0);
-    expect(waiterJami, `waiter apps show ${waiterJami}; charged ${o.totalSnapshot}`).toBe(o.totalSnapshot);
+    const { billSummary: orderApp } = await import('../../order/src/renderer/lib/bill-summary');
+    const { billSummary: mobileApp } = await import('../../mobile/src/lib/bill-summary');
+    const charged = { food: 90000, discount: 10000, service: 15000, total: 95000, charged: true };
+    expect({ orderApp: orderApp(o), mobileApp: mobileApp(o) }).toEqual({ orderApp: charged, mobileApp: charged });
   });
 
   it('[issue 32] order data sent to the waiter carries no tan narx and no food cost', async () => {

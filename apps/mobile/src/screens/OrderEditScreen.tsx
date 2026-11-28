@@ -13,6 +13,7 @@ import { useConnectionStore } from '../stores/connection.store';
 import { useToastStore } from '../stores/toast.store';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { formatUZS } from '../lib/format';
+import { billSummary } from '../lib/bill-summary';
 import { MenuPanel } from '../components/MenuPanel';
 import { LineRow } from '../components/LineRow';
 import { theme } from '../lib/theme';
@@ -140,11 +141,7 @@ export function OrderEditScreen() {
   }
 
   const activeLines = order.lines.filter((l) => !l.isCanceled);
-  const foodLines = activeLines.filter((l) => l.menuItemKind !== 'SERVICE');
-  const serviceLines = activeLines.filter((l) => l.menuItemKind === 'SERVICE');
-  const foodSubtotal = foodLines.reduce((s, l) => s + l.price * l.quantity, 0);
-  const serviceTotal = serviceLines.reduce((s, l) => s + l.price * l.quantity, 0);
-  const subtotal = foodSubtotal + serviceTotal;
+  const bill = billSummary(order);
   // SENT lines and orders are now editable from the waiter app — backend allows it.
   const isEditable = order.status === 'DRAFT' || order.status === 'SENT';
   const tableLabel = order.orderType === 'TAKEAWAY' ? 'Olib ketish' : (order.table?.name ?? 'Stol');
@@ -313,18 +310,24 @@ export function OrderEditScreen() {
         <View style={styles.billSummary}>
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Ovqat</Text>
-            <Text style={styles.billValue}>{formatUZS(foodSubtotal)} so'm</Text>
+            <Text style={styles.billValue}>{formatUZS(bill.food)} so'm</Text>
           </View>
-          {serviceTotal > 0 && (
+          {bill.discount > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Chegirma</Text>
+              <Text style={styles.billValue}>-{formatUZS(bill.discount)} so'm</Text>
+            </View>
+          )}
+          {bill.service > 0 && (
             <View style={styles.billRow}>
               <Text style={[styles.billLabel, styles.serviceLabel]}>✨ Xizmat haqi</Text>
-              <Text style={[styles.billValue, styles.serviceValue]}>{formatUZS(serviceTotal)} so'm</Text>
+              <Text style={[styles.billValue, styles.serviceValue]}>{formatUZS(bill.service)} so'm</Text>
             </View>
           )}
           <View style={styles.billDivider} />
           <View style={styles.billRow}>
             <Text style={styles.billLabelTotal}>Jami</Text>
-            <Text style={styles.billValueTotal}>{formatUZS(subtotal)} so'm</Text>
+            <Text style={styles.billValueTotal}>{formatUZS(bill.total)} so'm</Text>
           </View>
         </View>
       )}
@@ -351,7 +354,7 @@ export function OrderEditScreen() {
                   {activeLines.length === 0 ? 'Buyurtmani ko\'rish' : 'Buyurtmaga o\'tish'}
                 </Text>
                 <Text style={styles.cartPillSub}>
-                  {activeLines.length === 0 ? 'Hech narsa qo\'shilmagan' : `${activeLines.length} ta · ${formatUZS(subtotal)} so'm`}
+                  {activeLines.length === 0 ? 'Hech narsa qo\'shilmagan' : `${activeLines.length} ta · ${formatUZS(bill.total)} so'm`}
                 </Text>
               </View>
             </View>

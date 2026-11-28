@@ -6,6 +6,7 @@ import { ordersApi, STATUS_LABELS, type Order, type OrderLine } from '@/api/orde
 import { useToastStore } from '@/stores/toast.store';
 import { useConnectionStore } from '@/stores/connection.store';
 import { formatMoney } from '@/lib/format';
+import { billSummary } from '@/lib/bill-summary';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -144,10 +145,7 @@ export function OrderDetailPage() {
     () => (order?.lines ?? []).filter((l) => !l.isCanceled),
     [order],
   );
-  const subtotal = useMemo(
-    () => activeLines.reduce((s, l) => s + l.price * l.quantity, 0),
-    [activeLines],
-  );
+  const bill = useMemo(() => (order ? billSummary(order) : null), [order]);
   const totalQty = useMemo(
     () => activeLines.reduce((s, l) => s + l.quantity, 0),
     [activeLines],
@@ -307,9 +305,12 @@ export function OrderDetailPage() {
               Jami
             </div>
             <div className="text-2xl font-bold tabular-nums">
-              {formatMoney(subtotal)}{' '}
+              {formatMoney(bill?.total ?? 0)}{' '}
               <span className="text-sm text-muted-foreground font-normal">so&apos;m</span>
             </div>
+            {bill?.charged && bill.discount > 0 && (
+              <div className="text-[12px] text-muted-foreground">Chegirma: -{formatMoney(bill.discount)} so&apos;m</div>
+            )}
           </div>
         </div>
 

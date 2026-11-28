@@ -14,6 +14,7 @@ export type OrderLine = {
   quantity: number;
   notes: string | null;
   isCanceled: boolean;
+  menuItemKind?: 'FOOD' | 'SERVICE';
   createdAt: string;
   menuItem?: { id: string; name: string; price: number } | null;
 };
@@ -35,6 +36,9 @@ export type Order = {
   waiterId: string;
   itemCount: number;
   totalAmount: number;
+  subtotalSnapshot: number | null;
+  discountAmountSnapshot: number | null;
+  serviceChargeSnapshot: number | null;
   totalSnapshot: number | null;
   createdAt: string;
   updatedAt: string;

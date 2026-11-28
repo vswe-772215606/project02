@@ -6,6 +6,7 @@ import { ordersApi, type Order, type OrderStatus } from '@/api/orders';
 import { useToastStore } from '@/stores/toast.store';
 import { useConnectionStore } from '@/stores/connection.store';
 import { formatMoney } from '@/lib/format';
+import { billSummary } from '@/lib/bill-summary';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -199,9 +200,7 @@ export function HomePage() {
 }
 
 function lineTotal(o: Order): number {
-  return o.lines
-    .filter((l) => !l.isCanceled)
-    .reduce((s, l) => s + l.price * l.quantity, 0);
+  return billSummary(o).total;
 }
 
 function TableTile({
