@@ -446,6 +446,20 @@ describe(`Every surface reports the same day ${D}`, () => {
     });
   });
 
+  it('GET /api/reports/daily: the footers of the waiter and dish tables are sent by the server, equal to the rows they close', async () => {
+    const r = await w.owner.get(`/api/reports/daily?date=${D}`);
+    expect.soft({
+      perWaiterTotals: { orders: r.perWaiterTotals.orders, revenue: n(r.perWaiterTotals.revenue), serviceEarned: n(r.perWaiterTotals.serviceEarned) },
+      mealSalesTotals: { qty: r.mealSalesTotals.qty, ordersCount: r.mealSalesTotals.ordersCount, gross: n(r.mealSalesTotals.gross) },
+    }, 'footers').toEqual({
+      perWaiterTotals: { orders: 5, revenue: 415000, serviceEarned: 5000 },
+      mealSalesTotals: { qty: 20, ordersCount: 7, gross: 425000 },
+    });
+    const add = (rows: any[], k: string) => rows.reduce((s: number, x: any) => s + n(x[k]), 0);
+    expect.soft(n(r.perWaiterTotals.revenue), 'waiter revenue = rows').toBe(add(r.perWaiter, 'revenue'));
+    expect.soft(n(r.mealSalesTotals.gross), 'dish gross = rows').toBe(add(r.mealSales, 'grossSales'));
+  });
+
   it('GET /api/reports/monthly?month=2026-10: the rows for D and D−1, and the totals over both', async () => {
     const m = await w.owner.get(`/api/reports/monthly?month=${OCT}`);
     expect.soft(m.month, 'month').toBe(OCT);
@@ -786,13 +800,13 @@ describe('Roles', () => {
   });
 
   it('ADMIN: Hisobot is 200 (D22); Kunlik moliya is 200 and carries profit (D18 — ADMIN may see profit)', async () => {
-    const forbidden = [`/api/reports/daily?date=${D}`, `/api/reports/monthly?month=${OCT}`, `/api/reports/summary?from=${D}&to=${D}`];
+    const adminReadable = [`/api/reports/daily?date=${D}`, `/api/reports/monthly?month=${OCT}`, `/api/reports/summary?from=${D}&to=${D}`];
     const answers: Record<string, string> = {};
-    for (const path of forbidden) {
+    for (const path of adminReadable) {
       const r = await w.admin.call('GET', path);
       answers[path] = `${r.status} ${r.body?.error?.code ?? ''}`.trim();
     }
-    expect.soft(answers).toEqual(Object.fromEntries(forbidden.map((p) => [p, '200'])));
+    expect.soft(answers).toEqual(Object.fromEntries(adminReadable.map((p) => [p, '200'])));
     const daily = await w.admin.call('GET', `/api/finance/daily?date=${D}`);
     expect.soft({ status: daily.status, profit: daily.body?.pnl?.profit, ledgerProfit: daily.body?.ledger?.pnl?.profit })
       .toEqual({ status: 200, profit: (await ledger(D)).pnl.profit, ledgerProfit: (await ledger(D)).pnl.profit });
