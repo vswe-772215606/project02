@@ -7,16 +7,19 @@ import { tradingDayRange, tradingDayStart } from '../lib/time';
 
 const createExpenseSchema = z.object({
   categoryId: z.string().min(1).optional(),
+  kind: z.enum(['OPERATING', 'FOOD_PURCHASE']).optional(),
   amount: somAmount,
   reason: z.string().trim().min(3),
   note: z.string().optional(),
-  occurredAt: z.string().datetime(),
+  occurredAt: z.string().datetime().optional(),
   repayable: z.boolean().optional(),
+  correction: z.boolean().optional(),
   paymentMethod: z.enum(['CASH', 'CARD']).optional(),
 });
 
 const reverseExpenseSchema = z.object({
   note: z.string().trim().min(3),
+  correction: z.boolean().optional(),
 });
 
 const recordReturnSchema = z.object({
@@ -87,7 +90,9 @@ export const expenseController = {
         amount: body.amount,
         reason: body.reason,
         note: body.note,
-        occurredAt: new Date(body.occurredAt),
+        occurredAt: body.occurredAt ? new Date(body.occurredAt) : new Date(),
+        kind: body.kind,
+        correction: body.correction,
         repayable: body.repayable,
         paymentMethod: body.paymentMethod,
         actorUserId: req.user!.id,
@@ -103,6 +108,7 @@ export const expenseController = {
       res.json(await expenseService.reverse({
         expenseId: req.params.id,
         note: body.note,
+        correction: body.correction,
         actorUserId: req.user!.id,
       }));
     } catch (error) {

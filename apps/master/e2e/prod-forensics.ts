@@ -176,11 +176,13 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
     const backdated = await q(`SELECT e.reason, e.amount, ${tday('e.occurredAt')} bookedFor, ${tday('e.createdAt')} enteredOn,
       CAST(julianday(${tday('e.createdAt')}) - julianday(${tday('e.occurredAt')}) AS INTEGER) daysBack
       FROM Expense e WHERE e.status IN ('ACTIVE', 'REVERSED') AND ${tday('e.occurredAt')} < ${tday('e.createdAt')}
+      AND NOT EXISTS (SELECT 1 FROM AuditLog a WHERE a.entityId = e.id AND a.action = 'EXPENSE_CREATED'
+                      AND json_extract(a.metadata, '$.correction') IS NOT NULL)
       ORDER BY e.amount DESC`);
     add({
       id: 'backdated', area: 'Expenses', issue: '5', title: 'Expenses booked into an earlier day (all time)',
       count: backdated.length, amount: backdated.reduce((s, r) => s + num(r.amount), 0),
-      meaning: 'Each one changed a day after it was reported (Kassa o\'zgarishi and Sof foyda), and cannot be undone.',
+      meaning: 'Each one changed a day after it was reported (Kassa o\'zgarishi and Sof foyda), and cannot be undone. Corrections made with the 2026-10 build are not counted.',
       detail: backdated.slice(0, 15).map((r) => `entered ${r.enteredOn} for ${r.bookedFor} (${r.daysBack} day(s) back) · ${fmt(r.amount)} · ${r.reason}`),
     });
 
