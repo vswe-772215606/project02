@@ -228,6 +228,21 @@ export const orderRepo = {
     return result.count === 1;
   },
 
+  /**
+   * The first write of a line edit: touches the order only while it is DRAFT or
+   * SENT, so an edit and a confirm or cancel cannot both win (PRD 14 §2). The
+   * status the edit runs under, or null when the order has left DRAFT/SENT.
+   */
+  async holdIfOpen(id: string, tx: Tx): Promise<OrderStatus | null> {
+    const held = await tx.order.updateMany({
+      where: { id, status: { in: [OrderStatus.DRAFT, OrderStatus.SENT] } },
+      data: { updatedAt: new Date() },
+    });
+    if (held.count !== 1) return null;
+    const row = await tx.order.findUnique({ where: { id }, select: { status: true } });
+    return row?.status ?? null;
+  },
+
   /** Ids of drafts created before `cutoff`, oldest first; the scheduler cancels them. */
   async listStaleDraftIds(cutoff: Date, tx?: Tx): Promise<string[]> {
     const rows = await (tx ?? getPrisma()).order.findMany({

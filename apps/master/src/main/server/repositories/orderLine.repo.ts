@@ -33,14 +33,12 @@ export const orderLineRepo = {
     });
   },
 
-  async cancel(id: string, reason: string, tx?: Tx) {
-    return (tx ?? getPrisma()).orderLine.update({
-      where: { id },
-      data: {
-        isCanceled: true,
-        canceledAt: new Date(),
-        canceledReason: reason,
-      },
+  /** Marks a live line cancelled, as one conditional statement. False when it already was. */
+  async cancelIfLive(id: string, reason: string, tx: Tx): Promise<boolean> {
+    const result = await tx.orderLine.updateMany({
+      where: { id, isCanceled: false },
+      data: { isCanceled: true, canceledAt: new Date(), canceledReason: reason },
     });
+    return result.count === 1;
   },
 };

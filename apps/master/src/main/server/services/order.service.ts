@@ -126,6 +126,14 @@ async function getOrderOrThrow(orderId: string, tx?: Tx): Promise<OrderWithDetai
   return order;
 }
 
+/** Holds the order for a line edit, or answers why it cannot be edited. */
+async function holdOpenOrder(orderId: string, tx: Tx): Promise<OrderStatus> {
+  const status = await orderRepo.holdIfOpen(orderId, tx);
+  if (status) return status;
+  const current = await orderRepo.findById(orderId, tx);
+  throw Errors.OrderNotOpen(current?.status ?? 'UNKNOWN');
+}
+
 /**
  * Restore ingredient stock for a single line on cancel.
  *
@@ -133,7 +141,7 @@ async function getOrderOrThrow(orderId: string, tx?: Tx): Promise<OrderWithDetai
  * omborga qaytariladi — DRAFT va SENT ikkalasida ham.
  */
 async function maybeRestoreLineStock(
-  line: OrderWithDetails['lines'][number],
+  line: { id: string; menuItemId: string | null; quantity: number; isCanceled: boolean },
   _order: { status: OrderStatus },
   actorUserId: string,
   tx: Tx,
@@ -266,6 +274,7 @@ export const orderService = {
       // realistic user-facing latency cap; the txn either completes fast or
       // the consume code has a bug worth surfacing.
       return getPrisma().$transaction(async (tx) => {
+        await holdOpenOrder(order.id, tx);
         const existingMergeable = await tx.orderLine.findFirst({
           where: {
             orderId: input.orderId,
@@ -338,6 +347,7 @@ export const orderService = {
       const actorUserId = input.requestingUser.id;
 
       return getPrisma().$transaction(async (tx) => {
+        await holdOpenOrder(order.id, tx);
         const comboGroupId = crypto.randomUUID();
         const lines = [];
         for (const component of combo.components) {
@@ -397,28 +407,32 @@ export const orderService = {
         throw Errors.Business('INVALID_QUANTITY', 'Quantity must be at least 1');
       }
 
-      const delta = input.quantity - line.quantity;
       const actorUserId = input.requestingUser.id;
 
       return getPrisma().$transaction(async (tx) => {
-        if (delta > 0 && line.menuItemId) {
+        await holdOpenOrder(order.id, tx);
+        // The line as it is now, not as it was read before the transaction.
+        const live = await orderLineRepo.findById(input.lineId, tx);
+        if (!live || live.orderId !== order.id || live.isCanceled) throw Errors.LineNotLive();
+        const delta = input.quantity - live.quantity;
+        if (delta > 0 && live.menuItemId) {
           await stockService.consume(
-            { id: line.id, menuItemId: line.menuItemId, actorUserId },
+            { id: live.id, menuItemId: live.menuItemId, actorUserId },
             delta,
             tx,
           );
-        } else if (delta < 0 && line.menuItemId) {
+        } else if (delta < 0 && live.menuItemId) {
           // Miqdor kamaytirilsa, kamaytirilgan ulush omborga qaytadi.
           // DRAFT va SENT ikkalasiga ham amal qiladi — maybeRestoreLineStock
           // bilan bir xil mantiq.
           await stockService.restore(
-            { id: line.id, menuItemId: line.menuItemId, actorUserId },
+            { id: live.id, menuItemId: live.menuItemId, actorUserId },
             Math.abs(delta),
             tx,
           );
         }
 
-        const updated = await orderLineRepo.updateQuantity(line.id, input.quantity, tx);
+        const updated = await orderLineRepo.updateQuantity(live.id, input.quantity, tx);
 
         deferEmit('admin', 'order:updated', { orderId: order.id });
         deferEmit(`waiter:${order.waiterId}`, 'order:updated', { orderId: order.id });
@@ -497,8 +511,13 @@ export const orderService = {
       }
 
       return getPrisma().$transaction(async (tx) => {
-        const updated = await orderLineRepo.cancel(input.lineId, input.reason ?? '', tx);
-        await maybeRestoreLineStock(line, order, input.requestingUser.id, tx);
+        await holdOpenOrder(order.id, tx);
+        const live = await orderLineRepo.findById(input.lineId, tx);
+        if (!live || live.orderId !== order.id || live.isCanceled) throw Errors.LineNotLive();
+        if (!(await orderLineRepo.cancelIfLive(live.id, input.reason ?? '', tx))) throw Errors.LineNotLive();
+        await maybeRestoreLineStock(live, order, input.requestingUser.id, tx);
+        const updated = await orderLineRepo.findById(live.id, tx);
+        if (!updated) throw Errors.NotFound('Order line');
 
         deferEmit('admin', 'order:updated', { orderId: order.id });
         deferEmit(`waiter:${order.waiterId}`, 'order:updated', { orderId: order.id });

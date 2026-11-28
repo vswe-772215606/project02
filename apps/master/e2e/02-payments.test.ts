@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Payment legs at Tasdiqlash (F5, F6, C10, C11).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { boot, buildWorld, capturePrints, openOrder, sendOrder, type Env, type World } from './harness';
+import { boot, buildWorld, capturePrints, itemState, openOrder, sendOrder, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -173,5 +173,71 @@ describe('A bill that changes while it closes', () => {
       second: second.status,
       charged: second.body?.totalSnapshot,
     }).toEqual({ first: 400, firstCode: 'PAYMENT_MISMATCH', statusAfterFirst: 'SENT', second: 200, charged: 16000 });
+  });
+
+  it('[PRD 14 §2] a dish added as the bill closes never lands on the closed bill', async () => {
+    const before = (await itemState(env, w.items.somsa)).stock!;
+    const id = await sentOrder([[w.items.somsa, 1]]); // 8 000
+    const { menuRepo } = await import('../src/main/server/repositories/menu.repo');
+    const original = menuRepo.findItemById.bind(menuRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    // The add passes its status check, then waits here — outside any transaction — while the bill closes.
+    const spy = vi.spyOn(menuRepo, 'findItemById').mockImplementation(async (itemId: string, tx?: any) => {
+      if (!held && !tx && itemId === w.items.somsa) { held = true; reached(); await gate; }
+      return original(itemId, tx);
+    });
+    let add;
+    let confirm;
+    try {
+      const adding = w.w1.call('POST', `/api/orders/${id}/items`, { menuItemId: w.items.somsa, quantity: 1 });
+      await atGate;
+      confirm = await w.admin.call('POST', `/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 8000 }] });
+      release();
+      add = await adding;
+    } finally {
+      spy.mockRestore();
+    }
+    const o = await env.prisma.order.findUniqueOrThrow({ where: { id }, include: { lines: true } });
+    const live = o.lines.filter((l) => !l.isCanceled);
+    expect({
+      confirm: confirm.status,
+      add: add.status,
+      addMessage: add.body?.error?.message,
+      liveLines: live.length,
+      charged: Number(o.totalSnapshot),
+      portionsTaken: before - (await itemState(env, w.items.somsa)).stock!,
+    }).toEqual({ confirm: 200, add: 409, addMessage: 'Bu hisob allaqachon yopilgan', liveLines: 1, charged: 8000, portionsTaken: 1 });
+  });
+
+  it('[PRD 14 §2] removing the same line twice at once returns its portions once', async () => {
+    const id = await sentOrder([[w.items.somsa, 3]]);
+    const line = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id } });
+    const before = (await itemState(env, w.items.somsa)).stock!;
+    const { orderRepo } = await import('../src/main/server/repositories/order.repo');
+    const original = orderRepo.findByIdWithDetails.bind(orderRepo);
+    let readers = 0;
+    let open!: () => void;
+    const bothRead = new Promise<void>((resolve) => { open = resolve; });
+    // Both requests read the order before either writes (outside any transaction).
+    const spy = vi.spyOn(orderRepo, 'findByIdWithDetails').mockImplementation(async (orderId: string, tx?: any) => {
+      const row = await original(orderId, tx);
+      if (!tx && orderId === id && readers < 2) { readers += 1; if (readers === 2) open(); await bothRead; }
+      return row;
+    });
+    let answers;
+    try {
+      const remove = () => w.w1.call('POST', `/api/orders/${id}/lines/${line.id}/cancel`, {});
+      answers = await Promise.all([remove(), remove()]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect({
+      outcomes: answers.map((a) => (a.status < 300 ? 'ok' : `${a.status} ${a.body?.error?.code}`)).sort(),
+      returned: (await itemState(env, w.items.somsa)).stock! - before,
+    }).toEqual({ outcomes: ['409 LINE_NOT_LIVE', 'ok'], returned: 3 });
   });
 });

@@ -43,6 +43,7 @@ export const Errors = {
     new AppError('PRINT_FAILED', 500, msg, details),
   Locked: (until: Date) =>
     new AppError('LOCKED', 423, `Account locked until ${until.toISOString()}`, { until }),
+  LineNotLive: () => new AppError('LINE_NOT_LIVE', 409, "Bu qator allaqachon olib tashlangan"),
   OrderNotOpen: (status: string) =>
     new AppError('ILLEGAL_STATE', 409, ORDER_NOT_OPEN[status] ?? "Buyurtma holati o'zgargan — ro'yxatni yangilang", { status }),
   PaymentMismatch: (paid: number, due: number) =>
