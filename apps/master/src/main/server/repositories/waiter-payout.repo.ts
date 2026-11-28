@@ -22,11 +22,11 @@ export const waiterPayoutRepo = {
     });
   },
 
-  /** waiterId → Σ payouts, in the range or (no range) ever. */
-  async sumByWaiter(range?: { start: Date; end: Date }, tx?: Tx) {
+  /** waiterId → Σ payouts paid in the range (open-ended when `end` is left out), or (no range) ever. */
+  async sumByWaiter(range?: { start: Date; end?: Date }, tx?: Tx) {
     const groups = await (tx ?? getPrisma()).waiterPayout.groupBy({
       by: ['waiterId'],
-      where: range ? { paidAt: { gte: range.start, lt: range.end } } : undefined,
+      where: range ? { paidAt: { gte: range.start, ...(range.end ? { lt: range.end } : {}) } } : undefined,
       _sum: { amount: true },
     });
     return new Map(groups.map((g) => [g.waiterId, g._sum.amount ?? new Prisma.Decimal(0)]));

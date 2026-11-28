@@ -19,7 +19,7 @@ const input: WaiterPayInput = {
   monthPaid: map([['aziz', d(10000)]]),
   monthOrders: map([['aziz', 2], ['bekzod', 1]]),
   earnedSince: map([['aziz', d(35000)], ['bekzod', d(20000)], ['doston', d(5000)]]),
-  paidAll: map([['aziz', d(10000)]]),
+  paidSince: map([['aziz', d(10000)]]),
 };
 
 const plain = (row: ReturnType<typeof waiterPayRows>['rows'][number]) => ({
@@ -67,13 +67,13 @@ describe('waiterPayRows', () => {
       ...input,
       waiters: [aziz],
       earnedSince: map([['aziz', d(10000)]]),
-      paidAll: map([['aziz', d(15000)]]),
+      paidSince: map([['aziz', d(15000)]]),
     });
     expect(r.rows[0]?.owed.toNumber()).toBe(-5000);
   });
 
   it('orders equal owed by name', () => {
-    const r = waiterPayRows({ ...input, waiters: [bekzod, aziz], earnedSince: new Map(), paidAll: new Map(), monthEarned: new Map(), monthPaid: new Map(), monthOrders: new Map() });
+    const r = waiterPayRows({ ...input, waiters: [bekzod, aziz], earnedSince: new Map(), paidSince: new Map(), monthEarned: new Map(), monthPaid: new Map(), monthOrders: new Map() });
     expect(r.rows.map((x) => x.waiterName)).toEqual(['Aziz', 'Bekzod']);
   });
 });

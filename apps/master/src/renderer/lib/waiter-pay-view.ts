@@ -1,6 +1,7 @@
 import type { KeypadKey } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { parseSom } from '@/lib/som-input';
+import { isCurrentTradingMonth } from '@/lib/trading-day';
 
 /** Pure decisions behind Maoshlar (money rules D16, D25), kept out of the components so they are tested. */
 
@@ -21,6 +22,18 @@ export function shiftMonth(month: string, delta: number): string {
 export function monthLabel(month: string): string {
   const [year, mm] = month.split('-').map(Number) as [number, number];
   return `${MONTHS[mm - 1]} ${year}`;
+}
+
+/**
+ * Whether a payout can be recorded from the view. Without a requested month (the
+ * day-close mount) it always can: the server's month would be compared with the
+ * browser clock, and a disagreement would show the notice with no way out. With a
+ * month requested, only the current trading month is payable.
+ */
+export function canPayInView(requestedMonth: string | undefined, shownMonth: string | undefined, now: Date = new Date()): boolean {
+  if (requestedMonth === undefined) return true;
+  const shown = shownMonth ?? requestedMonth;
+  return isCurrentTradingMonth(shown, now);
 }
 
 /** Qoldiq, or the amount paid beyond what was earned (an avans), without its minus. */

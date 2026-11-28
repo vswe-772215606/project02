@@ -46,19 +46,22 @@ function sinceKey(): string {
 }
 
 export const waiterPayService = {
-  /** Each waiter's Ishlagan, Berilgan and Qoldiq for a trading month. */
+  /**
+   * Each waiter's Ishlagan, Berilgan and Qoldiq for a trading month. Qoldiq is one rule on both sides: Xizmat haqi
+   * earned and payouts paid, both from the start instant of waiter_pay_since; the month's own Berilgan is the month's payouts.
+   */
   async month(month?: string) {
     const key = month ?? tradingMonthOf();
     const range = tradingMonthRange(key);
     const since = sinceKey();
     const sinceStart = tradingDayRange(since).start;
 
-    const [waiters, monthEarned, monthPaid, sinceEarned, paidAll, payouts] = await Promise.all([
+    const [waiters, monthEarned, monthPaid, sinceEarned, paidSince, payouts] = await Promise.all([
       userRepo.findByRole(UserRole.WAITER),
       waiterPayoutRepo.earnedByWaiter(range),
       waiterPayoutRepo.sumByWaiter(range),
       waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
-      waiterPayoutRepo.sumByWaiter(),
+      waiterPayoutRepo.sumByWaiter({ start: sinceStart }),
       waiterPayoutRepo.listForRange(range.start, range.end),
     ]);
 
@@ -68,7 +71,7 @@ export const waiterPayService = {
       monthPaid,
       monthOrders: monthEarned.orders,
       earnedSince: sinceEarned.earned,
-      paidAll,
+      paidSince,
     });
 
     return {
@@ -96,10 +99,10 @@ export const waiterPayService = {
   /** Qoldiq per waiter, non-zero rows only (the source for the day's money screens). */
   async owedByWaiter(): Promise<Array<{ waiterId: string; waiterName: string; owed: string }>> {
     const sinceStart = tradingDayRange(sinceKey()).start;
-    const [waiters, since, paidAll] = await Promise.all([
+    const [waiters, since, paidSince] = await Promise.all([
       userRepo.findByRole(UserRole.WAITER),
       waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
-      waiterPayoutRepo.sumByWaiter(),
+      waiterPayoutRepo.sumByWaiter({ start: sinceStart }),
     ]);
     const empty = new Map<string, Prisma.Decimal>();
     const { rows } = waiterPayRows({
@@ -108,7 +111,7 @@ export const waiterPayService = {
       monthPaid: empty,
       monthOrders: new Map(),
       earnedSince: since.earned,
-      paidAll,
+      paidSince,
     });
     return rows.filter((r) => !r.owed.isZero()).map((r) => ({ waiterId: r.waiterId, waiterName: r.waiterName, owed: str(r.owed) }));
   },

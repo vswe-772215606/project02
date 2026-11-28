@@ -122,7 +122,24 @@ describe('waiter_pay_since that cannot be read', () => {
     await env.prisma.setting.update({ where: { key: 'waiter_pay_since' }, data: { value } });
     await env.svc.settings.loadAll();
   };
-  afterAll(async () => setSince('2026-09-01'));
+  // A payout dated BEFORE the start (30 Sep, Aziz 7 000): Qoldiq counts earnings and payouts from the same
+  // start, so it must not lower Qoldiq; the month it falls in (September) still shows it as Berilgan.
+  let early: { id: string };
+  beforeAll(async () => {
+    early = await env.prisma.waiterPayout.create({
+      data: {
+        waiterId: w.waiterIds.w1,
+        createdById: (await env.prisma.user.findFirstOrThrow({ where: { username: 'admin' } })).id,
+        amount: 7000,
+        note: 'Sentabrdagi avans',
+        paidAt: at('2026-09-30T12:00'),
+      },
+    });
+  });
+  afterAll(async () => {
+    await env.prisma.waiterPayout.delete({ where: { id: early.id } });
+    await setSince('2026-09-01');
+  });
 
   it.each([['empty', ''], ['malformed', '2026-13-45'], ['not a date', 'abc']])(
     '[D25] a %s value counts from the first day of the current trading month, warns once, never from 2000',
@@ -133,11 +150,19 @@ describe('waiter_pay_since that cannot be read', () => {
       try {
         const first = await month('2026-10');
         expect(first.r.since).toBe('2026-10-01');
-        // The same figures as an explicit first-of-month value: September's earnings are not counted.
+        // Aziz: earned since 1 Oct 10 000 + 15 000 = 25 000; payouts since 1 Oct 10 000 + 15 000 + 20 000 - 10 000
+        // = 35 000 (the 7 000 of 30 Sep is excluded); Qoldiq = 25 000 - 35 000 = -10 000. Bekzod: 20 000 - 20 000 = 0.
+        expect(n(first.by.Aziz.owed)).toBe(-10000);
+        expect(n(first.by.Bekzod.owed)).toBe(0);
+        // The same figures as an explicit first-of-month value: September's earnings and payouts are not counted.
         await setSince('2026-10-01');
         const explicit = await month('2026-10');
         expect(figures(first.by.Aziz)).toEqual(figures(explicit.by.Aziz));
         expect(figures(first.r.totals)).toEqual(figures(explicit.r.totals));
+        // The month's own Berilgan stays the month's payouts: September holds the 7 000.
+        expect(n((await month('2026-09')).by.Aziz.paid)).toBe(7000);
+        const { waiterPayService } = await import('../src/main/server/services/waiter-pay.service');
+        expect(Object.fromEntries((await waiterPayService.owedByWaiter()).map((x) => [x.waiterName, x.owed]))).toEqual({ Aziz: '-10000' });
         await setSince(value);
         await month('2026-10');
         const mine = warn.mock.calls.filter((c) => String(c[0]).includes('waiter_pay_since'));
@@ -147,4 +172,14 @@ describe('waiter_pay_since that cannot be read', () => {
       }
     },
   );
+
+  it('[D25] with a valid start Qoldiq also ignores a payout dated before it', async () => {
+    await clock('2026-10-31T20:00');
+    await setSince('2026-10-01');
+    const oct = await month('2026-10');
+    expect(n(oct.by.Aziz.owed)).toBe(-10000);
+    await setSince('2026-09-01'); // start earlier: the 7 000 now counts, and so do September's earnings
+    const sep = await month('2026-10');
+    expect(n(sep.by.Aziz.owed)).toBe(-7000); // earned 35 000 - paid (35 000 + 7 000)
+  });
 });

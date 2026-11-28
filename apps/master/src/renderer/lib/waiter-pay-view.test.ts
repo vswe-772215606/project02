@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyPayoutKey, monthLabel, owedView, payoutToast, shiftMonth, signedMoney, signedPayout, sinceNote } from './waiter-pay-view';
+import { canPayInView, applyPayoutKey, monthLabel, owedView, payoutToast, shiftMonth, signedMoney, signedPayout, sinceNote } from './waiter-pay-view';
 
 describe('shiftMonth', () => {
   it('steps back and forward across a year', () => {
@@ -72,5 +72,21 @@ describe('signedMoney', () => {
     expect([signedMoney(-25000), signedMoney(25000), signedMoney(0)].map(plain)).toEqual(['\u221225 000', '25 000', '0']);
     expect(signedMoney(-25000).startsWith('\u2212')).toBe(true);
     expect(signedMoney(-25000)).not.toContain('-');
+  });
+});
+
+describe('canPayInView', () => {
+  const now = new Date('2026-10-20T10:00:00Z'); // trading month 2026-10
+  it('a month the page asked for is payable only when it is the current trading month', () => {
+    expect(canPayInView('2026-10', '2026-10', now)).toBe(true);
+    expect(canPayInView('2026-09', '2026-09', now)).toBe(false);
+  });
+  it('mounted without a month (the day-close form) it is payable, whatever month the server answers', () => {
+    expect(canPayInView(undefined, '2026-10', now)).toBe(true);
+    expect(canPayInView(undefined, '2026-11', now)).toBe(true); // the browser clock may disagree with the server's
+    expect(canPayInView(undefined, undefined, now)).toBe(true);
+  });
+  it('with a month requested and no answer yet, the requested month decides', () => {
+    expect(canPayInView('2026-09', undefined, now)).toBe(false);
   });
 });

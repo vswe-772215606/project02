@@ -8,8 +8,7 @@ import { Keypad, Row, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDateTime, formatMoney } from '@/lib/format';
-import { isCurrentTradingMonth } from '@/lib/trading-day';
-import { applyPayoutKey, monthLabel, owedView, payoutToast, signedMoney, signedPayout } from '@/lib/waiter-pay-view';
+import { applyPayoutKey, canPayInView, monthLabel, owedView, payoutToast, signedMoney, signedPayout } from '@/lib/waiter-pay-view';
 
 type Mode = 'give' | 'take-back';
 
@@ -62,8 +61,7 @@ export function WaiterPayPanel({
     queryFn: () => financeApi.waiterPay(month),
   });
   const row = data?.waiters.find((w) => w.waiterId === waiterId) ?? null;
-  const shownMonth = data?.month ?? month;
-  const payable = shownMonth === undefined || isCurrentTradingMonth(shownMonth);
+  const payable = canPayInView(month, data?.month);
 
   const mutation = useMutation({
     mutationFn: (body: { waiterId: string; amount: number; note?: string }) => financeApi.recordPayout(body),
@@ -157,6 +155,7 @@ export function WaiterPayPanel({
       <Seam columns="1fr 1fr 1fr" className="shrink-0">
         <Tile label="Ishlagan" value={formatMoney(row.earned)} />
         <Tile label="Berilgan" value={formatMoney(row.paid)} />
+        {/* The panel shows the magnitude under its own label; the table shows the signed figure. */}
         <Tile label={owed.over ? 'Ortiqcha berilgan' : 'Qoldiq (jami)'} value={formatMoney(owed.amount)} />
       </Seam>
 
@@ -164,28 +163,28 @@ export function WaiterPayPanel({
       <div className="flex min-h-0 flex-1 flex-col gap-seam overflow-auto">
         {payable ? (
           <>
-          <Seam direction="row" columns="1fr 1fr" className="shrink-0">
-            <Button variant={giving ? 'default' : 'secondary'} onClick={() => setMode('give')}>
-              Berish
-            </Button>
-            <Button variant={!giving ? 'default' : 'secondary'} onClick={() => setMode('take-back')}>
-              Qaytarib olish
-            </Button>
-          </Seam>
-
-          {giving && owed.amount > 0 && !owed.over ? (
-            <Seam className="shrink-0">
-              <Button variant="secondary" className="w-full" onClick={() => setAmount(owed.amount)}>
-                Qoldiqni to&apos;liq berish: {formatMoney(owed.amount)}
+            <Seam direction="row" columns="1fr 1fr" className="shrink-0">
+              <Button variant={giving ? 'default' : 'secondary'} onClick={() => setMode('give')}>
+                Berish
+              </Button>
+              <Button variant={!giving ? 'default' : 'secondary'} onClick={() => setMode('take-back')}>
+                Qaytarib olish
               </Button>
             </Seam>
-          ) : null}
 
-          <div className="shrink-0 bg-field px-pad py-2">
-            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Izoh (ixtiyoriy)" aria-label="Izoh" />
-          </div>
+            {giving && owed.amount > 0 && !owed.over ? (
+              <Seam className="shrink-0">
+                <Button variant="secondary" className="w-full" onClick={() => setAmount(owed.amount)}>
+                  Qoldiqni to&apos;liq berish: {formatMoney(owed.amount)}
+                </Button>
+              </Seam>
+            ) : null}
 
-          <Keypad onKey={(key) => setAmount((value) => applyPayoutKey(value, key))} className="w-full shrink-0 [&>*]:w-full" />
+            <div className="shrink-0 bg-field px-pad py-2">
+              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Izoh (ixtiyoriy)" aria-label="Izoh" />
+            </div>
+
+            <Keypad onKey={(key) => setAmount((value) => applyPayoutKey(value, key))} className="w-full shrink-0 [&>*]:w-full" />
 
           </>
         ) : null}
