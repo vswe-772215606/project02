@@ -52,18 +52,22 @@ describe('rangeCashView', () => {
     expect(v.kirim.map((r) => r.label)).toEqual(['Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi", 'Qaytgan avans', 'Kirim']);
     expect(v.kirim.slice(0, -1).reduce((s, r) => s + n(r.value), 0)).toBe(n(v.kirim.at(-1)!.value));
   });
-  it('Chiqim: the breakdown (from chiqimByCategory), then Naqd, Karta, Chiqim; breakdown = Naqd + Karta = Chiqim', () => {
-    expect(v.chiqim.map((r) => [r.label, r.value])).toEqual([['Operatsion', '50000'], ['Naqd', '30000'], ['Karta', '20000'], ['Chiqim', '50000']]);
-    const bullets = summary.chiqimByCategory.reduce((s, c) => s + n(c.amount), 0);
-    expect(bullets).toBe(n(summary.money.chiqim.jami));
-    expect(n(v.chiqim[1]!.value) + n(v.chiqim[2]!.value)).toBe(n(v.chiqim[3]!.value));
+  // C7: one list adds up. The categories are the parts of Chiqim (they sum to it); Naqd and Karta are not
+  // more parts but the same total split by payment method, shown after it as Shundan naqd / Shundan karta.
+  it('Chiqim: the parts (from chiqimByCategory), then Chiqim, then Shundan naqd / Shundan karta', () => {
+    expect(v.chiqim.map((r) => [r.label, r.value])).toEqual([['Operatsion', '50000'], ['Chiqim', '50000'], ['Shundan naqd', '30000'], ['Shundan karta', '20000']]);
+    const total = v.chiqim.findIndex((r) => r.label === 'Chiqim');
+    expect(v.chiqim.slice(0, total).reduce((s, r) => s + n(r.value), 0)).toBe(n(v.chiqim[total]!.value));
+    expect(n(v.chiqim[total + 1]!.value) + n(v.chiqim[total + 2]!.value)).toBe(n(v.chiqim[total]!.value));
   });
   it('a range with waiter payouts lists Ofitsiantlarga berildi among the parts of Chiqim (C1)', () => {
     // Operatsion 50 000 + Ofitsiantlarga berildi 25 000 = Chiqim 75 000 (naqd 55 000, karta 20 000).
     const paid = { ...summary, waiterPayouts: '25000', money: { ...money, chiqim: { naqd: '55000', karta: '20000', jami: '75000' }, kassa: '5000' } } as SummaryReport;
     const rows = rangeCashView(paid).chiqim;
-    expect(rows.find((r) => r.label === 'Ofitsiantlarga berildi')?.value).toBe('25000');
-    expect(n(rows[0]!.value) + n(rows[1]!.value)).toBe(n(paid.money.chiqim.jami));
+    expect(rows.map((r) => [r.label, r.value])).toEqual([
+      ['Operatsion', '50000'], ['Ofitsiantlarga berildi', '25000'], ['Chiqim', '75000'], ['Shundan naqd', '55000'], ['Shundan karta', '20000'],
+    ]);
+    expect(n(rows[0]!.value) + n(rows[1]!.value)).toBe(n(rows[2]!.value));
     expect(rangeCashView(summary).chiqim.map((r) => r.label)).not.toContain('Ofitsiantlarga berildi');
   });
   it('Kassa is the signed cash-only figure and Karta is its own muted line', () => {

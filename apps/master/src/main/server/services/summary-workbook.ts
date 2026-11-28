@@ -88,11 +88,12 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   kc.addRow([]);
   kc.addRow(['Chiqim turkumlari']).font = bold;
   for (const r of report.chiqimByCategory) money(kc, r.categoryName, r.amount);
-  // The categories and this row add up to Chiqim.
+  // The categories and this row are the parts of Chiqim: they add up to it.
   if (num(report.waiterPayouts) !== 0) money(kc, 'Ofitsiantlarga berildi', report.waiterPayouts);
-  money(kc, 'Chiqim (naqd)', m.chiqim.naqd);
-  money(kc, 'Chiqim (karta)', m.chiqim.karta);
   money(kc, 'Chiqim', m.chiqim.jami, { bold: true });
+  // The same total split by payment method, after it (not more parts).
+  money(kc, 'Shundan naqd', m.chiqim.naqd);
+  money(kc, 'Shundan karta', m.chiqim.karta);
   kc.addRow([]);
   money(kc, 'KASSA (naqd)', m.kassa, { bold: true });
 

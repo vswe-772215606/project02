@@ -66,11 +66,13 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     const rows = rowsOf((await buildSummaryWorkbook(range)).getWorksheet('Kirim va chiqim')!);
     const labels = rows.map((r) => r.label);
     const head = labels.indexOf('Chiqim turkumlari');
-    const naqd = labels.indexOf('Chiqim (naqd)');
+    const jami = labels.indexOf('Chiqim');
     expect(head).toBeGreaterThan(-1);
-    const listed = rows.slice(head + 1, naqd);
+    const listed = rows.slice(head + 1, jami);
     expect(listed.map((r) => [r.label, r.value])).toEqual([['Operatsion', 55000], ['Avans', 10000]]);
-    expect(listed.reduce((sum, r) => sum + (r.value as number), 0)).toBe(rows[labels.indexOf('Chiqim')]!.value);
+    expect(listed.reduce((sum, r) => sum + (r.value as number), 0)).toBe(rows[jami]!.value);
+    // C7: Naqd and Karta are the split of that total, after it, never parts listed beside the categories.
+    expect(rows.slice(jami + 1, jami + 3).map((r) => [r.label, r.value])).toEqual([['Shundan naqd', 65000], ['Shundan karta', 0]]);
   });
 
   // Hand-computed: Taomlar cost 70 000.5 (shown 70 001), profit 160 000 - 70 000.5 = 89 999.5 -> 90 000; Choy 8 000.
@@ -141,7 +143,7 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(165000 - 73000 - 40000).toBe(52000);
     const kc = Object.fromEntries(rowsOf(wb.getWorksheet('Kirim va chiqim')!).map((r) => [r.label, r.value]));
     expect(kc['Kirim (naqd)'] as number + (kc['Kirim (karta)'] as number)).toBe(kc['Kirim']);
-    expect(kc['Chiqim (naqd)'] as number + (kc['Chiqim (karta)'] as number)).toBe(kc['Chiqim']);
+    expect(kc['Shundan naqd'] as number + (kc['Shundan karta'] as number)).toBe(kc['Chiqim']);
     const sotuv = rowsOf(wb.getWorksheet('Sotuv')!).at(-1)!;
     expect(sotuv.label).toBe('JAMI');
   });
@@ -161,7 +163,10 @@ describe('buildSummaryWorkbook, a period with waiter payouts (D16)', () => {
     const rows = rowsOf(wb.getWorksheet('Kirim va chiqim')!);
     const labels = rows.map((r) => r.label);
     expect(labels.indexOf('Ofitsiantlarga berildi')).toBeGreaterThan(labels.indexOf('Operatsion'));
-    expect(labels.indexOf('Ofitsiantlarga berildi')).toBeLessThan(labels.indexOf('Chiqim (naqd)'));
+    expect(labels.indexOf('Ofitsiantlarga berildi')).toBeLessThan(labels.indexOf('Chiqim'));
+    // C7: the parts, then Chiqim, then its Naqd/Karta split.
+    const head = labels.indexOf('Chiqim turkumlari');
+    expect(labels.slice(head + 1, head + 7)).toEqual(['Mahsulot xaridi', 'Operatsion', 'Ofitsiantlarga berildi', 'Chiqim', 'Shundan naqd', 'Shundan karta']);
     const kc = Object.fromEntries(rows.map((r) => [r.label, r.value]));
     expect(kc['Ofitsiantlarga berildi']).toBe(45000);
     expect((kc['Mahsulot xaridi'] as number) + (kc['Operatsion'] as number) + (kc['Ofitsiantlarga berildi'] as number)).toBe(kc['Chiqim']);

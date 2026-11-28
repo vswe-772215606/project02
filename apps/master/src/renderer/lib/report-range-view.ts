@@ -75,7 +75,7 @@ export function rangeFoydaRows(report: SummaryReport): RowSpec[] {
 
 export type RangeCashView = {
   kirim: RowSpec[];
-  /** The Chiqim breakdown (same rule as the total below it), then Naqd, Karta and Chiqim. */
+  /** The parts of Chiqim (same-rule categories, then Ofitsiantlarga berildi), Chiqim, then its Shundan naqd / Shundan karta split. */
   chiqim: RowSpec[];
   kassa: { label: string; value: string; tone: 'good' | 'danger' | 'neutral' };
   karta: string;
@@ -96,9 +96,9 @@ export function rangeCashView(report: SummaryReport): RangeCashView {
     chiqim: [
       ...report.chiqimByCategory.map((c) => ({ label: c.categoryName, value: c.amount, tone: 'muted' as const })),
       ...(Number(report.waiterPayouts) !== 0 ? [{ label: 'Ofitsiantlarga berildi', value: report.waiterPayouts, tone: 'muted' as const }] : []),
-      { label: 'Naqd', value: m.chiqim.naqd },
-      { label: 'Karta', value: m.chiqim.karta },
       { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold' },
+      { label: 'Shundan naqd', value: m.chiqim.naqd, tone: 'muted' },
+      { label: 'Shundan karta', value: m.chiqim.karta, tone: 'muted' },
     ],
     kassa: { label: 'Kassa', value: signedKassa(m.kassa), tone: kassa > 0 ? 'good' : kassa < 0 ? 'danger' : 'neutral' },
     karta: `Karta: kirim ${formatMoney(m.kirim.karta)} · chiqim ${formatMoney(m.chiqim.karta)}`,
