@@ -60,4 +60,20 @@ describe('[L6] everyone who earned a service charge is listed', () => {
     const owed = Object.fromEntries((await waiterPayService.owedByWaiter()).map((x) => [x.waiterName, x.owed]));
     expect(owed).toEqual({ Aziz: '10000', [ownerName]: '15000' });
   });
+
+  // The owner earned 15 000 and is paid 6 000: Qoldiq 15 000 - 6 000 = 9 000. An admin who earned
+  // nothing still cannot be paid.
+  it('an owner who earned Xizmat haqi can be paid it; an admin who earned nothing cannot', async () => {
+    const ownerId = (await env.prisma.user.findFirstOrThrow({ where: { username: 'owner' } })).id;
+    const adminId = (await env.prisma.user.findFirstOrThrow({ where: { username: 'admin' } })).id;
+    const before = await env.prisma.waiterPayout.count();
+    const refused = await w.admin.call('POST', '/api/finance/waiter-payouts', { waiterId: adminId, amount: 1000 });
+    expect({ status: refused.status, message: refused.body.error?.message }).toEqual({ status: 400, message: 'Maosh faqat ofitsiantga beriladi' });
+    const paid = await w.admin.call('POST', '/api/finance/waiter-payouts', { waiterId: ownerId, amount: 6000 });
+    expect(paid.status).toBe(201);
+    expect(await env.prisma.waiterPayout.count()).toBe(before + 1);
+    const pay = await w.admin.get('/api/finance/waiter-pay?month=2026-11');
+    const row = pay.waiters.find((x: any) => x.waiterName === ownerName);
+    expect({ earned: row.earned, paid: row.paid, owed: row.owed }).toEqual({ earned: '15000', paid: '6000', owed: '9000' });
+  });
 });

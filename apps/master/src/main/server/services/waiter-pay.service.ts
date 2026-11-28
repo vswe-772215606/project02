@@ -140,7 +140,12 @@ export const waiterPayService = {
   async recordPayout(input: { waiterId: string; amount: number; note?: string; actorUserId: string }) {
     const waiter = await userRepo.findById(input.waiterId);
     if (!waiter) throw Errors.NotFound('Waiter');
-    if (waiter.role !== UserRole.WAITER) throw Errors.Validation('Maosh faqat ofitsiantga beriladi');
+    // An owner or admin who took a bill earned its Xizmat haqi and is listed with a Qoldiq: they can be
+    // paid like a waiter. Anyone else who is not a waiter has nothing to be paid.
+    if (waiter.role !== UserRole.WAITER) {
+      const earned = (await this.owedByWaiter()).some((r) => r.waiterId === waiter.id);
+      if (!earned) throw Errors.Validation('Maosh faqat ofitsiantga beriladi');
+    }
 
     const note = input.note?.trim() || null;
     const row = await getPrisma().$transaction(async (tx) => {
