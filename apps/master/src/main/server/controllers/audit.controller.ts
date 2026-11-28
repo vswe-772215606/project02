@@ -1,12 +1,14 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
+import { localDaySchema } from '../lib/local-day';
+import { tradingDayRange, tradingDayStart } from '../lib/time';
 import { auditService } from '../services/audit.service';
 
 const querySchema = z.object({
   action: z.string().optional(),
   userId: z.string().optional(),
-  from: z.string().optional(),
-  to: z.string().optional(),
+  from: localDaySchema.optional(),
+  to: localDaySchema.optional(),
   page: z.coerce.number().int().positive().optional(),
   pageSize: z.coerce.number().int().positive().optional(),
 });
@@ -18,8 +20,9 @@ export const auditController = {
       res.json(await auditService.list({
         action: query.action || undefined,
         userId: query.userId || undefined,
-        from: query.from ? new Date(query.from) : undefined,
-        to: query.to ? new Date(query.to) : undefined,
+        // Whole trading days (05:00 to 05:00): `to` is the start of the NEXT day, read as `lt`.
+        from: query.from ? tradingDayStart(query.from) : undefined,
+        to: query.to ? tradingDayRange(query.to).end : undefined,
         page: query.page,
         pageSize: query.pageSize,
       }));
