@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { localDaySchema } from './local-day';
+import { tradingDaySchema } from './trading-day-schema';
 import { isTradingDayKey } from './time';
 
 describe('isTradingDayKey', () => {
@@ -18,25 +18,25 @@ describe('isTradingDayKey', () => {
   });
 });
 
-describe('localDaySchema', () => {
+describe('tradingDaySchema', () => {
   it('gives the day back unchanged', () => {
-    expect(localDaySchema.parse('2026-10-20')).toBe('2026-10-20');
+    expect(tradingDaySchema.parse('2026-10-20')).toBe('2026-10-20');
   });
 
   it("refuses a day that does not exist, saying Sana noto'g'ri", () => {
-    const result = localDaySchema.safeParse('2026-13-45');
+    const result = tradingDaySchema.safeParse('2026-13-45');
     expect(result.success).toBe(false);
     expect(result.success ? [] : result.error.issues.map((issue) => issue.message)).toEqual(["Sana noto'g'ri"]);
   });
 
   it('refuses anything that is not a string', () => {
-    expect(localDaySchema.safeParse(20261020).success).toBe(false);
-    expect(localDaySchema.safeParse(null).success).toBe(false);
-    expect(localDaySchema.safeParse(undefined).success).toBe(false);
+    expect(tradingDaySchema.safeParse(20261020).success).toBe(false);
+    expect(tradingDaySchema.safeParse(null).success).toBe(false);
+    expect(tradingDaySchema.safeParse(undefined).success).toBe(false);
   });
 
   it('can be optional where a query may leave the day out', () => {
-    expect(localDaySchema.optional().parse(undefined)).toBeUndefined();
-    expect(localDaySchema.optional().safeParse('2026-02-30').success).toBe(false);
+    expect(tradingDaySchema.optional().parse(undefined)).toBeUndefined();
+    expect(tradingDaySchema.optional().safeParse('2026-02-30').success).toBe(false);
   });
 });

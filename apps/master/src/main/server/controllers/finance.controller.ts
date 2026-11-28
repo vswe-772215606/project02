@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { financeService } from '../services/finance.service';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import {
   tradingDayOf,
   tradingDayStart,
@@ -10,14 +10,14 @@ import {
 } from '../lib/time';
 
 const dailyQuery = z.object({
-  date: localDaySchema.optional(),
+  date: tradingDaySchema.optional(),
 });
 
 // Either { from, to } as ISO dates, or legacy { month: YYYY-MM }, or
 // neither (defaults to the current trading month).
 const serviceChargeQuery = z.object({
-  from: localDaySchema.optional(),
-  to: localDaySchema.optional(),
+  from: tradingDaySchema.optional(),
+  to: tradingDaySchema.optional(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
 });
 

@@ -2,7 +2,7 @@ import { OrderStatus, PaymentMethod, UserRole } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { orderService } from '../services/order.service';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { somAmountOrZero } from '../lib/money-input';
 import { tradingDayStart } from '../lib/time';
 
@@ -14,7 +14,7 @@ const createSchema = z.object({
 const listQuerySchema = z.object({
   status: z.nativeEnum(OrderStatus).optional(),
   mine: z.union([z.literal('true'), z.literal('false')]).optional(),
-  date: localDaySchema.optional(),
+  date: tradingDaySchema.optional(),
 });
 
 const addItemSchema = z.object({

@@ -9,4 +9,4 @@ import { isTradingDayKey } from './time';
  * does not exist is a validation error, so it answers 400 VALIDATION like every
  * other bad input (PRD 14 G3). The key names a trading day; see lib/time.ts.
  */
-export const localDaySchema = z.string().refine(isTradingDayKey, { message: "Sana noto'g'ri" });
+export const tradingDaySchema = z.string().refine(isTradingDayKey, { message: "Sana noto'g'ri" });

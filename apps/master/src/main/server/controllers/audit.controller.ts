@@ -1,14 +1,14 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { tradingDayRange, tradingDayStart } from '../lib/time';
 import { auditService } from '../services/audit.service';
 
 const querySchema = z.object({
   action: z.string().optional(),
   userId: z.string().optional(),
-  from: localDaySchema.optional(),
-  to: localDaySchema.optional(),
+  from: tradingDaySchema.optional(),
+  to: tradingDaySchema.optional(),
   page: z.coerce.number().int().positive().optional(),
   pageSize: z.coerce.number().int().positive().optional(),
 });

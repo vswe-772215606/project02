@@ -2,14 +2,14 @@ import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { reportsService } from '../services/reports.service';
 import { Errors } from '../lib/errors';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { tradingMonthRange, tradingDayStart } from '../lib/time';
 
-const dailyQuery = z.object({ date: localDaySchema });
+const dailyQuery = z.object({ date: tradingDaySchema });
 const monthlyQuery = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) });
 const summaryQuery = z.object({
-  from: localDaySchema,
-  to: localDaySchema,
+  from: tradingDaySchema,
+  to: tradingDaySchema,
 });
 
 export const reportsController = {

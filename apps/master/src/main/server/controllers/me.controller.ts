@@ -1,18 +1,18 @@
 import { NextFunction, Request, Response } from 'express';
 import { OrderStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { tradingDayOf, tradingDayRange, tradingDayStart } from '../lib/time';
 
 const todayStatsQuery = z.object({
-  date: localDaySchema.optional(),
+  date: tradingDaySchema.optional(),
 });
 
 const rangeStatsQuery = z.object({
-  from: localDaySchema,
-  to: localDaySchema,
+  from: tradingDaySchema,
+  to: tradingDaySchema,
 });
 
 /**

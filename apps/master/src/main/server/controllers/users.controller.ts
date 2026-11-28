@@ -5,11 +5,11 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 import { toPublicUser } from '../lib/public-user';
 import { userService } from '../services/user.service';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { tradingDayOf, tradingDayRange } from '../lib/time';
 
 const todayStatsQuery = z.object({
-  date: localDaySchema.optional(),
+  date: tradingDaySchema.optional(),
 });
 
 const createSchema = z.object({

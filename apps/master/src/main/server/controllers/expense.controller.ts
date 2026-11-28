@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { expenseService } from '../services/expense.service';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { somAmount } from '../lib/money-input';
 import { tradingDayRange, tradingDayStart } from '../lib/time';
 
@@ -32,15 +32,15 @@ const writeOffSchema = z.object({
 });
 
 const listExpensesQuery = z.object({
-  date: localDaySchema,
+  date: tradingDaySchema,
 });
 
 const searchQuery = z.object({
   q: z.string().optional(),
   repayable: z.enum(['true', 'false']).optional(),
   openRepayable: z.enum(['true', 'false']).optional(),
-  from: localDaySchema.optional(),
-  to: localDaySchema.optional(),
+  from: tradingDaySchema.optional(),
+  to: tradingDaySchema.optional(),
   limit: z.coerce.number().int().positive().max(500).optional(),
 });
 

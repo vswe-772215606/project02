@@ -2,13 +2,13 @@ import { DebtStatus, PaymentMethod } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { debtService } from '../services/debt.service';
-import { localDaySchema } from '../lib/local-day';
+import { tradingDaySchema } from '../lib/trading-day-schema';
 import { somAmount } from '../lib/money-input';
 import { tradingDayStart } from '../lib/time';
 
 const debtListQuery = z.object({
   status: z.nativeEnum(DebtStatus).optional(),
-  date: localDaySchema.optional(),
+  date: tradingDaySchema.optional(),
 });
 
 // No `paidAt`: a payment is booked when it is recorded. A client-sent time could move money into

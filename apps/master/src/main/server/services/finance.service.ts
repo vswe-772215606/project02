@@ -34,12 +34,12 @@ export const financeService = {
    * preserved so FinancePage keeps working until T10 switches to `ledger.*`.
    */
   async dailyForAdmin(date: Date) {
-    const localDay = tradingDayOf(date);
+    const dayKey = tradingDayOf(date);
     const { start: dayStart, end: dayEnd } = tradingDayRangeAt(date);
     const prisma = getPrisma();
 
     // Canonical numbers — single source of truth.
-    const ledger = await reportsService.dailyLedger(localDay);
+    const ledger = await reportsService.dailyLedger(dayKey);
 
     // Admin-only extras: per-row drill-downs the canonical DTO doesn't expose,
     // plus expense item details and lifetime outstanding debts.
