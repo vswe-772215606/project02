@@ -4,6 +4,7 @@ import { Chip, Field, FieldLabel, MoneyField, Row, RowHeader, RowMoney, RowSub, 
 import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { financeTiles } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
+import { WriteOffAndPayoutLines } from './WriteOffAndPayoutLines';
 
 type MealRowDisplay =
   | { type: 'category'; data: FinanceDaily['mealSalesByCategory'][number] }
@@ -213,6 +214,8 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           ) : null}
         </>
       ) : null}
+
+      <WriteOffAndPayoutLines ledger={data.ledger} />
 
       {/* ─── Nasiya (bugun) ────────────────────────────────────────── */}
       <SectionHead title="Nasiya (bugun)" />

@@ -2,6 +2,7 @@ import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Row, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { drawerFigures, signedKassa } from '@/lib/day-money-view';
+import { payoutAmountText } from '@/lib/payout-view';
 import type { FinanceDaily } from '@/api/finance';
 
 const ROW_COLUMNS = '1fr 130px';
@@ -23,7 +24,7 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
   }
 
   const { money } = data;
-  const figures = drawerFigures(money, data.outflow.purchasesTotal);
+  const figures = drawerFigures(money, data.outflow.purchasesTotal, data.ledger.outflow.waiterPayouts);
 
   return (
     <Panel
@@ -67,6 +68,15 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
             </span>
             <RowMoney className="text-owed">-{formatMoney(money.chiqim.naqd)}</RowMoney>
           </Row>
+          {Number(data.ledger.outflow.waiterPayouts) !== 0 ? (
+            <Row columns={ROW_COLUMNS}>
+              <span>
+                Ofitsiantlarga berildi
+                <RowSub>Chiqim (naqd) ichida</RowSub>
+              </span>
+              <RowMoney>{payoutAmountText(data.ledger.outflow.waiterPayouts)}</RowMoney>
+            </Row>
+          ) : null}
           <Field tone="raised" className="py-2">
             <FieldLabel>Karta — kassaga kirmaydi</FieldLabel>
           </Field>

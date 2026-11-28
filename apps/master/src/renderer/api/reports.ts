@@ -55,6 +55,9 @@ export interface DailyLedger {
     expenseNet: string;
     operatingExpense: string;
     pendingRepayable: string;
+    /** What the day gave up on: avans and nasiya written off today (inside operatingExpense, never cash out). */
+    avansWriteOffs: string;
+    debtWriteOffs: string;
     /** What waiters were paid today (net of cash taken back): naqd Chiqim, never Xarajat. */
     waiterPayouts: string;
     ingredientPurchases: string;
@@ -121,6 +124,16 @@ export interface DailyLedger {
       orderNumber: string;
       paidAt: string;
       receivedByName: string;
+    }>;
+    /** What was written off today, each a loss of today (Xarajat). */
+    writeOffs: Array<{
+      kind: 'NASIYA' | 'AVANS';
+      id: string;
+      name: string;
+      reason: string;
+      amount: string;
+      writtenOffAt: string;
+      writtenOffByName: string | null;
     }>;
     /** The day's waiter payouts, newest first; a negative amount is cash taken back. */
     waiterPayouts: Array<{

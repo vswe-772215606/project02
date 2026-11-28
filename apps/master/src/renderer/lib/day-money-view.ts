@@ -40,8 +40,9 @@ export function financeTiles(money: DayMoney, portions: number): Figure[] {
 }
 
 /** The drawer panel's figures that are not a plain read of one field. */
-export function drawerFigures(money: DayMoney, purchasesTotal: number | string) {
-  const other = Number(money.chiqim.naqd) - Number(purchasesTotal);
+export function drawerFigures(money: DayMoney, purchasesTotal: number | string, waiterPayouts: number | string = 0) {
+  // Naqd Chiqim = Mahsulot xaridi + Ofitsiantlarga berildi (its own row) + boshqa.
+  const other = Number(money.chiqim.naqd) - Number(purchasesTotal) - Number(waiterPayouts);
   return {
     kassa: formatMoney(money.kassa),
     chiqimSub: `Mahsulot xaridi ${formatMoney(purchasesTotal)} · boshqa ${formatMoney(other)}`,

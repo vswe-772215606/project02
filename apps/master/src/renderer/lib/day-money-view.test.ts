@@ -55,3 +55,15 @@ describe('drawerFigures', () => {
     expect(f.kartaChiqim).toBe('0');
   });
 });
+
+describe('drawerFigures with waiter payouts', () => {
+  // 215 000 naqd Chiqim = Mahsulot xaridi 80 000 + Ofitsiantlarga berildi 45 000 + boshqa 90 000.
+  it('keeps the three parts of naqd Chiqim adding up', () => {
+    const paid: DayMoney = { ...day, chiqim: { naqd: '215000', karta: '0', jami: '215000' }, kassa: '-85000' };
+    expect(drawerFigures(paid, 80000, 45000).chiqimSub).toBe(`Mahsulot xaridi 80${NB}000 · boshqa 90${NB}000`);
+  });
+  it('without payouts nothing changes', () => {
+    expect(drawerFigures(day, 80000).chiqimSub).toBe(`Mahsulot xaridi 80${NB}000 · boshqa 90${NB}000`);
+  });
+});
+

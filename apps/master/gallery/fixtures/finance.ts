@@ -139,9 +139,24 @@ const expensesSameDayReversal = expensesReversal;
 const operatingExpenseNet = expensesGross - expensesReversal;
 const pendingRepayable = 200000; // x-10, still fully outstanding
 
+// Waiter payouts today (naqd Chiqim, never Xarajat): Botir paid 50 000, Aziza gave 10 000 back.
+const waiterPayoutRows: DailyLedger['lines']['waiterPayouts'] = [
+  { id: 'wp-1', waiterId: 'u-waiter-botir', waiterName: 'Botir Nazarov', amount: '50000', note: 'Avans', paidAt: hoursAgo(3) },
+  { id: 'wp-2', waiterId: 'u-waiter-aziza', waiterName: 'Aziza Karimova', amount: '-10000', note: 'Qaytarib oldi', paidAt: hoursAgo(1) },
+];
+const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
+// One nasiya written off today: a loss of today, Xarajat (inside operatingExpense), no cash moves.
+const writeOffRows: DailyLedger['lines']['writeOffs'] = [
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
+];
+const debtWriteOffsToday = sum(writeOffRows.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
+const avansWriteOffsToday = sum(writeOffRows.filter((r) => r.kind === 'AVANS').map((r) => r.amount));
+// Xarajat of the day: the expense rows' operating figure plus today's write-off losses.
+const xarajatToday = operatingExpenseNet + debtWriteOffsToday + avansWriteOffsToday;
+
 const purchasesTotal = 100000; // matches stock.ts's se-13 restock — today's only ingredient buy
 const purchasesCount = 1;
-const cashOut = operatingExpenseNet + purchasesTotal;
+const cashOut = operatingExpenseNet + purchasesTotal + waiterPayoutsTotal;
 
 const debtRepaidCash = 260000;
 const debtRepaidCard = 0;
@@ -152,7 +167,7 @@ const cashOutKarta = sum(operatingExpensesActive.filter((e) => methodOf(e.id) ==
 const cashOutNaqd = cashOut - cashOutKarta;
 
 const totalIn = sum([orderCash, orderCard, debtRepaidCash, debtRepaidCard, expenseReturns]);
-const totalOut = sum([purchasesTotal, operatingExpenseNet]);
+const totalOut = sum([purchasesTotal, operatingExpenseNet, waiterPayoutsTotal]);
 const realCashIn = sum([orderCash, debtRepaidCash, expenseReturns]);
 const drawerMovement = totalIn - totalOut;
 
@@ -176,8 +191,8 @@ function moneyWords(p: {
   };
 }
 const todayMoney = moneyWords({
-  sotuv: netSales, xizmat: serviceCharge, tanNarx: mealSalesTotal.cogs, xarajat: operatingExpenseNet,
-  foyda: netSales - mealSalesTotal.cogs - operatingExpenseNet,
+  sotuv: netSales, xizmat: serviceCharge, tanNarx: mealSalesTotal.cogs, xarajat: xarajatToday,
+  foyda: netSales - mealSalesTotal.cogs - xarajatToday,
   kirimNaqd: orderCash + debtRepaidCash + expenseReturns, kirimKarta: orderCard + debtRepaidCard,
   chiqimNaqd: cashOutNaqd, chiqimKarta: cashOutKarta,
 });
@@ -259,7 +274,7 @@ export function syntheticDayNumbers(dateKey: string): SyntheticDayNumbers {
   if (isToday(dateKey)) {
     return {
       gross: grossSales, discounts, net: netSales, service: serviceCharge, cogs: mealSalesTotal.cogs,
-      operating: operatingExpenseNet, cash: orderCash, card: orderCard, debtSales: debtSalesToday,
+      operating: xarajatToday, cash: orderCash, card: orderCard, debtSales: debtSalesToday,
       debtRepay: debtRepaidCash + debtRepaidCard, expenseReturn: expenseReturns,
       closedOrders: closedToday.length, canceledOrders: canceledToday.length,
       outstanding: lifetimeOutstandingDebt,
@@ -314,7 +329,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
     },
     outflow: {
       expenseGross: String(d.operating), expenseReversal: '0', expenseSameDayReversal: '0', expenseNet: String(d.operating),
-      operatingExpense: String(d.operating), pendingRepayable: '0', waiterPayouts: '0', ingredientPurchases: '0', ingredientPurchasesCount: 0,
+      operatingExpense: String(d.operating), pendingRepayable: '0', waiterPayouts: '0', avansWriteOffs: '0', debtWriteOffs: '0', ingredientPurchases: '0', ingredientPurchasesCount: 0,
     },
     pnl: { revenue: String(d.net), cogs: String(d.cogs), operatingExpense: String(d.operating), profit: String(profit) },
     debt: {
@@ -323,7 +338,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
     },
     perWaiter: [],
     incidents: { cancellations: [] },
-    lines: { closedOrders: [], mealSales: [], debtRepayments: [], waiterPayouts: [] },
+    lines: { closedOrders: [], mealSales: [], debtRepayments: [], waiterPayouts: [], writeOffs: [] },
   };
 }
 
@@ -356,17 +371,19 @@ export function buildDailyLedger(date: string): DailyLedger {
       expenseReversal: String(expensesReversal),
       expenseSameDayReversal: String(expensesSameDayReversal),
       expenseNet: String(operatingExpenseNet),
-      operatingExpense: String(operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
       pendingRepayable: String(pendingRepayable),
-      waiterPayouts: '0',
+      waiterPayouts: String(waiterPayoutsTotal),
+      avansWriteOffs: String(avansWriteOffsToday),
+      debtWriteOffs: String(debtWriteOffsToday),
       ingredientPurchases: String(purchasesTotal),
       ingredientPurchasesCount: purchasesCount,
     },
     pnl: {
       revenue: String(netSales),
       cogs: String(mealSalesTotal.cogs),
-      operatingExpense: String(operatingExpenseNet),
-      profit: String(netSales - mealSalesTotal.cogs - operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
+      profit: String(netSales - mealSalesTotal.cogs - xarajatToday),
     },
     debt: {
       openedTodayCount: closedToday.filter((o) => o.debt).length,
@@ -380,7 +397,8 @@ export function buildDailyLedger(date: string): DailyLedger {
       closedOrders: ledgerClosedOrders,
       mealSales: ledgerMealSales,
       debtRepayments,
-      waiterPayouts: [],
+      waiterPayouts: waiterPayoutRows,
+      writeOffs: writeOffRows,
     },
   };
 }
@@ -460,7 +478,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       expensesReversal: String(expensesReversal),
       expensesSameDayReversal: String(expensesSameDayReversal),
       expensesNet: String(operatingExpenseNet),
-      operatingExpense: String(operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
       pendingRepayable: String(pendingRepayable),
       cashOut: String(cashOut),
       totalOut: String(totalOut),
@@ -536,8 +554,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
     pnl: {
       revenue: String(netSales),
       cogs: String(mealSalesTotal.cogs),
-      operatingExpense: String(operatingExpenseNet),
-      profit: String(netSales - mealSalesTotal.cogs - operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
+      profit: String(netSales - mealSalesTotal.cogs - xarajatToday),
     },
     ledger: buildDailyLedger(date),
   };
@@ -566,6 +584,7 @@ export const dayFacts = {
   expensesReversal,
   expensesSameDayReversal,
   operatingExpenseNet,
+  xarajatToday,
   pendingRepayable,
   purchasesTotal,
   purchasesCount,
