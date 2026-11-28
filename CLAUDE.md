@@ -36,7 +36,7 @@ is built.
 ⚠ **A stale Prisma client fakes a 50th type error.** `node_modules/.prisma/client` is shared across
 branches and `feat/web-platform` generates it from a **PostgreSQL** schema. After any branch switch,
 run `pnpm exec prisma generate --schema prisma/schema.prisma` from `apps/master` before trusting a
-typecheck count. The floor here is **43** (45 when the money rules build started, 47 until
+typecheck count. The floor here is **42** (45 when the money rules build started, 47 until
 2026-10-20, when `fix/money-walkthrough` gave the receipt builder a structural input type; 49 until
 2026-08-18, when a real `DiscountCreateInput` error in `discount.service.ts` was fixed while
 removing percent discounts, and 48 until `fix/server-money-guards` removed the `loginPin` argument
@@ -69,7 +69,7 @@ carries the old "no keyboard" line — distrust that file on hardware.
 Chayxana POS — single-location Uzbek chayxana (teahouse). pnpm monorepo with three apps: a Windows Electron admin/server (`master`), an Electron desktop waiter app (`order`), and an Expo React Native waiter app (`mobile`). There is no separate kitchen app — the admin on the master desktop is the single point of order approval and payment. LAN-only; the master is the API + Socket.io server at a static IP (e.g. `192.168.1.50:4000`). All user-facing strings are in Uzbek.
 
 Source-of-truth docs (read these before non-trivial changes):
-- **`docs/superpowers/specs/2026-09-30-money-rules-design.md` — the money rules Barkamol settled on 2026-09-30 (D9–D21, D3 and D4 confirmed), not yet built.** Cash-only Kassa, a 05:00 trading day closed by a cash count, one vocabulary (Sotuv, Kirim, Chiqim, Xarajat, Foyda). Read it before changing any money figure; where it disagrees with an older doc, it wins. Its §4 server guards (slice 1, `docs/prd/14-server-money-guards.md`) are built on `fix/server-money-guards`; the 05:00 trading day (D11) is built on `feat/money-rules-build-p2` (`server/lib/time.ts`: every day, month and "today" goes through `tradingDay*`); the rest is not built on this branch except where the table above says otherwise.
+- **`docs/superpowers/specs/2026-09-30-money-rules-design.md` — the money rules Barkamol settled on 2026-09-30 (D9–D21, D3 and D4 confirmed), mostly built on `feat/money-rules-build`.** Cash-only Kassa, a 05:00 trading day closed by a cash count, one vocabulary (Sotuv, Kirim, Chiqim, Xarajat, Foyda). Read it before changing any money figure; where it disagrees with an older doc, it wins. Its §4 server guards (slice 1, `docs/prd/14-server-money-guards.md`) are built on `fix/server-money-guards`; the 05:00 trading day (D11) is built on `feat/money-rules-build-p2` (`server/lib/time.ts`: every day, month and "today" goes through `tradingDay*`); the ledger (P3: one vocabulary, cash-only Kassa, ADMIN sees profit — except the printed bill's new layout, which needs a Windows build of `receipt.exe`), the expense form and corrections (P4) and waiter payouts and write-offs (P6) are built on `feat/money-rules-build`; closing the day with a cash count (P5) is not.
 - **`docs/CURRENT_WORKFLOW.md` — START HERE.** Code-verified snapshot of what the system actually does: the money path, order state machine, count-based inventory/COGS, finance formulas, API surface, socket wiring, ranked known defects, and an explicit list of which other docs to distrust. Where any doc disagrees with it, it wins.
 - **`docs/AUDIT_FINDINGS.md` — 145 open findings (11 BLOCKER / 18 CRITICAL), audited 2026-08-03 against `docs/POS_STANDARDS.md`. §8 is a live remediation tracker — a fix pass is IN PROGRESS; read §8 before starting work so you don't redo or skip a step.** §1 explains the systemic issue (no detective controls) that ties the top findings together.
 - `docs/POS_STANDARDS.md` — the audit rubric: 60 ID'd requirements from the Keurmerk POS reliability standard, Uzbek fiscal law (КМ РУз №943), and WCAG 2.2. Cite these IDs in any new finding.
@@ -98,7 +98,7 @@ pnpm build:order
 pnpm typecheck       # tsc -b — the ONLY command that checks apps/master/src/main.
                      # `tsc -p tsconfig.json` there compiles nothing (solution-style
                      # config: files:[] + references), so a green run from it is vacuous.
-                     # Currently 45 errors, all in src/main, all pre-existing. (Was 51;
+                     # Currently 42 errors, all in src/main, all pre-existing. (Was 51;
                      # feat/remove-walkout dropped it deleting markWalkout out of
                      # orders.controller.ts and the walkout table out of pdf-report.ts;
                      # fix/server-money-guards dropped it to 47 when the loginPin rewrite
@@ -129,7 +129,7 @@ pnpm build:printer:win                     # build receipt.exe via MSVC (Windows
 Single-file typecheck: `pnpm --filter @chayxana/<app> typecheck`.
 
 **Vitest is configured** (`pnpm test` / `pnpm test:watch` in `apps/master`) — added on
-`fix/customer-feedback`, currently **212 tests over 19 files**: `format`, `payment-legs`,
+`fix/customer-feedback`, currently **682 tests over 63 files** (the waiter apps' pure tests included; the list below is the original core, not every file): `format`, `payment-legs`,
 `server-port`, `navigation`, `updater-view`, `updater.store` and `confirm-result` in the renderer,
 plus `updater-state`, `updater-messages`, `money-input`, `pin-lockout`, `sqlite-url`,
 `errorHandler` and `alert.service` (Telegram mocked) in the main process, and since 2026-10-20
@@ -139,7 +139,7 @@ includes `src/main/**/*.test.ts` as well as `src/renderer/**/*.test.ts` — adde
 `feat/auto-update`, which put the first testable pure logic in `src/main`.
 It covers pure modules only; there is no component testing.
 
-**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 307 tests in 19
+**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 435 tests in 27
 files; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
 money action) is separate from `pnpm test`: each file boots the real Express app in-process on its own copy of a
 freshly migrated SQLite and drives it over HTTP. Run it in the Docker harness (`NO_COLOR` because the
@@ -156,10 +156,11 @@ docker exec -e NO_COLOR=1 -w /app/apps/master <project>-master-dev-1 \
 Every project binds host ports 4020 and 5199, so only one runs at a time: bring the other down
 first.
 
-**35 of the 307 fail on purpose** — 28 in files `00`–`15` each pin a defect a later package owns,
-7 in `90`–`93` pin decisions (money as strings on the wire, the Maksimal cap P7 removes, 403 on
-cancelling a closed bill, money-only Keldi undo) — so judge a change by which tests flip, never by
-a green run. `e2e/prod-forensics.ts` is the read-only diagnostic for a
+**11 of the 435 fail on purpose** (424 pass; measured 2026-11-29 on `feat/money-rules-build-p3`): the
+four "whole so'm as JSON numbers" tests (money goes out as strings), the 403 on cancelling a closed
+bill, three nightly-report tests that the day-close package (P5, in progress in another worktree)
+owns, "portions per bill", the stale `[issue 25]` and the `[issue 14]` bill-register sum — so judge a
+change by which tests flip, never by a green run. `e2e/prod-forensics.ts` is the read-only diagnostic for a
 copy of the till's database (STATE.md).
 
 Everything else is verified by the `scripts/smoke-*.ts` family (some run in-process against a throwaway SQLite; the three above, plus `smoke-summary-report.ts`, drive a **running** server over HTTP instead — see the Docker harness below) plus manual flows. Note: `tsc -b` does not typecheck anything under `scripts/` (`npx tsc --listFiles -p tsconfig.main.json | grep -c "/scripts/"` → `0`) — every script here is entirely untypechecked; running it is the only check it gets.
@@ -305,7 +306,7 @@ Use **Expo tunnel mode** (`npx expo start --tunnel`) when developing — direct 
 - **Stock moves at line-add time, not at any status transition.** `send` and `confirm` touch no inventory. Adding a line atomically decrements the item's `stockCount` and is rejected (`OUT_OF_STOCK`) if the count is 0 or `NULL` ("sanoq kiritilmagan" — never counted). Cancelling or decreasing a line restores stock from **both `DRAFT` and `SENT`** (deliberate — commit `000e540`); every cancellation restores — except portions the item's latest Sanoq already counted (`OrderLine.countedQty`, money rules D26), which never return; nothing consumes without a way back. `decisions.md` still says "SENT does not restore" and is stale on this point. See `docs/CURRENT_WORKFLOW.md` §4 for the full count/cost model.
 - **Stale drafts are cancelled, never deleted.** The scheduler (at start-up and every 6 h) cancels drafts unsent for 12 hours through the cancel path: a conditional DRAFT→CANCELED claim, every live line restored through `stockService.restore`, and an `ORDER_CANCELED` audit row with `automatic: true` whose actor is the draft's own waiter (`orderService.cancelStaleDraft`; PRD 14 G4). Those cancels are left out of every cancelled count — Buyurtmalar, the day report, the waiter's `ordersCanceled` — and stay in Amallar tarixi (money rules D27).
 - **Money is whole so'm.** Payment legs (0 allowed), expenses, avans returns, repayments and menu prices are validated by `lib/money-input.ts` (`somAmount` > 0, `somAmountOrZero` ≥ 0), and a bill has at most one Nasiya leg, never of 0 (PRD 14 G3). Tan narx (`costPrice`) is the exception: Keldi stores paid ÷ qty unrounded and the Menyu form sends it back on every save.
-- **Roles**: OWNER and ADMIN may both see finance, including profit, tan narx totals and per-dish margins — the owner-only profit rule was dropped on 2026-09-30 (D18 in `docs/superpowers/specs/2026-09-30-money-rules-design.md`), so ADMIN receiving `pnl.profit` is not a leak. WAITER is mobile/order-app only and must never receive tan narx or food cost: since 2026-10-20 every order line leaves the server through `lib/client-order-line.ts` without `cogsSnapshot`, `consumptionSnapshot` or the dish row, for every role (Money Map issue 32). The owner's Hisobot (`reports.routes.ts`) is still OWNER-only in code.
+- **Roles**: OWNER and ADMIN may both see finance, including profit, tan narx totals and per-dish margins — the owner-only profit rule was dropped on 2026-09-30 (D18 in `docs/superpowers/specs/2026-09-30-money-rules-design.md`), so ADMIN receiving `pnl.profit` is not a leak. WAITER is mobile/order-app only and must never receive tan narx or food cost: since 2026-10-20 every order line leaves the server through `lib/client-order-line.ts` without `cogsSnapshot`, `consumptionSnapshot` or the dish row, for every role (`toClientLine`; Money Map issue 32). Hisobot is ADMIN + OWNER (D22).
 - **v1 scope explicitly excludes**: split/merge bills, per-line discounts, Click/Payme, structured modifiers, multi-tenant. Don't add them speculatively.
 
 ## Printer

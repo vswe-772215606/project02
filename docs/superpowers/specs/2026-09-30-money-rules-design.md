@@ -3,7 +3,8 @@
 **Date:** 2026-09-30 · **Status:** decided by Barkamol on 2026-09-30, D22–D27 on 2026-10-02;
 slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
 P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
-`feat/money-rules-build-p2`
+`feat/money-rules-build-p2`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
+printed-bill layout is not built (no Windows compiler for `receipt.exe`)
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
 (<https://claude.ai/artifact/5fWhB6Fb3tAs6aM1ZwVkYS>) and the finance test report
@@ -138,15 +139,24 @@ As money-model §3. The alert at 50 000 or more carries the reason and who gave 
 | Foyda | Sotuv − Tan narx − Xarajat | 52 000 |
 
 Every screen, Telegram command, PDF and Excel shows these fields from the server's day ledger
-instead of working out its own (test report cause 5).
+instead of working out its own (test report cause 5). Built (P3) as `money` from
+`dayMoney`. Two words were added while building: a per-dish or per-category margin is **Ustama**
+(never Foyda), and the dish table's gross column is **Ovqat jami** (it is before Chegirma, so it is
+not Sotuv). Tan narx is the residual that keeps Foyda equal to the ledger's profit, so on a day
+whose food cost ends in .5 it can sit 1 so'm below the cost the P&L shows.
 
 ### 3.10 ADMIN visibility (D18)
 
 - ADMIN may read profit, tan narx totals and per-dish margins; `/api/finance/daily` needs no
   role-filtered DTO.
-- Waiter apps still receive no tan narx or food cost (`order.repo.ts:10-22, 41-48`).
+- Waiter apps still receive no tan narx or food cost: every order line leaves the server through
+  `toClientLine` (`lib/client-order-line.ts`), for every role. Built (P3).
 
 ### 3.11 The bill (D19)
+
+**Not built.** The slip still prints the 2026-10-20 layout: the item rows (Xizmat haqi included),
+then Jami, Chegirma and Umumiy, with `To'lov:` and `Nasiya: <debtor>` lines for the payment legs
+(`buildBillArgs`, `cpp/receipt.cpp`). The layout below needs `receipt.exe` rebuilt on Windows.
 
 ```
 Osh            2 x 45 000    90 000
@@ -215,10 +225,17 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
   a correction to a closed day is explicit, messages the owner, writes an audit row and can be
   undone (D13).
 - `07-day.test.ts`: the "Chiqim" test keeps its rule with the D17 meaning (Chiqim 170 000,
-  Xarajat 40 000). The `/bugun` money-in test uses Kirim and the cash-only Kassa.
+  Xarajat 40 000). The `/bugun` money-in test uses Kirim and the cash-only Kassa. **Built (P3):**
+  the controls assert `ledger.money` (Chiqim 170 000, Xarajat 40 000, Kassa −40 000, Foyda 52 000)
+  on every surface, and `/bugun`'s test reads Kirim and the cash-only Kassa; the new
+  `17-kassa-karta.test.ts` pins Naqd/Karta, the month and the range against the days.
 - `08-staff-access.test.ts`: "ADMIN does not receive profit" is withdrawn (D18). "ADMIN cannot
-  open the owner report" follows §6.
-- `01-bill.test.ts`: the two receipt tests assert the D19 layout.
+  open the owner report" follows §6. **Built (P3):** `[issue 20]` is withdrawn for `[D18] ADMIN
+  receives the same Foyda`, and `[D22] ADMIN opens the whole Hisobot` replaces the control that
+  ADMIN could not open it.
+- `01-bill.test.ts`: the two receipt tests assert the D19 layout. **Not built:** they keep the
+  2026-10-20 rule (Jami = the item rows, Jami − Chegirma = Umumiy; the nasiya slip names its payment);
+  the D19 layout waits for the `receipt.exe` rebuild.
 - Any test that builds a day across midnight uses the 05:00 boundary (D11). No test built a day
   across midnight before P2. `16-trading-day.test.ts` pins the 05:00 boundary through every report,
   the waiter's day, the receipt and the monthly report's trading clock (D11, built 2026-11-28).
