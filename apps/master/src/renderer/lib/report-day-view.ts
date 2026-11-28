@@ -20,7 +20,7 @@ export type RowSpec = {
   hint?: string;
 };
 
-export type Group = { title: string; rows: RowSpec[]; highlight?: boolean };
+export type Group = { title: string; rows: RowSpec[]; highlight?: boolean; /** A muted line under the rows. */ note?: string };
 
 /** A deduction is shown with a minus; a zero stays a plain `0`, never `-0`. */
 const minus = (value: string): string => (Number(value) > 0 ? `-${value}` : value);
@@ -45,6 +45,10 @@ export function foydaRows(money: DayMoney): RowSpec[] {
     { label: 'Xizmat haqi (ofitsiantlarniki)', value: money.xizmatHaqi, tone: 'muted' },
   ];
 }
+
+/** `Kiritilgan {gross}, shu kun bekor qilingan {sameDayReversal}`: what was entered and undone, a note beside Chiqim, never a row of it. */
+const chiqimNote = (report: DailyReport): string =>
+  `Kiritilgan ${formatMoney(report.expenses.gross)}, shu kun bekor qilingan ${formatMoney(report.checks.expenses.sameDayReversalAmount)}`;
 
 /** The Kirim lines shared by Kirim va chiqim and the Yakuniy hisobot. */
 function kirimLines(report: DailyReport): RowSpec[] {
@@ -77,7 +81,7 @@ export function cashflowView(report: DailyReport): CashflowView {
       { label: 'Karta', value: m.chiqim.karta },
       { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold' },
     ],
-    chiqimNote: `Kiritilgan ${formatMoney(report.expenses.gross)}, shu kun bekor qilingan ${formatMoney(report.checks.expenses.sameDayReversalAmount)}`,
+    chiqimNote: chiqimNote(report),
     kassa: { label: 'Kassa', value: signedKassa(m.kassa), tone: kassa > 0 ? 'good' : kassa < 0 ? 'danger' : 'neutral' },
     karta: `Karta: kirim ${formatMoney(m.kirim.karta)} · chiqim ${formatMoney(m.chiqim.karta)}`,
   };
@@ -102,9 +106,6 @@ export function grandSummaryGroups(report: DailyReport): Group[] {
   ];
 
   const chiqim: RowSpec[] = [
-    { label: 'Kiritilgan', value: report.expenses.gross, tone: 'expense' },
-    // Same-day reversals only: a prior-day purchase undone today did not return cash today.
-    { label: 'Bekor qilingan (shu kun)', value: minus(report.checks.expenses.sameDayReversalAmount), tone: 'muted' },
     { label: 'Naqd', value: m.chiqim.naqd },
     { label: 'Karta', value: m.chiqim.karta },
     { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold', tone: 'expense' },
@@ -133,25 +134,25 @@ export function grandSummaryGroups(report: DailyReport): Group[] {
   return [
     { title: 'Sotuv', rows: sotuv },
     { title: 'Kirim', rows: kirim },
-    { title: 'Chiqim', rows: chiqim },
+    { title: 'Chiqim', rows: chiqim, note: chiqimNote(report) },
     { title: 'Nasiya holati', rows: nasiya },
     { title: 'Buyurtmalar soni', rows: orders },
     { title: 'Yakuniy natija', rows: natija, highlight: true },
   ];
 }
 
-/** Chiqimlar' summary rows: what was entered, what was undone the same day, Naqd / Karta, Chiqim. */
-export function expenseSummaryRows(report: DailyReport): Array<{ label: string; value: string; bold?: boolean; warn?: boolean; muted?: boolean }> {
+/** Chiqimlar' summary rows: Naqd and Karta, which add up to Chiqim. */
+export function expenseSummaryRows(report: DailyReport): Array<{ label: string; value: string; bold?: boolean }> {
   const m = report.ledger.money;
-  const undone = report.checks.expenses.sameDayReversalAmount;
   return [
-    { label: 'Kiritilgan', value: formatMoney(report.expenses.gross) },
-    { label: 'Bekor qilingan (shu kun)', value: formatMoney(undone), warn: Number(undone) > 0, muted: !(Number(undone) > 0) },
     { label: 'Naqd', value: formatMoney(m.chiqim.naqd) },
     { label: 'Karta', value: formatMoney(m.chiqim.karta) },
     { label: 'Chiqim', value: formatMoney(m.chiqim.jami), bold: true },
   ];
 }
+
+/** The muted note under Chiqimlar' summary: what was entered and what was undone the same day. */
+export const expenseSummaryNote = chiqimNote;
 
 /** The To'lov column of a Chiqimlar row. */
 export function paymentLabel(method: 'CASH' | 'CARD'): string {

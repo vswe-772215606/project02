@@ -4,7 +4,7 @@ import { DateTimeCell } from '@/components/data/DateCell';
 import { FieldLabel, RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { expenseSummaryRows, paymentLabel } from '@/lib/report-day-view';
+import { expenseSummaryNote, expenseSummaryRows, paymentLabel } from '@/lib/report-day-view';
 import { Row, Section } from './report-helpers';
 
 type ExpenseItem = DailyReport['expenses']['items'][number];
@@ -59,8 +59,9 @@ export function ExpensesSection({ report }: { report: DailyReport }) {
           <div>
             <FieldLabel className="mb-1">Qisqa hisob</FieldLabel>
             {expenseSummaryRows(report).map((r) => (
-              <Row key={r.label} label={r.label} value={r.value} bold={r.bold} tone={r.warn ? 'warning' : r.muted ? 'muted' : undefined} />
+              <Row key={r.label} label={r.label} value={r.value} bold={r.bold} />
             ))}
+            <div className="pt-1.5 text-[13px] text-muted-foreground">{expenseSummaryNote(report)}</div>
           </div>
 
           <div>

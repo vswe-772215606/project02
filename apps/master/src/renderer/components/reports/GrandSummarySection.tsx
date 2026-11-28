@@ -17,7 +17,7 @@ export function GrandSummarySection({ report }: { report: DailyReport }) {
     <Section title="Yakuniy hisobot">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
         {grandSummaryGroups(report).map((g) => (
-          <Group key={g.title} title={g.title} rows={g.rows} highlight={g.highlight} />
+          <Group key={g.title} title={g.title} rows={g.rows} highlight={g.highlight} note={g.note} />
         ))}
       </div>
 
@@ -38,7 +38,7 @@ export function GrandSummarySection({ report }: { report: DailyReport }) {
   );
 }
 
-function Group({ title, rows, highlight }: GroupSpec) {
+function Group({ title, rows, highlight, note }: GroupSpec) {
   return (
     <div className={cn(highlight && 'bg-field-raised p-4 -m-1')}>
       <FieldLabel className="mb-2">{title}</FieldLabel>
@@ -47,6 +47,7 @@ function Group({ title, rows, highlight }: GroupSpec) {
           <SummaryRow key={`${row.label}-${idx}`} row={row} />
         ))}
       </div>
+      {note ? <div className="pt-1.5 text-[13px] text-muted-foreground">{note}</div> : null}
     </div>
   );
 }
