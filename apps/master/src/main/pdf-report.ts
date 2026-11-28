@@ -415,10 +415,10 @@ export async function generateDailyReportPdf(opts: {
 
   // ─── 5. Buyurtmalar registri ──────────────────────────────────────
   doc.addPage();
-  sectionTitle(doc, 'Buyurtmalar ro\'yxati', ordersTable(data.ordersTable, data.ledger).subtitle);
+  const orders = ordersTable(data.ordersTable, data.ledger);
   if (data.ordersTable.length > 0) {
-    const orders = ordersTable(data.ordersTable, data.ledger);
-    const widths = [1.2, 0.9, 1.4, 1.7, 1, 1.2, 1.2, 1.2, 1.2, 1.2];
+    sectionTitle(doc, 'Buyurtmalar ro\'yxati', orders.subtitle);
+    const widths = [1.2, 0.8, 1.3, 1.5, 1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1];
     table(
       doc,
       orders.headers.map((header, i) => ({ header, width: widths[i]!, ...(i >= 5 ? { align: 'right' as const } : {}) })),
@@ -426,6 +426,7 @@ export async function generateDailyReportPdf(opts: {
       { footerRow: orders.footer },
     );
   } else {
+    sectionTitle(doc, 'Buyurtmalar ro\'yxati');
     doc.fillColor(COLOR_MUTED).font('Helvetica-Oblique').fontSize(9.5)
       .text('Bu sana uchun buyurtmalar topilmadi', { align: 'left' });
   }

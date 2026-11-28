@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DailyReport } from '@/api/reports';
-import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, orderMoneyText, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
 
 const NB = ' ';
 // The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
@@ -184,30 +184,52 @@ describe('rowValue', () => {
   });
 });
 
-// A day with one cancelled bill: closed 60 000 (5 000 off, Naqd 55 000) + closed 40 000 (Karta 20 000, Nasiya 20 000) and a
-// cancelled 30 000 bill. The totals row is the ledger's figures READ (sales.grossSales, sales.discounts, money.sotuv,
-// cashflow.orderCash/orderCard, sales.debtSales), so the cancelled bill's 30 000 is in none of them.
+// A day with one cancelled bill: closed 60 000 (5 000 off, Xizmat haqi 5 000, Naqd 60 000) + closed 40 000 (Karta 20 000,
+// Nasiya 20 000) and a cancelled 30 000 bill. The totals strip is the ledger's figures READ (sales.grossSales,
+// sales.discounts, money.sotuv, sales.serviceCharge, cashflow.orderCash/orderCard, sales.debtSales), so the cancelled
+// bill's 30 000 is in none of them. By hand: Chegirmadan keyin 95 000 + Xizmat haqi 5 000 = 100 000 = Naqd 60 000 +
+// Karta 20 000 + Nasiya 20 000.
 describe('ordersTotals', () => {
   const day = {
     ledger: { money: { sotuv: '95000' } },
-    sales: { grossSales: '100000', discounts: '5000', debtSales: '20000' },
-    cashflow: { orderCash: '55000', orderCard: '20000' },
+    sales: { grossSales: '100000', discounts: '5000', debtSales: '20000', serviceCharge: '5000' },
+    cashflow: { orderCash: '60000', orderCard: '20000' },
     ordersTable: [
-      { status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', cash: '55000', card: '0', debt: '0' },
-      { status: 'CANCELED', gross: '30000', discount: '0', net: '30000', cash: '0', card: '0', debt: '0' },
-      { status: 'CLOSED', gross: '40000', discount: '0', net: '40000', cash: '0', card: '20000', debt: '20000' },
+      { status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', service: '5000', cash: '60000', card: '0', debt: '0' },
+      { status: 'CANCELED', gross: '30000', discount: '0', net: '30000', service: '3000', cash: '0', card: '0', debt: '0' },
+      { status: 'CLOSED', gross: '40000', discount: '0', net: '40000', service: '0', cash: '0', card: '20000', debt: '20000' },
     ],
   } as unknown as DailyReport;
 
   it('reads the ledger figures, so a cancelled bill is in none of them', () => {
-    expect(ordersTotals(day)).toEqual({ gross: '100000', discount: '5000', net: '95000', cash: '55000', card: '20000', debt: '20000' });
+    expect(ordersTotals(day)).toEqual({ gross: '100000', discount: '5000', net: '95000', service: '5000', cash: '60000', card: '20000', debt: '20000' });
+  });
+
+  it('the strip adds up as shown: Chegirmadan keyin + Xizmat haqi = Naqd + Karta + Nasiya', () => {
+    const t = ordersTotals(day);
+    expect(Number(t.net) + Number(t.service)).toBe(Number(t.cash) + Number(t.card) + Number(t.debt));
   });
 
   it('the closed rows add up to the totals', () => {
     const t = ordersTotals(day);
     const closed = day.ordersTable.filter((r) => r.status === 'CLOSED');
-    for (const k of ['gross', 'discount', 'net', 'cash', 'card', 'debt'] as const) {
+    for (const k of ['gross', 'discount', 'net', 'service', 'cash', 'card', 'debt'] as const) {
       expect(closed.reduce((s, r) => s + Number(r[k]), 0)).toBe(Number(t[k]));
     }
+  });
+
+  it('reads the ledger, never sums the rows: a figure that differs from the rows is shown as the ledger has it', () => {
+    const drift = { ...day, sales: { ...day.sales, serviceCharge: '7000' } } as unknown as DailyReport;
+    expect(ordersTotals(drift).service).toBe('7000');
+    expect(day.ordersTable.reduce((s, r) => s + Number(r.service), 0)).toBe(8000); // rows incl. cancelled; neither 7 000 nor 5 000
+  });
+});
+
+describe('orderMoneyText', () => {
+  it('a cancelled bill shows a dash in every money cell; a closed one its figure', () => {
+    expect(orderMoneyText('CANCELED', '30000')).toBe('—');
+    expect(orderMoneyText('CANCELED', '0')).toBe('—');
+    expect(orderMoneyText('CLOSED', '30000').replace(/\u00a0/g, ' ')).toBe('30 000');
+    expect(orderMoneyText('CLOSED', '0')).toBe('0');
   });
 });

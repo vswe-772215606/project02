@@ -197,15 +197,24 @@ export function rowValue(row: RowSpec): string {
 /**
  * The totals row under Buyurtmalar ro'yxati: the ledger's figures, read. The table also lists cancelled bills, which
  * are not money, so nothing here is summed from its rows: Ovqat jami `sales.grossSales`, Chegirma `sales.discounts`,
- * Chegirmadan keyin `money.sotuv`, Naqd/Karta `cashflow.orderCash/orderCard`, Nasiya `sales.debtSales`.
+ * Chegirmadan keyin `money.sotuv`, Xizmat haqi `sales.serviceCharge`, Naqd/Karta `cashflow.orderCash/orderCard`, Nasiya `sales.debtSales`.
  */
-export function ordersTotals(report: DailyReport): { gross: string; discount: string; net: string; cash: string; card: string; debt: string } {
+export function ordersTotals(report: DailyReport): { gross: string; discount: string; net: string; service: string; cash: string; card: string; debt: string } {
   return {
     gross: report.sales.grossSales,
     discount: report.sales.discounts,
     net: report.ledger.money.sotuv,
+    service: report.sales.serviceCharge,
     cash: report.cashflow.orderCash,
     card: report.cashflow.orderCard,
     debt: report.sales.debtSales,
   };
+}
+
+/**
+ * One money cell of a Buyurtmalar ro'yxati row. A cancelled bill is not money (the totals under the table count closed
+ * bills only), so every money cell of it is a dash; a closed bill shows its figure.
+ */
+export function orderMoneyText(status: 'CLOSED' | 'CANCELED', value: string): string {
+  return status === 'CANCELED' ? '—' : formatMoney(value);
 }

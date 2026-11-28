@@ -15,7 +15,7 @@ export type SumBlock = KvBlock & { parts: SumPart[] };
 
 /** The structural subset of `reportsService.daily().ledger` the blocks read. */
 export type PdfLedger = {
-  sales: { gross: string; discount: string; debtSales: string };
+  sales: { gross: string; discount: string; debtSales: string; serviceCharge: string };
   cashflow: { orderCash: string; orderCard: string; debtRepaidCash: string; debtRepaidCard: string; expenseReturns: string };
   outflow: { expenseGross: string; expenseSameDayReversal: string; waiterPayouts: string };
   money: DayMoney;
@@ -165,7 +165,7 @@ export function expenseTables(expenses: PdfExpenses, ledger: Pick<PdfLedger, 'ou
 
 export type PdfOrderRow = {
   at: string; orderNumber: string; tableName: string | null; waiterName: string; status: string;
-  gross: string; net: string; cash: string; card: string; debt: string;
+  gross: string; net: string; service: string; cash: string; card: string; debt: string;
 };
 export type OrdersTable = { subtitle: string; headers: string[]; rows: DishCell[][]; footer: string[] };
 
@@ -181,7 +181,7 @@ export const STATUS_LABEL_UZ: Record<string, string> = {
 /**
  * The orders register (C2). Every bill of the day is listed, but only the CLOSED bills are money: a
  * cancelled row prints `—` in its money cells, and the footer is the ledger's figures READ, not added up:
- * Ovqat jami `sales.gross`, Chegirmadan keyin `money.sotuv`, Naqd/Karta `cashflow.orderCash/orderCard`,
+ * Ovqat jami `sales.gross`, Chegirmadan keyin `money.sotuv`, Xizmat haqi `sales.serviceCharge`, Naqd/Karta `cashflow.orderCash/orderCard`,
  * Nasiya `sales.debtSales`. The bill's debt column is its nasiya leg: `Nasiya`, as on screen.
  */
 export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sales' | 'cashflow' | 'money'>): OrdersTable {
@@ -190,7 +190,7 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
     cancelled ? { text: '—', tone: 'muted' } : extra ? { text: formatUZS(value), ...extra } : formatUZS(value);
   return {
     subtitle: 'Jami — faqat yopilgan buyurtmalar',
-    headers: ['Vaqti', '#', 'Stol', 'Ofitsiant', 'Holat', ...PDF_TEXT.ordersMoney, 'Naqd', 'Karta', 'Nasiya'],
+    headers: ['Vaqti', '#', 'Stol', 'Ofitsiant', 'Holat', ...PDF_TEXT.ordersMoney, 'Xizmat haqi', 'Naqd', 'Karta', 'Nasiya'],
     rows: orders.map((o): DishCell[] => {
       const cx = o.status === 'CANCELED';
       return [
@@ -201,6 +201,7 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
         STATUS_LABEL_UZ[o.status] ?? o.status,
         money(o.gross, cx),
         money(o.net, cx, { bold: true }),
+        money(o.service, cx),
         money(o.cash, cx),
         money(o.card, cx),
         money(o.debt, cx, Number(o.debt) > 0 ? { tone: 'warn' } : undefined),
@@ -208,7 +209,7 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
     }),
     footer: [
       'JAMI', `${closed.length} ta`, '', '', '',
-      formatUZS(ledger.sales.gross), formatUZS(ledger.money.sotuv),
+      formatUZS(ledger.sales.gross), formatUZS(ledger.money.sotuv), formatUZS(ledger.sales.serviceCharge),
       formatUZS(ledger.cashflow.orderCash), formatUZS(ledger.cashflow.orderCard), formatUZS(ledger.sales.debtSales),
     ],
   };
