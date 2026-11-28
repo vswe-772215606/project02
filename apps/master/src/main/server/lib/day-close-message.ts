@@ -46,9 +46,20 @@ export function closeBlockLines(b: CloseBlock): string[] {
 }
 
 /** The figures a correction of a close can move: what was typed and what follows from it. */
-export type CountFigures = { counted: number; diff: number; carryOver: number; handedOver: number };
+export type CountFigures = {
+  counted: number; diff: number; carryOver: number; handedOver: number;
+  /** Only a first close's Ertalab kassada can be corrected; with it, the Kutilgan it moves. */
+  opening?: number; expected?: number;
+};
+
+/** The screen's words for a Farq (`farqText` in the renderer's day-close-view). */
+export function farqWord(diff: number): string {
+  return diff < 0 ? 'Kam' : diff > 0 ? 'Ortiqcha' : "To'g'ri";
+}
 
 const COUNT_LABELS: Array<[keyof CountFigures, string]> = [
+  ['opening', 'Ertalab kassada'],
+  ['expected', 'Kutilgan'],
   ['counted', 'Sanaldi'],
   ['diff', 'Farq'],
   ['carryOver', 'Ertaga qoladi'],
@@ -57,7 +68,12 @@ const COUNT_LABELS: Array<[keyof CountFigures, string]> = [
 
 /** One line per figure that changed, before → after, in the close's own order. */
 export function countChangeLines(before: CountFigures, after: CountFigures): string[] {
+  // Kutilgan is shown only next to a changed Ertalab kassada, the one typed figure that moves it.
+  const openingMoved = before.opening !== after.opening;
   return COUNT_LABELS
-    .filter(([key]) => before[key] !== after[key])
-    .map(([key, label]) => `${label}: <b>${formatUZS(before[key])}</b> → <b>${formatUZS(after[key])}</b> so'm`);
+    .filter(([key]) => (key === 'expected' ? openingMoved : before[key] !== after[key]))
+    .map(([key, label]) => {
+      const line = `${label}: <b>${formatUZS(before[key] ?? 0)}</b> → <b>${formatUZS(after[key] ?? 0)}</b> so'm`;
+      return key === 'diff' ? `${line} (${farqWord(after.diff)})` : line;
+    });
 }

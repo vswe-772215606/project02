@@ -1,8 +1,13 @@
 import { escapeHtml } from './escape-html';
 import { formatDayKeyUZ, formatUZS } from './format';
+import { farqWord } from './day-close-message';
 
 /** The day's figures a correction reports. Kutilgan and Farq come with day close (P5). */
-export type DaySnapshot = { profit: string; expected?: string; difference?: string };
+export type DaySnapshot = {
+  profit: string; expected?: string; difference?: string;
+  /** The trading day of the count Kutilgan and Farq belong to (a day split by a count has two). */
+  countDay?: string;
+};
 
 /** The owner's message for a corrected past day: what changed, who did it, the figures either side. */
 export function formatDayCorrection(m: {
@@ -25,11 +30,12 @@ export function formatDayCorrection(m: {
     after === null ? `Foyda: ${formatUZS(m.before.profit)} → noma'lum` : change('Foyda', m.before.profit, after.profit),
   ];
   if (after === null) return lines.join('\n');
+  if (after.countDay !== undefined && after.countDay !== m.tradingDay) lines.push(`Sanoq kuni: ${formatDayKeyUZ(after.countDay)}`);
   if (m.before.expected !== undefined && after.expected !== undefined) {
     lines.push(change('Kutilgan', m.before.expected, after.expected));
   }
   if (m.before.difference !== undefined && after.difference !== undefined) {
-    lines.push(change('Farq', m.before.difference, after.difference));
+    lines.push(`${change('Farq', m.before.difference, after.difference)} (${farqWord(Number(after.difference))})`);
   }
   return lines.join('\n');
 }
