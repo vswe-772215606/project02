@@ -76,6 +76,10 @@ Three corrections landed with the palette: `--warning` went from **1.98:1** to 5
 mapping to the neutral selected fill so the app's stray blue usages degrade rather than
 persist.
 
+`--success` (#A7BAA1) is a fill only, always with dark ink on it; any positive figure drawn as text
+uses `--success-ink` (hsl(105 15% 33%), #4E6148, class `text-success-ink`), which measures 4.6:1 on
+the page, 6.1:1 on a card and 5.5:1 on a raised row, because `--success` itself is 1.4:1 as text.
+
 **This repaints the whole app, not just the converted components.** These are the same
 `:root` variables every unconverted shadcn primitive already consumes, so `dialog`, `sheet`,
 `select`, `table`, `alert`, `card`, `DataTable`, `AppShell` and `Sidebar` all changed colour

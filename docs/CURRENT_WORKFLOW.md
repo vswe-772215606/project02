@@ -13,6 +13,8 @@ one renumbered cross-reference in §7. Line numbers in those sections point at t
 §9, §12 and §13.
 **Updated 2026-11-29** for waiter payouts and write-offs (P6, built on `feat/money-rules-build`): §5,
 §6, §11 and §13.
+**Updated 2026-11-29** for closing the day and the owner's day report (P5, built on
+`feat/money-rules-build`): §3, §5, §6, §9, §10 and §13. The printed bill is still not built.
 **Method:** every claim below was read from source, not from other docs. Where this file
 disagrees with `docs/agent-plans/00-shared/decisions.md`, **this file is right** — see §12.
 **Update when:** any behaviour here changes. Code is the truth; if you change code, change this.
@@ -193,7 +195,7 @@ correct, not a bug, and nasiya is what settles the remainder.
 
 | Role | Surface | Can do |
 |---|---|---|
-| **OWNER** | master admin UI + Telegram | Everything. Receives daily Telegram summary. |
+| **OWNER** | master admin UI + Telegram | Everything. Receives the day report when the day is closed, or at 05:00 marked *kun yopilmadi* (§9). |
 | **ADMIN** | master admin UI | Menu/tables/users/stock (Ombor), confirm+pay, cancel, expenses, debts, audit read, **Hisobot and profit** (money rules D18, D22). |
 | **WAITER** | mobile or order app | PIN login, create/edit/send orders, transfer own orders, cancel own orders. Never receives tan narx or food cost: order lines go out through `toClientLine` (`lib/client-order-line.ts`). |
 
@@ -352,7 +354,9 @@ trading-day key and the default "today" is `tradingDayOf(now)`; the helpers are 
 rule in `renderer/lib/trading-day.ts` and the waiter app in `MyDayScreen`.
 
 Canonical formulas live in `reports.service.ts → dailyLedger` (parallel queries, all half-open
-trading-day windows). Read those fields; do not recompute.
+trading-day windows). `dailyLedger(day)` is `ledgerForRange(start, end, label)` over that day's
+trading-day window; closing the day (below) asks the same function for the window between two
+counts. Read those fields; do not recompute.
 
 ```
 netSales       = Σ subtotalSnapshot − Σ discountAmountSnapshot        (CLOSED orders, by closedAt)
@@ -429,12 +433,18 @@ answers 400. Mahsulot xaridi is **Chiqim, not Xarajat**: it leaves the till and 
 because the food reaches it through tan narx when sold; it is never repayable. Which day an entry may
 go to:
 
-- today's trading day (including 00:00–05:00, §5 above): an ordinary entry;
+- today's trading day (including 00:00–05:00, §5 above), at or after the latest count: an ordinary
+  entry;
 - a later day: 400 `FUTURE_DAY`, nothing written;
-- an earlier trading day (`isClosedDay`: every trading day before today's): 409
-  `PAST_DAY_NEEDS_CORRECTION` unless the body carries `correction: true`. With it the entry is a
-  **correction**, however far back (D23), written to the day the cash left (the form stamps noon
-  Tashkent of the chosen day) through `dayCorrectionService.apply`.
+- an earlier trading day (`isClosedDay`: every trading day before today's, a recorded close or
+  not): 409 `PAST_DAY_NEEDS_CORRECTION` unless the body carries `correction: true`. With it the
+  entry is a **correction**, however far back (D23), written to the day the cash left (the form
+  stamps noon Tashkent of the chosen day) through `dayCorrectionService.apply`;
+- a moment **before the latest close's `closedAt`**, even today (P5): the same 409 and the same
+  `correction: true`, because that cash was already counted. The date rule `isClosedDay` is
+  unchanged; the count rule is added beside it (`isCountedMoment`, `lib/expense-day.ts`). A moment
+  exactly at the count belongs to the next window, and an entry with no time is stamped now, so it
+  is after the count and ordinary.
 
 **Correcting a past day** (`services/day-correction.service.ts`). A change to a past trading day is
 made only through `dayCorrectionService.apply`: it refuses a day that is not past, serialises
@@ -450,13 +460,16 @@ write passed to `apply` writes its own audit row inside the transaction.
 The undo **claims the expense first, inside its transaction** (`expenseRepo.markReversedIfActive`),
 so two undos at the same moment write one REVERSAL row and one Keldi take-back and the loser answers
 409 `EXPENSE_ALREADY_REVERSED`. The REVERSAL copies the original's `paymentMethod` and is stamped on
-the original's moment. An undo for a past day needs `correction: true` and is a correction like an
-entry; a paid Keldi's undo also takes back its portions and tan narx (§4). The old rule that an
+the original's moment. An undo for a past day, or of an entry made before the latest count (the
+original's moment is before it), needs `correction: true` and is a correction like an entry; a paid
+Keldi's undo also takes back its portions and tan narx (§4). The old rule that an
 undo was same-day only (`EXPENSE_REVERSAL_SAME_DAY_ONLY`) is gone.
 
 No money endpoint accepts a client-sent time that decides a ledger day except the expense date
 (`occurredAt`), which the rule above guards: a debt repayment's `paidAt` and an avans return's
-`receivedAt` were removed and the server stamps them. Debts are created only from a CLOSED order
+`receivedAt` were removed and the server stamps them, **inside the transaction that writes the
+row** (as does a paid Keldi's and an expense without a time), so a cash entry can never carry a
+moment from before a count that committed after it. Debts are created only from a CLOSED order
 with a DEBT payment leg (one per bill); repayments are append-only and belong to the trading day received.
 
 **Debt repayment and write-off** (PRD 14 G2, `debt.service.ts`, `debt.repo.ts`). A repayment is one
@@ -501,6 +514,103 @@ every breakdown of Chiqim carries `Ofitsiantlarga berildi` as its own line so th
 (Kunlik moliya: Mahsulot xaridi + Ofitsiantlarga berildi + Boshqa = Chiqim naqd). A waiter can
 neither read nor record payouts.
 
+**Closing the day** (money rules D12, D21; P5; `services/day-close.service.ts`, `lib/day-close.ts`,
+`DayClose`, migration `20261005100000_day_close`). A close is a **cash count**, and it runs from count
+to count: its window is `[windowStart, closedAt)`, half-open, where `windowStart` is the previous
+close's `closedAt` (the first close ever starts at its own trading day's 05:00) and `closedAt` is the
+server's clock at the count. The trading-day ledger (`[05:00, 05:00)`) is unchanged and is a
+different span: money booked after the count belongs to the next close and, as always, to its own
+trading day. Over the window, in whole so'm (the figures come from `ledgerForRange`'s `money.kirim.naqd`
+and `money.chiqim.naqd`; nothing is recomputed):
+
+```
+Ertalab kassada  = the previous close's Ertaga qoladi (typed once, on the very first close)
+Kutilgan         = Ertalab kassada + naqd Kirim − naqd Chiqim      over the window
+Farq             = Sanaldi − Kutilgan                              (Sanaldi = counted, typed)
+Egasiga berildi  = Sanaldi − Ertaga qoladi                         (Ertaga qoladi = carryOver, typed)
+next Ertalab kassada = this Ertaga qoladi
+```
+
+The handover (Egasiga berildi) is **not Chiqim**: it never enters the ledger and only sets the next
+opening. The row stores, as the screen showed them at the count, `opening`, `cashInAtClose`,
+`cashOutAtClose`, `expectedAtClose`, `counted`, `carryOver` and `unpaidServiceAtClose`, with who and
+when. Every figure the API and the screens show is **re-read live** from the ledger over the stored
+window (`figures`); the DTO's `corrected` is true when the live Kutilgan differs from
+`expectedAtClose`, that is, when money was booked into the counted window afterwards.
+
+The endpoints, all ADMIN + OWNER (`/api/day-close`): `GET /current` (the preview of a close made now:
+the trading day, `alreadyClosed`, `firstClose`, `windowStart`, Ertalab kassada (null on a first
+close), naqd Kirim and Chiqim, Kutilgan, the waiters' unpaid Qoldiq and the count of open orders),
+`GET /day/:day` (that day's close or null), `POST /` (the count: `counted`, `carryOver`,
+`expectedSeen`, and `opening` on the first close only) and `PATCH /:id` (a correction). The guards,
+all refused before anything is written:
+
+- **The day closed is always the server's current trading day**; the body names no day or time, and
+  a day can be closed once: 409 `DAY_ALREADY_CLOSED`. Two closes at once save one and refuse the
+  other (the claim is re-checked inside the transaction; the unique `day` and `previousCloseId`
+  back it; a pair on either side of 05:00 answers `DAY_CLOSE_STALE`).
+- `expectedSeen` is the Kutilgan the admin counted against; if money moved since, 409
+  `DAY_CLOSE_STALE` names the new figure and nothing is saved.
+- 409 `DAY_CLOSE_CLOCK` when the clock is not later than the previous close (a till whose clock went
+  back would otherwise wedge the chain).
+- Amounts are whole so'm, not negative (400 `VALIDATION`), and Ertaga qoladi cannot exceed Sanaldi.
+  `opening` is accepted only on the first close.
+
+The close writes a `DAY_CLOSED` audit row in its transaction, then sends the owner's report (below).
+**Correcting a count** (`PATCH /:id`, `DAY_CLOSE_CORRECTED` audit row, owner message "Kun yopilishi
+tuzatildi" with what changed): only the **latest** close (409 `DAY_CLOSE_NOT_LATEST` otherwise, since
+a later close has already started from its Ertaga qoladi), and only what was typed: Sanaldi, Ertaga
+qoladi and, on a first close, Ertalab kassada.
+
+**A correction to a counted day** moves that close, not the next one. Money booked into a counted
+window afterwards (§5 above: an expense, or its undo, with `correction: true`) changes **that close's
+live Kutilgan and Farq**; it never changes the next close's Ertalab kassada, which is the stored
+Ertaga qoladi. A correction to a day that has a close is moved to one second before its count when its
+stamp would fall at or after it, so it lands inside it; a day with no close of its own lies inside the next close's window. The owner's
+correction message (`DAY_CORRECTED`) then also shows Kutilgan and Farq before and after.
+
+**On the screen** (Kunlik moliya, `DayClosePanel`, 1236 × 623): today's Kassa panel carries "Kunni
+yopish" in its foot; the form shows Ertalab kassada (an amount field on the first close only), naqd
+Kirim, naqd Chiqim and Kutilgan, then Sanaldi and Ertaga qoladi with the keypad under the active
+field, and a live Farq (also in the foot, so it stays visible under the keypad) and Egasiga berildi.
+Enter moves on and confirms; Escape cancels. On a shortage it offers "Kiritilmagan xarajat qo'shish"
+and lists the waiters' unpaid Qoldiq (a row opens the payout panel and comes back with the typed
+values kept). It shows the open orders ("keyingi yopishga o'tadi": they belong to the next close)
+and "Ofitsiantlar qoldig'i" beside Ertaga qoladi with "Shuncha qoldirish" (one tap fills it;
+nothing is enforced, the owner's question on the month's Xizmat haqi stays open). A closed day shows
+a summary with the report line and, on the latest close, "Sanoqni tuzatish"; a past day with no
+count shows the "Kun yopilmadi" chip.
+
+**The owner's report** (D21; `finance-report.service.ts`). After the close commits, the report is
+sent: the day's report, then the count block with Kutilgan, Sanaldi, Farq, Egasiga berildi and, when
+there is any, "Ofitsiantlar qoldig'i". The close answers `report`: `SENT | BOT_OFF | FAILED | OFF |
+PENDING` (`OFF` = switched off or Telegram not configured; `PENDING` = no answer within 5 s, the send
+goes on). The send is bounded, **never fails the close**, and `DayClose.reportSentAt` is stamped only
+on `SENT`, so a report is never sent twice. At 05:00 and at start-up, every ended trading day not yet
+done owes one of three things: a closed day whose report did not go gets it; a closed-and-reported
+day gets one **update** (headed "Kun yopilgandan keyin o'zgardi") only if money moved after the
+count; a day never closed gets its day report headed "Kun yopilmadi" when anything happened in it.
+A quiet day gets nothing. Catch-up covers at most the **7 latest** ended days, oldest first; older
+ones are dropped without a trace. The report is **on by default** once the Telegram token and the
+owner's chat are set: the setting `daily_report_telegram_enabled` counts only when it is `'false'`
+(packaged installs never wrote it; only the development seed wrote `'false'`, and the seed now
+writes `'true'`), and Sozlamalar has one toggle for it. The old `daily_report_telegram_time` is no
+longer read.
+
+Described as built, though on sibling branches that merge after this text (check them after the
+merge): the undo dialog on the screen sends `correction: true` for an entry made before today's count
+(rows carry `needsCorrection`) and the owner's message for such a correction reads "Bugungi sanoq
+tuzatildi"; the owner's message prints "Savdo kuni: …" for the day's section and always "Sanoq
+oralig'i: …" for the count block, whose movement lines read "Oraliqdagi naqd kirim" and "Oraliqdagi
+naqd chiqim"; the 05:00 update is headed "Yangilangan hisobot — avvalgisi o'rniga" and carries a
+"Sanoqdan keyin" block; one Telegram send is bounded at 30 s.
+
+**Not built or open.** The printed bill's new layout (§13). A known race, reachable only through the
+API: an expense with a client-sent time before the count that commits between the close's ledger read
+and its transaction is in the stored Kutilgan of neither close and sends no owner message (the screen
+never sends such a time for today). Escape in the close form drops the typed amounts without asking.
+The catch-up drops days older than 7 silently; switching the report off and on again replays up to 7.
+
 `/api/reports/*` and `/api/finance/daily` are ADMIN + OWNER (money rules D18, D22); both carry
 `money`. A waiter reaches neither, and no order payload carries tan narx (§3).
 
@@ -508,7 +618,7 @@ neither read nor record payouts.
 
 ## 6. API surface
 
-67 endpoints across 16 routers (`server/app.ts`; counted on this branch, which has no `/api/discounts`). Middleware order: `cors()` (open) →
+71 endpoints across 17 routers (`server/app.ts`; counted on this branch, which has no `/api/discounts`). Middleware order: `cors()` (open) →
 `cookieParser` → `express.json({limit:'1mb'})` → routers → `errorHandler`.
 
 | Mount | Auth | Roles |
@@ -520,6 +630,7 @@ neither read nor record payouts.
 | `/api/tables`, `/api/me` | yes | reads all roles |
 | `/api/reports` | yes | ADMIN + OWNER |
 | `/api/finance`, `/api/audit` | yes | ADMIN + OWNER |
+| `/api/day-close` | yes | ADMIN + OWNER: `GET /current`, `GET /day/:day`, `POST /`, `PATCH /:id` (§5 "Closing the day") |
 | `/api/expenses`, `/expense-categories`, `/debts`, `/stock`, `/settings`, `/printers`, `/users` | yes | ADMIN + OWNER |
 
 New with the payouts package: `GET /api/finance/waiter-pay?month=YYYY-MM` (each waiter's month) and
@@ -533,7 +644,7 @@ New with the expenses package: `GET /api/stock/missing-cost` (the dishes with no
 `GET /api/menu/combos` carries each set's `price`: its dishes at their current prices × their
 quantities (`lib/combo-price.ts`), which is what `addCombo` bills; the picker shows it.
 
-Errors: throw `AppError` / `Errors.*` from `lib/errors.ts` (23 named codes, among them `PAST_DAY_NEEDS_CORRECTION`, `FUTURE_DAY` and `EXPENSE_ALREADY_REVERSED`). The central handler maps it
+Errors: throw `AppError` / `Errors.*` from `lib/errors.ts` (27 named codes, among them `PAST_DAY_NEEDS_CORRECTION`, `FUTURE_DAY`, `EXPENSE_ALREADY_REVERSED` and the day close's `DAY_ALREADY_CLOSED`, `DAY_CLOSE_STALE`, `DAY_CLOSE_NOT_LATEST` and `DAY_CLOSE_CLOCK`). The central handler maps it
 to `{ error: { code, message, details } }`. A `ZodError` — a body that fails its schema — answers
 400 `VALIDATION` with the issues in `details` (PRD 14 G3); anything else that is not an `AppError`
 answers 500 `INTERNAL`.
@@ -656,12 +767,15 @@ turn at it, and no other write.
 **Telegram bot:** `/bugun /kecha /sana /oldin /hafta /oy /oylik /umumiy /excel /pdf /qarzlar
 /xarajatlar /omborxona /ofitsiantlar /yordam`, and their buttons, all count trading days (§5): at
 02:00 `/bugun` sends the evening's report headed with the day before's date. `/yordam` says so
-("Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi."). Plus seven push alerts — large discount (with its
+("Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi."). Plus eight push alerts — large discount (with its
 reason and who gave it), debt sale, debt write-off, avans write-off, large expense (a paid Keldi
 raises it too), day correction (every correction of a past day, always sent: what, who, Foyda before
-and after) and item stock-out (`alertService.itemStockOut`, fired from
+and after, and Kutilgan and Farq when a count covers the day), count correction ("Kun yopilishi
+tuzatildi": who changed Sanaldi or Ertaga qoladi) and item stock-out (`alertService.itemStockOut`, fired from
 `stock.service.ts` when a counted item's `stockCount` crosses to 0 — see §4). A request that fires
-an alert after its commit waits for it, at most 5 s per alert (`alertService.send`). The walkout
+an alert after its commit waits for it, at most 5 s per alert (`alertService.send`). **`sendMessage`
+answers `SENT`, `BOT_OFF` or `FAILED` and never throws**; the reports below are logged and stamped
+as sent only on `SENT` (the alerts are fire-and-forget and mark nothing). The walkout
 alert is gone with the rest of the status (§11, §13). `/omborxona` arrives in numbered parts
 ("— 1/3") when the list is long, each within Telegram's 4 096 characters and every dish once
 (`lib/telegram-chunks.ts`).
@@ -678,13 +792,18 @@ report and the waiter's `ordersCanceled`, and still show in Amallar tarixi (the 
 are recognised by the reason prefix "Avtomatik bekor qilindi" (`NOT_AUTO_CANCELED`). `stopScheduler`
 does not interrupt a cleanup already running; accepted, because each cancel is atomic and a draft
 left uncancelled is retried on the next run. The finance report scheduler
-polls **every 60 seconds** for the configured send times, read on the trading clock
-(`tradingMinutes`, `finance-report.service.ts`). The daily report goes out at its time (default
-23:30) on the trading day, for that trading day, and there is no catch-up between 00:00 and 05:00:
-a report the till missed at 23:30 is not sent after midnight. The monthly report goes out on
-trading day 1 (from 05:00 on the 1st) once its time (default 09:00) has passed, for the previous
-trading month. Bills closed after 23:30 still miss that night's daily report (P5, D21, replaces the
-daily trigger).
+runs **at start-up and every 60 seconds** (`lib/scheduler.ts`). The owner's day report is no longer
+sent at a configured time (the 23:30 report and its `daily_report_telegram_time` setting are gone):
+it goes out when the day is closed (§5 "Closing the day"), and `runOwnerDayReports`, serialised with
+the close's own send, handles every ended trading day that still owes one: a closed day whose report
+failed, a closed-and-reported day whose money moved after the count (one update) and a day never
+closed (headed "Kun yopilmadi"). It looks back at most 7 days, oldest first, and moves the marker
+`daily_report_last_sent_date` only when a day's duty is done; after a Telegram error the day is
+tried again 10 minutes later, a bot still starting is retried the next minute, and a day with no
+bill and no money is skipped. The monthly report is unchanged: it goes out on
+trading day 1 (from 05:00 on the 1st) once its time (default 09:00, read on the trading clock with
+`tradingMinutes`) has passed, for the previous trading month, and is marked sent only when
+Telegram accepted it.
 
 **Document dates.** The printed bill and the PDF's row times read the Tashkent wall clock through
 UTC getters (`lib/format.ts`: `formatDateTimeUZ`, `formatDayMonthTimeUZ`, `formatDayKeyUZ`,
@@ -726,7 +845,9 @@ workspace-root copies. Two RN copies → invariant-violation crash. Use `npx exp
 | 500 with P2028 or P1008, or a request that hangs | One SQLite connection (§9): a `getPrisma()` call inside a `$transaction` |
 | A confirm or an added dish answers about 5 s late | Telegram is slow or unreachable: each owner alert the request fires waits up to 5 s (`services/alert.service.ts`) |
 | A waiter gets 423 with the right PIN | Their phone's address is locked — `lib/pin-lockout.ts`, in memory; restart the master to clear it (§8) |
-| Daily Telegram missing | `services/finance-report.service.ts` + `lib/scheduler.ts` |
+| Daily Telegram missing | `services/finance-report.service.ts` `runOwnerDayReports` (called by `lib/scheduler.ts` at start-up and every minute), `DayClose.reportSentAt` (stamped only when Telegram accepted it), the setting `daily_report_last_sent_date`; the report is off only when `daily_report_telegram_enabled` is `'false'` or the token or chat is missing; the audit rows `REPORT_SENT` / `REPORT_SEND_FAILED` say what happened |
+| Farq looks wrong after a correction | Expected when money was booked into the counted window: `services/day-close.service.ts` `figures` re-reads Kutilgan live (the DTO's `corrected`); `stampInsideClose` decides which close a correction lands in; the next Ertalab kassada is the stored Ertaga qoladi and does not move |
+| A close answers 409 | `DAY_ALREADY_CLOSED` (one close per trading day), `DAY_CLOSE_STALE` (money moved since the screen's Kutilgan), `DAY_CLOSE_CLOCK` (the till's clock is not later than the last count), `DAY_CLOSE_NOT_LATEST` (only the latest close can be corrected) |
 | A bill from 02:00 is missing from today's report | Expected: it belongs to the trading day before (`lib/time.ts`, D11) |
 
 ---
@@ -868,14 +989,15 @@ warning about a deleted file reads as current until someone checks the path exis
 - Update it in the same commit that changes the behaviour it describes.
 - When a defect in §11 is fixed, delete the entry — don't mark it "done".
 - If §12 shrinks because someone corrects `decisions.md`, that's the goal.
-- **Vitest exists as of 2026-08-18** (`pnpm test` in `apps/master`: 682 tests in 63 files on
-  `feat/money-rules-build-p3`, measured 2026-11-29, including the waiter apps' pure tests) but covers
+- **Vitest exists as of 2026-08-18** (`pnpm test` in `apps/master`: 776 tests in 70 files on
+  `feat/money-rules-build-p3`, at the time of writing, 2026-11-29, including the waiter apps' pure tests) but covers
   pure modules only — `payment-legs`, `money-input`, `pin-lockout`, `errorHandler`, `alert.service`
   (with Telegram mocked), `day-money`, `receipt-builder` and the like. The finance e2e suite
-  (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 27 files) drives the real server over HTTP in
-  the Docker harness: 435 tests, 424 pass and 11 fail on purpose (measured 2026-11-29), each pinning
-  a defect a later package owns or a decision (money as JSON numbers, the 403 on cancelling a closed
-  bill, the nightly report of day close) — judge a change by which tests flip. Everything else is
+  (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 28 files) drives the real server over HTTP in
+  the Docker harness: 487 tests, 480 pass and 7 fail on purpose (at the time of writing, 2026-11-29),
+  each pinning a defect a later package owns or a decision (money as JSON numbers, the 403 on
+  cancelling a closed bill, "portions per bill" rounding, the bill register's Naqd + Karta + Qarz
+  against Sof) — judge a change by which tests flip. Everything else is
   manual flows plus the `scripts/smoke-*.ts` family; several `simulate-*.ts` helpers carry stale
   expectations, so read before trusting a green run.
 - **2026-08-18:** ten entries left §11 by being fixed, and are deleted per the rule above rather
@@ -984,12 +1106,12 @@ warning about a deleted file reads as current until someone checks the path exis
   1 to 11 list and still points at its entry. Behaviour documented: every report, the waiter's day,
   the ledgers, Telegram, the PDF and the Amallar tarixi date filter group by trading day, `[05:00,
   05:00)` Tashkent (§5, §9); the same-day expense undo means the same trading day (§4); the daily
-  report keeps its send time and covers its trading day with no catch-up after midnight, and the
-  monthly one runs on the trading clock (§9); Kunlik moliya shows "05:00 gacha savdo DD.MM kuniga
+  report kept its send time and covered its trading day with no catch-up after midnight (replaced by
+  the day close's report, P5, §9), and the monthly one runs on the trading clock (§9); Kunlik moliya shows "05:00 gacha savdo DD.MM kuniga
   yoziladi" between 00:00 and 05:00; document dates read the Tashkent clock whatever the till's
-  time zone (§9); a day key that is not a real day answers 400 (§5). `localDaySchema` in
-  `server/lib/local-day.ts` keeps its old name though it validates a trading-day key (rename
-  pending). `e2e/prod-forensics.ts` groups by calendar day on purpose, to measure what the old build
+  time zone (§9); a day key that is not a real day answers 400 (§5). The day-key
+  validator, which kept its old name `localDaySchema` in `server/lib/local-day.ts` here, is now
+  `tradingDaySchema` in `server/lib/trading-day-schema.ts`. `e2e/prod-forensics.ts` groups by calendar day on purpose, to measure what the old build
   did. The new `e2e/16-trading-day.test.ts` pins the boundary. No browser pass was run for the
   renderer changes. Measured on `20e9708`: `pnpm test` 390 tests in 38 files, finance e2e 343 tests, 318 pass
   and 25 fail on purpose, `pnpm typecheck` 43, `typecheck:renderer` and `typecheck:gallery` 0.
@@ -1006,8 +1128,8 @@ warning about a deleted file reads as current until someone checks the path exis
   never receive tan narx or food cost (§3, §5, §6, §10). **Not built:** the new printed bill of the
   plan's Task 12 (Ovqat jami, a Xizmat haqi line, one line per payment leg in `cpp/receipt.cpp`): no
   Windows compiler exists in the build environment, so the October walkthrough's slip stands, and a
-  till print of each payment kind is owed once `receipt.exe` is rebuilt. Day close (P5) is not
-  described here; it is in progress in another worktree. Browser passes were done only for Bugun,
+  till print of each payment kind is owed once `receipt.exe` is rebuilt. Day close (P5) was not
+  described in this pass; it is below. Browser passes were done only for Bugun,
   Kunlik moliya, Hisobot day and month and the new-expense form; the renderer at 1236 × 623 was not
   looked at. Measured at `5e6296e`: `pnpm test` 682 tests in 63 files, finance e2e 435 tests, 424 pass
   and 11 fail on purpose, `pnpm typecheck` 42, `typecheck:renderer` and `typecheck:gallery` 0.
@@ -1024,7 +1146,7 @@ warning about a deleted file reads as current until someone checks the path exis
   the seven owner alerts (§9). Two things the plan's text said that the code does not do: a day is
   "closed" for a correction as soon as it is before today's trading day (it does not wait for a
   recorded day close, so P5 must keep that rule), and the correction's `after` figure is a fallback
-  to `before` when its read fails. **Not described, not built:** day close (P5). Browser passes: the
+  to `before` when its read fails. **Not described in this pass:** day close (P5), described below. Browser passes: the
   new-expense form only (it fits at 1400 × 623 with the day choice and the correction notice always
   visible); Menyu's tan narx field, Ombor's `Tan narxsiz` list and Chiqimlar were not looked at, and
   the packaged build was never opened. Measured at `5e6296e`: `pnpm test` 682 tests in 63 files,
@@ -1044,8 +1166,41 @@ warning about a deleted file reads as current until someone checks the path exis
   purpose: there is no screen for `waiter_pay_since`, and waiter avans that was entered in Chiqimlar
   before the upgrade stays as it is (it does not lower Qoldiq); the owner decides both. A past day's
   Foyda changes after the fact when a written-off debt is paid, by design, so day close must
-  recompute closed days (P5 is not described here; it is in progress in another worktree). Browser
+  recompute closed days (it does: Kutilgan and Farq are re-read live, see the P5 entry below). Browser
   passes: none for Chiqimlar, Qarzlar' write-off dialog or Maoshlar' pay panel (the keypad may need
   scrolling at 623 px). Measured at `5e6296e`: `pnpm test` 682 tests in 63 files, finance e2e 435
   tests, 424 pass and 11 fail on purpose, `pnpm typecheck` 42, `typecheck:renderer` and
+  `typecheck:gallery` 0.
+- **2026-11-29 (P5, closing the day and the owner's day report; `feat/money-rules-build`):** no §11
+  entry was fixed, added or renumbered (the list still runs 1 to 8; every `§11 #N` reference was
+  re-checked and none points at day close). Behaviour documented, each statement read against the
+  code on this branch: a close is a count from the previous count to now, half-open, and the
+  trading-day ledger is a different span; Kutilgan, Farq, Egasiga berildi and the next Ertalab
+  kassada; the guards and their codes; corrections of a counted day move that close's live Kutilgan
+  and Farq and never the next Ertalab kassada; an expense or its undo needs `correction: true` also
+  when its moment is before the latest count (the date rule `isClosedDay` is unchanged); cash
+  timestamps are stamped inside the writing transaction; the report at close, at 05:00 and at
+  start-up, on by default, catch-up of 7 days (§3, §5, §6, §9, §10). **What the plan's text did not say and
+  the build does:** the first close's window starts at its trading day's 05:00; the close needs
+  `expectedSeen`; the correction rule also covers a moment before the latest count on the same day;
+  `DAY_CLOSE_CLOCK` and the in-transaction re-check exist; the report setting is no longer a time at
+  all; and an absent `daily_report_telegram_enabled` means on, so no till needs a migration. **Not built:** the printed bill's new layout (needs a Windows build of
+  `receipt.exe`; a till print of each payment kind is still owed). **Left open on purpose:** the API-only
+  race, Escape in the close form and the catch-up's silent drop (§5). **Questions for Barkamol (the
+  build uses the default; nothing here changes a formula):** (1) which day a 05:30 count by an admin
+  who forgot last night belongs to: today it is labelled the new day, and that evening's count is
+  then refused as the day already closed; (2) whether Keldi and avans returns should carry
+  Naqd/Karta (today a paid Keldi is always naqd Chiqim and an avans return always naqd Kirim);
+  (3) whether it is acceptable that the shrink of a Karta or Nasiya leg by a typed discount is
+  one-way while digits are typed; (4) how a negative Xarajat reads in the PDF (it prints the ledger figure with no
+  operator, `Xarajat  -70 000 so'm`); (5) the month's Xizmat haqi in the drawer (the close shows
+  unpaid Qoldiq beside Ertaga qoladi and enforces nothing). Also asked, still open from the plan: a
+  count before noon labelled with the day before, and days with no activity getting no report (the
+  build skips them). Resolved, not questions: the report is on for old tills (an absent row is on;
+  a till seeded with `'false'` keeps it off until the owner turns the Sozlamalar toggle on), and
+  positive money text uses `--success-ink` instead of the pale green (`docs/design/BLOCKS_C1.md`).
+  Browser passes: the close form and its Farq line were looked at in the gallery; the rest of the
+  checklist in the Tasks 11–12 report (the summary, the day picker, Sozlamalar) is not recorded as
+  looked at, and the packaged build was never opened. Measured at the time of writing: `pnpm test` 776 tests in 70 files, finance e2e 487 tests,
+  480 pass and 7 fail on purpose, `pnpm typecheck` 42, `typecheck:renderer` and
   `typecheck:gallery` 0.

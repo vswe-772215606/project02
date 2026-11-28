@@ -4,7 +4,7 @@
 slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
 P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
 `feat/money-rules-build-p2`; P6 (D14, D16, D24, D25) built on `feat/money-rules-build`; P4 (D4, D13, D15, D23) built on `feat/money-rules-build`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
-printed-bill layout is not built (no Windows compiler for `receipt.exe`)
+printed-bill layout is not built (no Windows compiler for `receipt.exe`); P5 (D12, D21) built on `feat/money-rules-build`
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
 (<https://claude.ai/artifact/5fWhB6Fb3tAs6aM1ZwVkYS>) and the finance test report
@@ -85,6 +85,16 @@ Egasiga berildi  = Sanaldi − Ertaga qoladi
 - On a shortage the close screen offers "Kiritilmagan xarajat qo'shish" and names unpaid waiter
   Qoldiq, so a forgotten entry is made before the day closes.
 - Closing sends the owner's report (D21).
+- A close covers the time since the previous count: `[previous closedAt, closedAt)`, half-open, and
+  the first close starts at its trading day's 05:00. A bill after the count belongs to the next close
+  (and to its own trading day, whose 05:00–05:00 ledger is unchanged). A correction changes the
+  Kutilgan and Farq of the close that covers it, read live, and never the next close's Ertalab
+  kassada (the stored Ertaga qoladi). Only the latest close can be corrected (Sanaldi, Ertaga qoladi,
+  and Ertalab kassada on a first close). One close per trading day, always the server's current one.
+- Built: P5, `feat/money-rules-build`. The close stores `opening`, `cashInAtClose`, `cashOutAtClose`,
+  `expectedAtClose`, `counted`, `carryOver` and `unpaidServiceAtClose`; shown figures are re-read.
+  An expense or its undo needs `correction: true` also when its moment is before the latest count;
+  the date rule (a trading day before today's) is unchanged.
 
 ### 3.4 Correcting a closed day (D13)
 
@@ -184,6 +194,11 @@ and not printed; the payment recorded is unchanged.
   on a packaged install.
 - Not closed by 05:00: sent at 05:00, marked "kun yopilmadi". Till off: sent at the next start.
 - Logged as sent only when Telegram accepts it.
+- Built: P5. A close made after its day's 05:00 report still sends its own; a closed day that
+  changed after its count gets one update at 05:00; a till off at 05:00 catches up at most 7 days at
+  start, oldest first. The report is sent after the close commits, bounded at 5 s, and never fails
+  the close. An absent `daily_report_telegram_enabled` row means on (only the development seed wrote
+  `'false'`); the send-time setting is no longer read.
 
 ## 4. Defects that need no decision — defaults
 
@@ -245,6 +260,14 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
 - `01-bill.test.ts`: the two receipt tests assert the D19 layout. **Not built:** they keep the
   2026-10-20 rule (Jami = the item rows, Jami − Chegirma = Umumiy; the nasiya slip names its payment);
   the D19 layout waits for the `receipt.exe` rebuild.
+- `09-nightly-report.test.ts`: the three 23:30 tests are replaced by the owner's day report (D21,
+  built P5): on by default once Telegram is configured with nothing seeded; logged as sent only when
+  Telegram accepts it; the report at the close, at 05:00 marked kun yopilmadi, at the next start, and
+  one update for a bill after the count (`[issue 22]` ×2 keep their tag; the third 23:30 test was
+  deleted, its rule is the first test's). New: `22-day-close.test.ts` (D12, D13: the count, the
+  guards, the races, corrections inside a counted window) and two `ledgerForRange` controls in
+  `07-day.test.ts`. `16-trading-day.test.ts` needed no change: it had no daily-trigger test. The
+  three `[issue 22]` names left the failing list.
 - Any test that builds a day across midnight uses the 05:00 boundary (D11). No test built a day
   across midnight before P2. `16-trading-day.test.ts` pins the 05:00 boundary through every report,
   the waiter's day, the receipt and the monthly report's trading clock (D11, built 2026-11-28).
@@ -278,7 +301,18 @@ Both assumptions that stood here were confirmed (D22, D23), and the questions sl
 answered (D24, D26, D27, D5, D25) — see §2. Nothing in the money rules is open. One question
 remains for the close screen (slice 5) and does not change its formulas: with waiters paid
 monthly, does the month's Xizmat haqi stay in the drawer until payday? The close screen shows
-unpaid Qoldiq beside "Ertaga qoladi" either way.
+unpaid Qoldiq beside "Ertaga qoladi" with a one-tap "Shuncha qoldirish" either way and enforces
+nothing (built, P5).
+
+Questions the build of P5 raised, for Barkamol (the default holds until he answers; none changes a
+formula): (1) which trading day a count at 05:30 by an admin who forgot last night belongs to — today
+it is labelled the new day, and that evening's count is then refused; (2) whether Keldi payments and
+avans returns should carry Naqd/Karta (today always naqd Chiqim and naqd Kirim); (3) whether it is acceptable that
+the shrink of a Karta or Nasiya leg by a typed discount is one-way while digits are typed; (4) how a
+negative Xarajat should read in the PDF (now the ledger figure, no operator). From the plan, still
+open: a count before noon labelled with the day before, and days with no activity getting no report
+(skipped). Answered by the build: the report is on for tills whose row is absent, and positive money
+text uses a text-only green (`--success-ink`).
 
 ## 7. Slices
 
@@ -288,6 +322,6 @@ Each gets its own design and plan. Suggested order:
 2. **One vocabulary and a cash-only Kassa** (D9, D17, D18, D19).
 3. **The expense form** (D10, D15, D13): Naqd/Karta, Mahsulot xaridi, explicit corrections.
 4. **The trading day** (D11) — built on `feat/money-rules-build-p2` (P2).
-5. **Closing the day** (D12, D21): the count, the handover, the report at close.
+5. **Closing the day** (D12, D21): the count, the handover, the report at close — built (P5).
 6. **Waiter payouts** (D16) and **write-offs** (D14).
 7. **Discount** (D3) and **Qaytim** (D20).
