@@ -82,3 +82,33 @@ export function toPayments(legs: Leg[]): Array<{ method: PaymentMethod; amount: 
     .filter((leg) => leg.method !== 'DEBT' || leg.amount > 0)
     .map((leg) => ({ method: leg.method, amount: leg.amount }));
 }
+
+/**
+ * Fit the legs to a new `due` — what the ticket does when a discount is typed
+ * or changed. A rise goes onto the balancing leg. A fall comes off the
+ * balancing leg first; what it cannot absorb comes off the other legs, newest
+ * first. Before this, a discount typed after `+ Karta` or `+ Nasiya` left those
+ * legs at the old total: the bill read overpaid and TASDIQLASH stayed disabled
+ * with nothing to say why (Money Map issue 16).
+ *
+ * Returns `legs` itself when no amount moves.
+ */
+export function fitLegsToDue(legs: Leg[], due: number, balancingIndex: number): Leg[] {
+  const others = legs.reduce(
+    (sum, leg, index) => (index === balancingIndex ? sum : sum + leg.amount),
+    0,
+  );
+  const amounts = legs.map((leg, index) =>
+    index === balancingIndex ? Math.max(due - others, 0) : leg.amount,
+  );
+  let excess = Math.max(others - due, 0);
+  for (let index = amounts.length - 1; index >= 0 && excess > 0; index -= 1) {
+    if (index === balancingIndex) continue;
+    const amount = amounts[index] ?? 0;
+    const cut = Math.min(amount, excess);
+    amounts[index] = amount - cut;
+    excess -= cut;
+  }
+  if (amounts.every((amount, index) => amount === legs[index]?.amount)) return legs;
+  return legs.map((leg, index) => ({ ...leg, amount: amounts[index] ?? leg.amount }));
+}

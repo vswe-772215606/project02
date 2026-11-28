@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addLeg, removeLeg, setLegAmount, toPayments, type Leg } from './payment-legs';
+import { addLeg, fitLegsToDue, removeLeg, setLegAmount, toPayments, type Leg } from './payment-legs';
 
 const cash = (amount: number): Leg => ({ method: 'CASH', amount });
 
@@ -124,5 +124,36 @@ describe('toPayments', () => {
       { method: 'CASH', amount: 0 },
       { method: 'DEBT', amount: 106_000 },
     ]);
+  });
+});
+
+describe('fitLegsToDue (Money Map issue 16)', () => {
+  it('a 20 000 discount after + Karta comes off the card: 106 000 → 86 000', () => {
+    const legs: Leg[] = [cash(0), { method: 'CARD', amount: 106_000 }];
+    expect(fitLegsToDue(legs, 86_000, 0)).toEqual([cash(0), { method: 'CARD', amount: 86_000 }]);
+  });
+
+  it('a drop the cash leg can absorb leaves a typed card amount alone', () => {
+    const legs: Leg[] = [cash(30_000), { method: 'CARD', amount: 76_000 }];
+    expect(fitLegsToDue(legs, 86_000, 0)).toEqual([cash(10_000), { method: 'CARD', amount: 76_000 }]);
+  });
+
+  it('takes the excess off the newest leg first: Nasiya, then Karta', () => {
+    const legs: Leg[] = [cash(0), { method: 'CARD', amount: 50_000 }, { method: 'DEBT', amount: 56_000 }];
+    expect(fitLegsToDue(legs, 26_000, 0)).toEqual([
+      cash(0),
+      { method: 'CARD', amount: 26_000 },
+      { method: 'DEBT', amount: 0 },
+    ]);
+  });
+
+  it('puts a rise back on the cash leg', () => {
+    const legs: Leg[] = [cash(0), { method: 'CARD', amount: 86_000 }];
+    expect(fitLegsToDue(legs, 106_000, 0)).toEqual([cash(20_000), { method: 'CARD', amount: 86_000 }]);
+  });
+
+  it('returns the same array when nothing moves, so a state update can bail out', () => {
+    const legs: Leg[] = [cash(20_000), { method: 'CARD', amount: 86_000 }];
+    expect(fitLegsToDue(legs, 106_000, 0)).toBe(legs);
   });
 });

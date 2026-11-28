@@ -1,12 +1,11 @@
 // The Tasdiqlash ticket's own arithmetic (F6) — pure renderer logic, no server.
 import { describe, expect, it } from 'vitest';
-import { addLeg, type Leg } from '../src/renderer/lib/payment-legs';
+import { addLeg, fitLegsToDue, type Leg } from '../src/renderer/lib/payment-legs';
 import { formatMoney } from '../src/renderer/lib/format';
 
 /**
- * Mirrors OrderTicket.tsx: `due` (:138-141) and the effect that re-balances the
- * CASH leg whenever `due` changes (:151-166). The seeded CASH leg (index 0) is
- * the balancing leg; the ticket opens with it holding order.totalAmount.
+ * Mirrors OrderTicket.tsx: `due` and the effect that fits the legs to it whenever `due`
+ * changes (`fitLegsToDue`). The seeded CASH leg (index 0) is the balancing leg.
  */
 function ticket(foodBase: number, serviceBase: number) {
   const balancingIndex = 0;
@@ -14,12 +13,11 @@ function ticket(foodBase: number, serviceBase: number) {
   let legs: Leg[] = [{ method: 'CASH', amount: foodBase + serviceBase }];
   const due = () => Math.max(foodBase - discount, 0) + serviceBase;
   const rebalance = () => {
-    const others = legs.reduce((s, l, i) => (i === balancingIndex ? s : s + l.amount), 0);
-    const target = Math.max(due() - others, 0);
-    legs = legs.map((l, i) => (i === balancingIndex ? { ...l, amount: target } : l));
+    legs = fitLegsToDue(legs, due(), balancingIndex);
   };
   return {
     addCard() { legs = addLeg(legs, 'CARD', due(), balancingIndex); },
+    addNasiya() { legs = addLeg(legs, 'DEBT', due(), balancingIndex); },
     setDiscount(v: number) { discount = Math.min(v, foodBase); rebalance(); },
     state() {
       const paid = legs.reduce((s, l) => s + l.amount, 0);
@@ -42,6 +40,17 @@ describe('Tasdiqlash ticket', () => {
     t.setDiscount(20000);
     const s = t.state();
     expect(s.balanced, `due ${s.due}, legs ${JSON.stringify(s.legs)}, Farq ${s.farq} — TASDIQLASH stays disabled`).toBe(true);
+  });
+
+  it('[issue 16] + Nasiya first, then a discount — the debt is what is owed, not more', () => {
+    const t = ticket(100000, 6000);
+    t.addNasiya();
+    t.setDiscount(20000);
+    const s = t.state();
+    expect({ balanced: s.balanced, legs: s.legs }).toEqual({
+      balanced: true,
+      legs: [{ method: 'CASH', amount: 0 }, { method: 'DEBT', amount: 86000 }],
+    });
   });
 });
 

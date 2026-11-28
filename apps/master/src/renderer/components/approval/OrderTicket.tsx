@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 import { confirmBlocker } from '@/lib/ticket-gate';
 import { debtsApi } from '@/api/debts';
 import type { ConfirmBody, Order, PaymentMethod } from '@/api/orders';
-import { addLeg as addLegTo, removeLeg as removeLegFrom, setLegAmount, toPayments, type Leg } from '@/lib/payment-legs';
+import { addLeg as addLegTo, fitLegsToDue, removeLeg as removeLegFrom, setLegAmount, toPayments, type Leg } from '@/lib/payment-legs';
 
 /** Which field the middle of the panel is currently driving. `null` = the line list. */
 type Editing = { kind: 'discount' } | { kind: 'payment'; index: number } | { kind: 'debtor' } | { kind: 'reason' } | null;
@@ -143,28 +143,11 @@ export function OrderTicket({
     () => Math.max(foodBase - discount, 0) + serviceBase,
     [foodBase, discount, serviceBase],
   );
-  // THE reported bug: "discount is not working". Keying a discount moved `due`
-  // while the legs kept their old amounts, so `balanced` went false and
-  // TASDIQLASH disabled itself with no message. From the operator's side the
-  // discount simply did nothing.
-  //
-  // Not `setLegAmount`: that helper returns early when handed the balancing
-  // index, so it would do nothing here. The balancing leg is recomputed
-  // directly from what the others already cover.
+  // When `due` moves — a discount typed or changed — the legs follow it: a rise
+  // lands on Naqd, a fall comes off Naqd and then off the newest other leg
+  // (`fitLegsToDue`, Money Map issue 16).
   useEffect(() => {
-    setLegs((current) => {
-      const others = current.reduce(
-        (sum, leg, index) => (index === balancingIndex ? sum : sum + leg.amount),
-        0,
-      );
-      const target = Math.max(due - others, 0);
-      const balancing = current[balancingIndex];
-      // Bail out when nothing moves, or this setState re-runs on every render.
-      if (!balancing || balancing.amount === target) return current;
-      return current.map((leg, index) =>
-        index === balancingIndex ? { ...leg, amount: target } : leg,
-      );
-    });
+    setLegs((current) => fitLegsToDue(current, due, balancingIndex));
   }, [due, balancingIndex]);
 
   const paid = useMemo(() => legs.reduce((sum, leg) => sum + leg.amount, 0), [legs]);
