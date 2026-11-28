@@ -7,6 +7,7 @@ import { app } from 'electron';
 import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
 import { setupPrismaRuntime } from './prisma-runtime';
+import { backupBeforeMigrating, backupDirFor, BACKUP_KEEP, pruneBackups } from './db-backup';
 import type { StartupLogger } from './startup-log';
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -35,6 +36,7 @@ async function applyMigrationsInProcess(
   dbPath: string,
   migrationsDir: string,
   logger: StartupLogger,
+  appVersion: string,
 ): Promise<void> {
   // Locate the sql.js WASM file alongside the package entry.
   // Electron's patched fs reads it correctly from inside the asar.
@@ -69,6 +71,27 @@ async function applyMigrationsInProcess(
       .sort();
 
     logger.info(`found ${migrationDirs.length} migration(s) in ${migrationsDir}`);
+
+    // Nothing has been written yet (sql.js works on an in-memory copy). If this start will
+    // apply migrations to a database that already holds applied ones, save a copy first;
+    // a failed copy throws here and the file is left untouched.
+    const applied = new Set<string>();
+    if (hasTable) {
+      for (const row of db.exec('SELECT id FROM _app_migrations')[0]?.values ?? []) {
+        applied.add(String(row[0]));
+      }
+    }
+    const pendingCount = migrationDirs.filter(
+      (id) => existsSync(join(migrationsDir, id, 'migration.sql')) && !applied.has(id),
+    ).length;
+    const backupPath = backupBeforeMigrating({
+      dbPath,
+      appVersion,
+      now: new Date(),
+      logger,
+      appliedCount: applied.size,
+      pendingCount,
+    });
 
     for (const migrationId of migrationDirs) {
       const sqlPath = join(migrationsDir, migrationId, 'migration.sql');
@@ -118,6 +141,7 @@ async function applyMigrationsInProcess(
       const data = db.export();
       writeFileSync(dbPath, Buffer.from(data));
       logger.info('database written to disk');
+      if (backupPath) pruneBackups(backupDirFor(dbPath), BACKUP_KEEP, logger);
     }
   } finally {
     db.close();
@@ -219,7 +243,7 @@ export async function bootstrapPackagedWindowsSqlite(
     }
 
     logger.info('running in-process SQLite migrations');
-    await applyMigrationsInProcess(dbPath, migrationsDir, logger);
+    await applyMigrationsInProcess(dbPath, migrationsDir, logger, app.getVersion());
     logger.info('in-process migrations complete');
 
     logger.info('initializing Prisma Client');
