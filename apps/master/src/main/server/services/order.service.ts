@@ -14,7 +14,7 @@ import { orderRepo } from '../repositories/order.repo';
 import { paymentRepo } from '../repositories/payment.repo';
 import { tableRepo } from '../repositories/table.repo';
 import { localDayRange } from '../lib/time';
-import { STALE_DRAFT_REASON } from '../lib/stale-draft';
+import { hasAutoCancelPrefix, STALE_DRAFT_REASON } from '../lib/stale-draft';
 import { auditService } from './audit.service';
 import { billingService } from './billing.service';
 import { debtService } from './debt.service';
@@ -681,6 +681,11 @@ export const orderService = {
     requestingUser: RequestingUser;
     reason: string;
   }) {
+    // The cleanup's own wording is reserved: reports leave such cancels out of
+    // every cancelled count (D27), so a typed reason must not be able to pass as one.
+    if (hasAutoCancelPrefix(input.reason.trim())) {
+      throw Errors.Validation('Bu sabab tizim uchun band — boshqa sabab yozing');
+    }
     return completeEmitContext(async () => {
       const order = await getOrderOrThrow(input.orderId);
       ensureReadable(order, input.requestingUser);
