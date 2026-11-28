@@ -268,6 +268,7 @@ export const telegramBotService = {
         try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
         await ctx.reply(
           'Chayxana boshqaruv boti — restoran moliyaviy holatini kuzatish.\n\n' +
+          '<i>Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi.</i>\n\n' +
           '<b>Asosiy hisobotlar:</b>\n' +
           '/bugun — Bugungi to\'liq hisobot\n' +
           '/kecha — Kechagi hisobot\n' +

@@ -190,3 +190,20 @@ describe('"Today" at 02:45 is the evening before (D11)', () => {
       .toEqual({ undo: true, cashOut: 15000, operating: 15000 });
   });
 });
+
+describe("The owner's monthly report runs on the trading clock (D11)", () => {
+  async function setSetting(key: string, value: string) {
+    await env.prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    await env.svc.settings.loadAll();
+  }
+
+  it("[D11] the monthly report waits for the configured time on trading day 1's clock", async () => {
+    await setSetting('monthly_report_telegram_enabled', 'true');
+    await setSetting('monthly_report_telegram_time', '03:00');
+    expect({
+      oct1At0400: env.svc.financeReport.shouldSendMonthlyTelegram(at(`${OCT1}T04:00`)),
+      oct1At0600: env.svc.financeReport.shouldSendMonthlyTelegram(at(`${OCT1}T06:00`)),
+      oct2At0300: env.svc.financeReport.shouldSendMonthlyTelegram(at('2026-10-02T03:00')),
+    }).toEqual({ oct1At0400: false, oct1At0600: false, oct2At0300: true });
+  });
+});
