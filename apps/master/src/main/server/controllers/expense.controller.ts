@@ -24,7 +24,6 @@ const reverseExpenseSchema = z.object({
 
 const recordReturnSchema = z.object({
   amount: somAmount,
-  receivedAt: z.string().datetime().optional(),
   note: z.string().optional(),
 });
 
@@ -122,7 +121,8 @@ export const expenseController = {
       res.status(201).json(await expenseService.recordReturn({
         expenseId: req.params.id,
         amount: body.amount,
-        receivedAt: body.receivedAt ? new Date(body.receivedAt) : new Date(),
+        // Booked at the moment of the request, never at a client-sent time: receivedAt decides the trading day of the Kirim.
+        receivedAt: new Date(),
         note: body.note,
         actorUserId: req.user!.id,
       }));

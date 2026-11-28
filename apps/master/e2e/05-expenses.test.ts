@@ -498,3 +498,32 @@ describe('Corrections to a whole day (D11, D13, D23)', () => {
     });
   });
 });
+
+// A client cannot choose the day a return lands on: ExpenseReturn.receivedAt decides which trading day gets the naqd
+// Kirim, so the server stamps the moment of the request (a past day is only changed through the correction rule).
+describe('An avans return is booked now', () => {
+  const D5 = '2026-10-04';
+  const D6 = '2026-10-05';
+
+  it('a return sent with yesterday as receivedAt is booked today: yesterday does not move, today does', async () => {
+    setClock(at(`${D5}T10:00`));
+    await w.relogin();
+    const avans = await w.admin.post('/api/expenses', { amount: 50000, reason: 'Qaytish sinovi avans', repayable: true });
+    setClock(at(`${D6}T11:00`));
+    await w.relogin();
+    const [d5, d6, rows] = [await ledger(D5), await ledger(D6), await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } })];
+    const r = await w.admin.call('POST', `/api/expenses/${avans.id}/returns`, { amount: 20000, receivedAt: at(`${D5}T15:00`).toISOString() });
+    expect(r.status).toBe(201);
+    const [d5After, d6After] = [await ledger(D5), await ledger(D6)];
+    expect({
+      d5Kirim: n(d5After.money.kirim.naqd) - n(d5.money.kirim.naqd),
+      d5Kassa: n(d5After.money.kassa) - n(d5.money.kassa),
+      d5Pending: n(d5After.outflow.pendingRepayable) - n(d5.outflow.pendingRepayable),
+      d6Kirim: n(d6After.money.kirim.naqd) - n(d6.money.kirim.naqd),
+      d6Kassa: n(d6After.money.kassa) - n(d6.money.kassa),
+      corrections: (await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } })) - rows,
+    }).toEqual({ d5Kirim: 0, d5Kassa: 0, d5Pending: 0, d6Kirim: 20000, d6Kassa: 20000, corrections: 0 });
+    const stored = await env.prisma.expenseReturn.findFirst({ where: { expenseId: avans.id } });
+    expect(env.svc.time.tradingDayOf(stored!.receivedAt)).toBe(D6);
+  });
+});
