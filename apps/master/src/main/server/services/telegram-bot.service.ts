@@ -52,6 +52,9 @@ function parseMonthArg(text: string): { year: number; month: number } | null {
   return { year, month };
 }
 
+/** Whether Telegram took a message: a return value, never an exception. */
+export type DeliveryResult = 'SENT' | 'BOT_OFF' | 'FAILED';
+
 let botInstance: any = null;
 let restartTimeout: NodeJS.Timeout | null = null;
 
@@ -548,17 +551,19 @@ export const telegramBotService = {
     }, 1500);
   },
 
-  async sendMessage(text: string) {
+  async sendMessage(text: string): Promise<DeliveryResult> {
     if (!botInstance) {
       console.warn('[TelegramBot] Xabar yuborib bo\'lmadi: Bot yoqilmagan');
-      return;
+      return 'BOT_OFF';
     }
     const chatId = settingsService.get('owner_telegram_chat_id');
-    if (!chatId) return;
+    if (!chatId) return 'BOT_OFF';
     try {
       await botInstance.telegram.sendMessage(chatId, text, { parse_mode: 'HTML' });
+      return 'SENT';
     } catch (error) {
       console.error('[TelegramBot] Xabar yuborishda xatolik:', error);
+      return 'FAILED';
     }
   },
 
