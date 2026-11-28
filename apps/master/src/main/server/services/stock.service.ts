@@ -237,6 +237,10 @@ export const stockService = {
       });
 
       await flushDeferredEmits();
+      if (paid) {
+        // A paid Keldi is cash out of the till like any Chiqim (money rules §4 (23)).
+        void alertService.largeExpense({ reason: `Keldi: ${item.name}`, amount: paid.toFixed(0), categoryName: 'Mahsulot xaridi' });
+      }
       return mapEntry(entry);
     });
   },
