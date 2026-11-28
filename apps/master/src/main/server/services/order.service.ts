@@ -775,19 +775,22 @@ export const orderService = {
         throw Errors.DebtMetadataRequired();
       }
 
-      const totals = await billingService.computeTotals(order, {
+      // A fast path only: it refuses a plainly wrong body before the write lock is
+      // taken. The totals that are charged are computed again inside the
+      // transaction, after the claim (PRD 14 §10).
+      const quickTotals = await billingService.computeTotals(order, {
         discountAmount: input.discountAmount ?? null,
       });
 
       // A discount is never given without a reason (money rules D3). Checked
       // against the discount actually given — the typed amount clamped to the
       // food — so a discount on a service-only bill needs none.
-      const discountReason = discountReasonFor(totals.discountAmount.toNumber(), input.discountReason);
+      discountReasonFor(quickTotals.discountAmount.toNumber(), input.discountReason);
 
       const totalPaid = input.payments.reduce((sum, p) => sum + decimalToInt(p.amount), 0);
-      const totalDue = totals.total.toNumber();
-      if (totalPaid !== totalDue) {
-        throw Errors.PaymentMismatch(totalPaid, totalDue);
+      const quickDue = quickTotals.total.toNumber();
+      if (totalPaid !== quickDue) {
+        throw Errors.PaymentMismatch(totalPaid, quickDue);
       }
 
       const closedOrder = await getPrisma().$transaction(async (tx) => {
@@ -802,6 +805,24 @@ export const orderService = {
         }
 
         await orderRepo.setApproval(order.id, input.requestingUser.id, tx);
+
+        // The bill as it stands now, after the claim: a line added or removed since
+        // the read above is in it. The totals and the payment check are decided
+        // here; the ones above were only a fast path (PRD 14 §10). setApproval ran
+        // first, so approvedBy is on this read too.
+        const current = await getOrderOrThrow(order.id, tx);
+        const totals = await billingService.computeTotals(current, {
+          discountAmount: input.discountAmount ?? null,
+        });
+        // Again on the final totals: a line removed in between can clamp the
+        // discount to 0, and what is stored must be what was given.
+        const discountReason = discountReasonFor(totals.discountAmount.toNumber(), input.discountReason);
+        const totalDue = totals.total.toNumber();
+        if (totalPaid !== totalDue) {
+          // Throwing rolls the claim back: the bill stays SENT and nothing is charged.
+          throw Errors.PaymentMismatch(totalPaid, totalDue);
+        }
+
         await orderRepo.applyTotals(order.id, {
           subtotalSnapshot: totals.subtotal,
           discountAmountSnapshot: totals.discountAmount,
@@ -844,8 +865,8 @@ export const orderService = {
         // Owner alerts — queued here, fired last: after the commit, the emits
         // and the print. A large discount and/or a nasiya sale are the two
         // confirm-time events worth pushing immediately.
-        // Re-read once: the receipt prints from it, and approvedBy names who gave
-        // the discount for the owner's alert (money rules §3.8).
+        // Re-read once more: the receipt prints from it (it holds the snapshots and
+        // payments written above).
         const closed = await getOrderOrThrow(order.id, tx);
         const orderNumber = order.id.slice(-6).toUpperCase();
         deferAfterCommit(() =>
@@ -853,9 +874,9 @@ export const orderService = {
             orderNumber,
             discount: totals.discountAmount.toNumber(),
             total: totalDue,
-            waiterName: order.waiter?.fullName ?? null,
+            waiterName: current.waiter?.fullName ?? null,
             reason: discountReason,
-            givenBy: closed.approvedBy?.fullName ?? null,
+            givenBy: current.approvedBy?.fullName ?? null,
           }),
         );
         if (debtPayment && input.debt) {

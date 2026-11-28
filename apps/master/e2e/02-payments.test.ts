@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Payment legs at Tasdiqlash (F5, F6, C10, C11).
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { boot, buildWorld, capturePrints, openOrder, sendOrder, type Env, type World } from './harness';
 
 const printer = capturePrints();
@@ -139,5 +139,39 @@ describe('Payment legs', () => {
     }
     report.push(`won: confirm ${won.confirm}, cancel ${won.cancel}`);
     expect(broken, report.join('\n')).toBe(0);
+  });
+});
+
+describe('A bill that changes while it closes', () => {
+  it('[PRD 14 §10] a dish added while the admin confirms is never left out of the bill', async () => {
+    const id = await sentOrder([[w.items.somsa, 1]]); // 8 000
+    const { billingService } = await import('../src/main/server/services/billing.service');
+    const original = billingService.computeTotals.bind(billingService);
+    let armed = true;
+    // The confirm's first totals call is the fast path, outside its transaction; the waiter's add
+    // lands right after it (outside any transaction: one SQLite connection).
+    const spy = vi.spyOn(billingService, 'computeTotals').mockImplementation(async (...args: any[]) => {
+      const totals = await (original as any)(...args);
+      if (armed) {
+        armed = false;
+        await w.w1.post(`/api/orders/${id}/items`, { menuItemId: w.items.somsa, quantity: 1 }); // now 16 000
+      }
+      return totals;
+    });
+    let first;
+    try {
+      first = await w.admin.call('POST', `/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 8000 }] });
+    } finally {
+      spy.mockRestore();
+    }
+    const afterFirst = await env.prisma.order.findUniqueOrThrow({ where: { id } });
+    const second = await w.admin.call('POST', `/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 16000 }] });
+    expect({
+      first: first.status,
+      firstCode: first.body?.error?.code,
+      statusAfterFirst: afterFirst.status,
+      second: second.status,
+      charged: second.body?.totalSnapshot,
+    }).toEqual({ first: 400, firstCode: 'PAYMENT_MISMATCH', statusAfterFirst: 'SENT', second: 200, charged: 16000 });
   });
 });
