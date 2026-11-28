@@ -229,7 +229,7 @@ function IncomesByCategory({ report }: { report: SummaryReport }) {
                 <span className="text-right text-[14px] tabular-nums">{row.qty}</span>
                 <RowMoney>{formatMoney(row.revenue)}</RowMoney>
                 <RowMoney className="text-muted-foreground">{formatMoney(row.cogs)}</RowMoney>
-                <RowMoney className={cn(p > 0 && 'text-success', p < 0 && 'text-destructive')}>
+                <RowMoney className={cn(p > 0 && 'text-success-ink', p < 0 && 'text-destructive')}>
                   {formatMoney(row.profit)}
                 </RowMoney>
               </Row>
@@ -280,7 +280,7 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
             r.emphasis === 'total' ? (
               <div key={r.label} className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
                 <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">{r.label}</span>
-                <span className={cn('tabular-nums', r.tone === 'good' && 'text-success', r.tone === 'danger' && 'text-destructive')}>
+                <span className={cn('tabular-nums', r.tone === 'good' && 'text-success-ink', r.tone === 'danger' && 'text-destructive')}>
                   {rowValue(r)}
                 </span>
               </div>
@@ -333,7 +333,7 @@ function CashBreakdownCard({ report }: { report: SummaryReport }) {
 
         <div className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
           <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">{v.kassa.label}</span>
-          <span className={cn('tabular-nums', v.kassa.tone === 'good' && 'text-success', v.kassa.tone === 'danger' && 'text-destructive')}>
+          <span className={cn('tabular-nums', v.kassa.tone === 'good' && 'text-success-ink', v.kassa.tone === 'danger' && 'text-destructive')}>
             {v.kassa.value}
           </span>
         </div>

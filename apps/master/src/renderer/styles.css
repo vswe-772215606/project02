@@ -46,6 +46,7 @@
 
     --success: 105 15% 68%;     /* settled #A8BAA2 — 6.9:1 (was 3.30:1) */
     --success-foreground: 31 9% 16%;
+    --success-ink: 105 15% 33%; /* positive money as TEXT #4E6148: 4.6:1 on seam, 6.1:1 on field; --success stays fill-only */
 
     --warning: 37 50% 57%;      /* = live  #C9A05C — 5.9:1 (was 1.98:1) */
     --warning-foreground: 31 9% 16%;

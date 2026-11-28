@@ -255,7 +255,7 @@ describe('tannarxsizLine', () => {
 
 describe('outTone', () => {
   it('follows the sign signedOut prints: owed for a minus, settled for a plus, none at zero', () => {
-    expect([outTone('30000'), outTone('-5000'), outTone('0')]).toEqual(['text-owed', 'text-settled', undefined]);
+    expect([outTone('30000'), outTone('-5000'), outTone('0')]).toEqual(['text-owed', 'text-success-ink', undefined]);
     expect([signedOut('30000'), signedOut('-5000')].map((v) => v[0])).toEqual(['-', '+']);
   });
 });

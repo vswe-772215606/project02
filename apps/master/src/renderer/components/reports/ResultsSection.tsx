@@ -25,7 +25,7 @@ function ProfitHeadline({ label, value, shown, prominent }: ProfitProps & { show
         <Icon
           className={cn(
             'h-5 w-5',
-            isProfit && 'text-success',
+            isProfit && 'text-success-ink',
             isLoss && 'text-destructive',
             !isProfit && !isLoss && 'text-muted-foreground',
           )}
@@ -36,7 +36,7 @@ function ProfitHeadline({ label, value, shown, prominent }: ProfitProps & { show
         className={cn(
           'tabular-nums font-bold leading-tight',
           prominent ? 'text-4xl xl:text-5xl' : 'text-3xl',
-          isProfit && 'text-success',
+          isProfit && 'text-success-ink',
           isLoss && 'text-destructive',
         )}
       >

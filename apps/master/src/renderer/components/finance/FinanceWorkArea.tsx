@@ -308,7 +308,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           Bugun olingan to&apos;lov
           <RowSub>{data.debtToday.collectedCount} ta</RowSub>
         </span>
-        <RowMoney className="text-settled">{formatMoney(data.debtToday.collectedAmount)}</RowMoney>
+        <RowMoney className="text-success-ink">{formatMoney(data.debtToday.collectedAmount)}</RowMoney>
       </Row>
       <Row columns={DEBT_COLUMNS}>
         <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Jami ochiq qoldiq</span>

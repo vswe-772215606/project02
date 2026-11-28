@@ -79,7 +79,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       align: 'right',
       cell: (row) => {
         const c = monthlyRowCells(row);
-        return <RowMoney className={c.foydaSign === 'good' ? 'text-success' : 'text-destructive'}>{c.foyda}</RowMoney>;
+        return <RowMoney className={c.foydaSign === 'good' ? 'text-success-ink' : 'text-destructive'}>{c.foyda}</RowMoney>;
       },
     },
     {

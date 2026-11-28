@@ -40,7 +40,7 @@ export function PerWaiterSection({ report }: { report: DailyReport }) {
       header: 'Xizmat haqi',
       align: 'right',
       cell: (row) => (
-        <RowMoney className={Number(row.serviceEarned) > 0 ? 'text-success' : ''}>
+        <RowMoney className={Number(row.serviceEarned) > 0 ? 'text-success-ink' : ''}>
           {formatMoney(row.serviceEarned)}
         </RowMoney>
       ),

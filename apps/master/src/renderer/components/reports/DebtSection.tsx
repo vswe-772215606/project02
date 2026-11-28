@@ -43,7 +43,7 @@ export function DebtSection({ report }: { report: DailyReport }) {
       header: 'Bugun qaytgan',
       align: 'right',
       cell: (row) => (
-        <RowMoney className={Number(row.repaidToday) > 0 ? 'text-success' : ''}>
+        <RowMoney className={Number(row.repaidToday) > 0 ? 'text-success-ink' : ''}>
           {formatMoney(row.repaidToday)}
         </RowMoney>
       ),

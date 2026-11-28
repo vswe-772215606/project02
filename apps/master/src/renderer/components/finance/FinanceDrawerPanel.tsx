@@ -59,7 +59,7 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
           ) : null}
           <Row columns={ROW_COLUMNS}>
             <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Kirim (naqd)</span>
-            <RowMoney className="text-settled">+{formatMoney(money.kirim.naqd)}</RowMoney>
+            <RowMoney className="text-success-ink">+{formatMoney(money.kirim.naqd)}</RowMoney>
           </Row>
           <Row columns={ROW_COLUMNS}>
             <span>Chiqim (naqd)</span>

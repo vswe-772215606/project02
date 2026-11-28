@@ -8,7 +8,7 @@ export type Tone = 'neutral' | 'good' | 'warning' | 'danger' | 'muted';
 
 const TONE_TEXT: Record<Tone, string> = {
   neutral: 'text-foreground',
-  good: 'text-success',
+  good: 'text-success-ink',
   warning: 'text-warning',
   danger: 'text-destructive',
   muted: 'text-muted-foreground',
