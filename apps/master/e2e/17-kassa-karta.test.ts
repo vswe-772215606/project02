@@ -101,3 +101,14 @@ describe('The day ledger (D9, D10, D17)', () => {
     });
   });
 });
+
+describe('The month and the range (D17)', () => {
+  it('[D17] Hisobot oylik (the day row and the month) and umumiy carry the same money as the day', async () => {
+    const month = await w.owner.get(`/api/reports/monthly?month=${D.slice(0, 7)}`);
+    const row = month.daily.find((r: any) => r.date === D);
+    const period = await w.owner.get(`/api/reports/summary?from=${D}&to=${D}`);
+    const day = moneyWords(ledger.money);
+    expect({ row: moneyWords(row.money), month: moneyWords(month.totals.money), period: moneyWords(period.money) })
+      .toEqual({ row: day, month: day, period: day });
+  });
+});
