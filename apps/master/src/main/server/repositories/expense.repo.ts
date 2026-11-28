@@ -56,6 +56,20 @@ export const expenseRepo = {
    * ACTIVE → REVERSED as one conditional statement, so two undos at the same
    * moment reverse it once. False when it was no longer ACTIVE.
    */
+  /**
+   * Rows booked at or after `closedAt` (the writer's own server stamp, taken inside its transaction)
+   * whose moment lies inside the window [windowStart, closedAt): money back-dated into a count that
+   * was being made. Takes `tx`: it runs inside the close's own transaction.
+   */
+  async countBackDated(p: { windowStart: Date; closedAt: Date }, tx: Tx): Promise<number> {
+    return tx.expense.count({
+      where: {
+        createdAt: { gte: p.closedAt },
+        occurredAt: { gte: p.windowStart, lt: p.closedAt },
+      },
+    });
+  },
+
   async markReversedIfActive(id: string, tx: Tx): Promise<boolean> {
     const result = await tx.expense.updateMany({
       where: { id, status: ExpenseStatus.ACTIVE },

@@ -16,6 +16,7 @@ import { Errors } from '../lib/errors';
 import { getPrisma } from '../lib/prisma';
 import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
+import { expenseRepo } from '../repositories/expense.repo';
 import { orderRepo } from '../repositories/order.repo';
 import { alertService } from './alert.service';
 import { auditService } from './audit.service';
@@ -129,6 +130,12 @@ export const dayCloseService = {
           const fresh = await dayCloseRepo.findById(previous.id, tx);
           if (!fresh || Number(fresh.carryOver) !== opening) throw Errors.DayCloseStale(fig.expected);
         }
+        // Money back-dated into this window and committed after the count's stamp (an undo or an
+        // entry dated before the count, from a screen that saw no close yet) is not in the ledger
+        // read above. Refuse: the admin tries again and sees the new Kutilgan. A writer that was
+        // already in flight at the stamp was waited for by the ledger read; its own `createdAt`,
+        // set inside its transaction, can at worst give a false alarm, never a missed row.
+        if ((await expenseRepo.countBackDated({ windowStart, closedAt }, tx)) > 0) throw Errors.DayCloseStale(fig.expected);
         // The constraints back the check: a second close that read the same
         // `previous` fails on the unique previousCloseId; two first closes fail on the unique day.
         const row = await dayCloseRepo.create({
