@@ -18,6 +18,42 @@ describe('gallery reports fixture', () => {
     expect(n(m.sotuv) - n(m.tanNarx) - n(m.xarajat)).toBe(n(m.foyda));
   });
 
+  it("the preview day's Hisobot adds up: bullets, Kiritilgan - Bekor, Naqd + Karta and the expense rows all equal Chiqim (the Keldi purchase is in all of them)", async () => {
+    const r = await get<DailyReport>('/api/reports/daily');
+    const m = r.ledger.money;
+    const chiqim = n(m.chiqim.jami);
+    const rows = r.expenses.items.reduce((s, e) => s + n(e.signedAmount), 0);
+    expect({
+      bullets: r.expenses.byCategory.reduce((s, c) => s + n(c.amount), 0),
+      enteredLessUndone: n(r.expenses.gross) - n(r.checks.expenses.sameDayReversalAmount),
+      split: n(m.chiqim.naqd) + n(m.chiqim.karta),
+      rows,
+      cashOut: n(r.cashflow.cashOut),
+    }).toEqual({ bullets: chiqim, enteredLessUndone: chiqim, split: chiqim, rows: chiqim, cashOut: chiqim });
+    expect(r.expenses.byCategory.map((c) => c.categoryName).sort()).toEqual(['Mahsulot xaridi', 'Operatsion']);
+    expect(r.expenses.items.filter((e) => e.categoryId === 'seed-cat-ingredients').map((e) => n(e.amount))).toEqual([100000]);
+    // the Keldi purchase is Chiqim, not Xarajat: Foyda = Sotuv - Tan narx - Xarajat and Kassa = naqd Kirim - naqd Chiqim.
+    expect(n(m.sotuv) - n(m.tanNarx) - n(m.xarajat)).toBe(n(m.foyda));
+    expect(n(m.kirim.naqd) - n(m.chiqim.naqd)).toBe(n(m.kassa));
+  });
+
+  it("a month's totals are the sum of its rows for every word", async () => {
+    const r = await get<MonthlyReport>(`/api/reports/monthly?month=${dayKey().slice(0, 7)}`);
+    const t = r.totals.money;
+    const rows = r.daily.map((d) => d.money);
+    const total = (pick: (m: typeof t) => string) => rows.reduce((s, m) => s + n(pick(m)), 0);
+    expect({
+      sotuv: n(t.sotuv), xizmatHaqi: n(t.xizmatHaqi), tanNarx: n(t.tanNarx), xarajat: n(t.xarajat), foyda: n(t.foyda), kassa: n(t.kassa),
+      kirimNaqd: n(t.kirim.naqd), kirimKarta: n(t.kirim.karta), kirimJami: n(t.kirim.jami),
+      chiqimNaqd: n(t.chiqim.naqd), chiqimKarta: n(t.chiqim.karta), chiqimJami: n(t.chiqim.jami),
+    }).toEqual({
+      sotuv: total((m) => m.sotuv), xizmatHaqi: total((m) => m.xizmatHaqi), tanNarx: total((m) => m.tanNarx), xarajat: total((m) => m.xarajat),
+      foyda: total((m) => m.foyda), kassa: total((m) => m.kassa),
+      kirimNaqd: total((m) => m.kirim.naqd), kirimKarta: total((m) => m.kirim.karta), kirimJami: total((m) => m.kirim.jami),
+      chiqimNaqd: total((m) => m.chiqim.naqd), chiqimKarta: total((m) => m.chiqim.karta), chiqimJami: total((m) => m.chiqim.jami),
+    });
+  });
+
   it("a range's money is the sum of its days, its Foyda follows its terms and its Chiqim bullets add up", async () => {
     const to = dayKey();
     const r = await get<SummaryReport>(`/api/reports/summary?from=${to.slice(0, 7)}-01&to=${to}`);

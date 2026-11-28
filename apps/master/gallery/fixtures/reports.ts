@@ -1,7 +1,7 @@
 import type { DailyReport, DayMoney, MonthlyDayRow, MonthlyReport, SummaryReport } from '@/api/reports';
 import { debts } from './debts';
 import { buildDailyLedger, dayFacts, isToday, moneyOfDay, syntheticDayNumbers } from './finance';
-import { dayKey, json, splitPath, sum, type RouteHandler } from './util';
+import { dayKey, hoursAgo, json, splitPath, sum, type RouteHandler } from './util';
 
 const f = dayFacts;
 
@@ -140,17 +140,29 @@ function buildDailyReport(date: string): DailyReport {
       realCashIn: String(f.realCashIn),
       cashOut: String(f.cashOut),
     },
+    // What the server lists (expenseService.listByDate, every category): the Keldi purchase is an expense row of
+    // the ingredient category, in Kiritilgan, in the category bullets and in Chiqim; it is not Xarajat.
     expenses: {
-      gross: String(f.expensesGross),
+      gross: String(f.expensesGross + f.purchasesTotal),
       reversal: String(f.expensesReversal),
       sameDayReversal: String(f.expensesSameDayReversal),
-      net: String(f.operatingExpenseNet),
-      byCategory: [{ categoryId: 'seed-cat-operational', categoryName: 'Operatsion', amount: String(f.operatingExpenseNet) }],
-      items: f.operatingExpenses.map((e) => ({
-        id: e.id, categoryId: 'seed-cat-operational', categoryName: e.categoryName, amount: e.amount,
-        signedAmount: e.status === 'REVERSAL' ? String(-Number(e.amount)) : e.amount, reason: e.reason, note: null,
-        occurredAt: e.occurredAt, status: e.status, paymentMethod: f.methodOf(e.id.replace(/r$/, '')), reversedExpenseId: null, createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: e.occurredAt,
-      })),
+      net: String(f.operatingExpenseNet + f.purchasesTotal),
+      byCategory: [
+        { categoryId: 'seed-cat-operational', categoryName: 'Operatsion', amount: String(f.operatingExpenseNet) },
+        { categoryId: 'seed-cat-ingredients', categoryName: 'Mahsulot xaridi', amount: String(f.purchasesTotal) },
+      ],
+      items: [
+        ...f.operatingExpenses.map((e) => ({
+          id: e.id, categoryId: 'seed-cat-operational', categoryName: e.categoryName, amount: e.amount,
+          signedAmount: e.status === 'REVERSAL' ? String(-Number(e.amount)) : e.amount, reason: e.reason, note: null,
+          occurredAt: e.occurredAt, status: e.status, paymentMethod: f.methodOf(e.id.replace(/r$/, '')), reversedExpenseId: null, createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: e.occurredAt,
+        })),
+        {
+          id: 'x-5', categoryId: 'seed-cat-ingredients', categoryName: 'Mahsulot xaridi', amount: String(f.purchasesTotal),
+          signedAmount: String(f.purchasesTotal), reason: 'Keldi: Patir non', note: null, occurredAt: hoursAgo(3), status: 'ACTIVE' as const,
+          paymentMethod: 'CASH' as const, reversedExpenseId: null, createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: hoursAgo(3),
+        },
+      ],
     },
     results: { salesBasedProfit: String(profit), cashflowBasedNet: String(f.drawerMovement) },
     checks: {
@@ -160,8 +172,8 @@ function buildDailyReport(date: string): DailyReport {
         difference: String(billedTotal - paymentTotal),
       },
       expenses: {
-        recordedExpense: String(f.expensesGross), reversalAmount: String(f.expensesReversal),
-        sameDayReversalAmount: String(f.expensesSameDayReversal), netExpense: String(f.operatingExpenseNet),
+        recordedExpense: String(f.expensesGross + f.purchasesTotal), reversalAmount: String(f.expensesReversal),
+        sameDayReversalAmount: String(f.expensesSameDayReversal), netExpense: String(f.operatingExpenseNet + f.purchasesTotal),
       },
       debts: {
         openedTodayAmount: String(f.debtSalesToday), repaidTodayAmount: String(f.debtRepaidCash + f.debtRepaidCard),
