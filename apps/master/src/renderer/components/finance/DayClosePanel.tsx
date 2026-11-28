@@ -8,11 +8,16 @@ import { AmountField, Field, FieldLabel, Row, RowMoney, Seam } from '@/component
 import { ExpenseCreateDialog } from '@/components/expenses/ExpenseCreateDialog';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { Button } from '@/components/ui/button';
-import { closeHeadLine, closesDayLine, closeView, correctionBody, farqText } from '@/lib/day-close-view';
+import { closeHeadLine, closesDayLine, closeView, correctionBody, farqText, WINDOW_CASH_LABELS } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDate, formatMoney } from '@/lib/format';
 
 const COLUMNS = '1fr 150px';
+// The count window's cash (K10): named "Oraliqdagi …" as in the owner's Telegram report, so it never
+// shares a word with the day's Kirim (naqd) / Chiqim (naqd) in the Kassa panel beside it. The amount
+// column is `auto` so the label keeps about 190px at the panel's 320px floor: "Oraliqdagi naqd chiqim"
+// is about 150px at 14.5px, an 8-digit amount about 96px at 17px.
+const WINDOW_COLUMNS = '1fr auto';
 const TOAST_POSITION = 'bottom-center' as const;
 
 type ActiveField = 'opening' | 'counted' | 'carryOver';
@@ -20,7 +25,7 @@ type ActiveField = 'opening' | 'counted' | 'carryOver';
 /**
  * Closing the day: the count against Kutilgan (money rules D12, §3.3).
  *
- * The server owns the money. The panel shows its Ertalab kassada, Naqd kirim and Naqd chiqim as sent, and
+ * The server owns the money. The panel shows its Ertalab kassada, Oraliqdagi naqd kirim and Oraliqdagi naqd chiqim as sent, and
  * previews Kutilgan, Farq and Egasiga berildi while the admin types (`closeView`); after saving, the
  * summary shows the server's own answer.
  *
@@ -223,12 +228,12 @@ export function DayClosePanel({
                 <RowMoney>{formatMoney(opening)}</RowMoney>
               </Row>
             )}
-            <Row columns={COLUMNS}>
-              <span>Naqd kirim</span>
+            <Row columns={WINDOW_COLUMNS}>
+              <span>{WINDOW_CASH_LABELS.cashIn}</span>
               <RowMoney className="text-success-ink">+{formatMoney(correcting ? correcting.cashIn : preview!.cashIn)}</RowMoney>
             </Row>
-            <Row columns={COLUMNS}>
-              <span>Naqd chiqim</span>
+            <Row columns={WINDOW_COLUMNS}>
+              <span>{WINDOW_CASH_LABELS.cashOut}</span>
               <RowMoney>{signedOut(correcting ? correcting.cashOut : preview!.cashOut)}</RowMoney>
             </Row>
             <Row columns={COLUMNS}>

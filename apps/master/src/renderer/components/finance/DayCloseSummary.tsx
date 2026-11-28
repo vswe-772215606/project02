@@ -2,11 +2,16 @@ import type { DayCloseDto } from '@/api/day-close';
 import { Panel } from '@/components/layout/Screen';
 import { Chip, Field, FieldLabel, Row, RowMoney, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
-import { closedByLine, farqView, reportLine, type ReportOutcome } from '@/lib/day-close-view';
+import { closedByLine, farqView, reportLine, WINDOW_CASH_LABELS, type ReportOutcome } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
 const COLUMNS = '1fr 150px';
+// The count window's cash (K10): named "Oraliqdagi …" as in the owner's Telegram report, so it never
+// shares a word with the day's Kirim (naqd) / Chiqim (naqd) in the Kassa panel beside it. The amount
+// column is `auto` so the label keeps about 190px at the panel's 320px floor: "Oraliqdagi naqd chiqim"
+// is about 150px at 14.5px, an 8-digit amount about 96px at 17px.
+const WINDOW_COLUMNS = '1fr auto';
 
 /**
  * A closed day: the count as the server saved it (money rules D12). Every figure is read from the close;
@@ -53,12 +58,12 @@ export function DayCloseSummary({
             <span>Ertalab kassada</span>
             <RowMoney>{formatMoney(close.opening)}</RowMoney>
           </Row>
-          <Row columns={COLUMNS}>
-            <span>Naqd kirim</span>
+          <Row columns={WINDOW_COLUMNS}>
+            <span>{WINDOW_CASH_LABELS.cashIn}</span>
             <RowMoney className="text-success-ink">+{formatMoney(close.cashIn)}</RowMoney>
           </Row>
-          <Row columns={COLUMNS}>
-            <span>Naqd chiqim</span>
+          <Row columns={WINDOW_COLUMNS}>
+            <span>{WINDOW_CASH_LABELS.cashOut}</span>
             <RowMoney>{signedOut(close.cashOut)}</RowMoney>
           </Row>
           <Row columns={COLUMNS}>

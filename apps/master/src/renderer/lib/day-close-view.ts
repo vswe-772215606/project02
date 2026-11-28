@@ -13,6 +13,12 @@ import { formatMoney } from './format';
  * What is shown after saving is the server's response, never this arithmetic.
  */
 
+/**
+ * The count window's naqd figures, in the owner's Telegram words (`closeBlockLines`). Never the Kassa
+ * panel's Kirim (naqd) / Chiqim (naqd): those are the trading day's, a different number (K10).
+ */
+export const WINDOW_CASH_LABELS = { cashIn: 'Oraliqdagi naqd kirim', cashOut: 'Oraliqdagi naqd chiqim' } as const;
+
 export type FarqTone = 'owed' | 'live' | 'settled';
 export type FarqWord = 'Kam' | 'Ortiqcha' | "To'g'ri";
 

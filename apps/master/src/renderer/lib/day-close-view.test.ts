@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, correctionBody, farqText, followToday, reportLine } from './day-close-view';
+import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, correctionBody, farqText, followToday, reportLine, WINDOW_CASH_LABELS } from './day-close-view';
 
 const base = { opening: 200000, typedOpening: null, movement: 70000, counted: 250000, countedTyped: true, carryOver: 100000 };
 
@@ -96,5 +96,11 @@ describe('correctionBody (K7: what Sanoqni tuzatish sends)', () => {
   it('a later close never sends one (it is the previous Ertaga qoladi)', () => {
     expect(correctionBody({ counted: 250000, carryOver: 100000, firstClose: false, typedOpening: 180000 }))
       .toEqual({ counted: 250000, carryOver: 100000 });
+  });
+});
+
+describe('WINDOW_CASH_LABELS (K10: the count window is never named like the day)', () => {
+  it('are the Telegram report\'s words, and never the Kassa panel\'s Kirim (naqd) / Chiqim (naqd)', () => {
+    expect(WINDOW_CASH_LABELS).toEqual({ cashIn: 'Oraliqdagi naqd kirim', cashOut: 'Oraliqdagi naqd chiqim' });
   });
 });

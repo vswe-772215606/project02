@@ -30,7 +30,8 @@ const TODAY = dayKey(0);
 const CLOSES_DAY = MORNING ? dayKey(1) : TODAY;
 const OPENING = 200000;
 // The window runs from the last count to now, so the default fixture takes the day's own naqd figures: the
-// Kassa panel beside this form shows the same Kirim (naqd) and Chiqim (naqd). 200 000 + 1 765 750 - 685 000 = 1 280 750.
+// form's Oraliqdagi naqd kirim / chiqim equal the Kassa panel's Kirim (naqd) / Chiqim (naqd) here only
+// because this fixture's window is the day; on a till they differ, hence the different words (K10). 200 000 + 1 765 750 - 685 000 = 1 280 750.
 const CASH_IN = Number(moneyOfDay(TODAY).kirim.naqd);
 
 // server: Task 5 — names match the waiters the Maosh fixtures know, so the payout panel finds them.
