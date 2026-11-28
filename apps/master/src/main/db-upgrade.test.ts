@@ -1,0 +1,257 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import initSqlJs, { type SqlJsStatic } from 'sql.js';
+import {
+  migratingPathFor,
+  removeStaleMigratingFile,
+  replaceDatabaseAtomically,
+  UpgradeFailedError,
+  verifyMigratedFile,
+} from './db-upgrade';
+import type { StartupLogger } from './startup-log';
+
+function memLogger(): StartupLogger & { lines: string[] } {
+  const lines: string[] = [];
+  return { path: '', lines, info: (m) => void lines.push(`I ${m}`), error: (m) => void lines.push(`E ${m}`) };
+}
+
+const localRequire = createRequire(__filename);
+let SQL: SqlJsStatic;
+let dir: string;
+let dbPath: string;
+
+/** A real SQLite file holding `_app_migrations` with the given ids and one money row. */
+function sqliteBytes(ids: string[], extra = ''): Uint8Array {
+  const db = new SQL.Database();
+  db.run('CREATE TABLE _app_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL)');
+  for (const id of ids) db.run('INSERT INTO _app_migrations (id, checksum) VALUES (?, ?)', [id, 'x']);
+  db.run('CREATE TABLE "Payment" (id TEXT PRIMARY KEY, amount DECIMAL NOT NULL)');
+  db.run(`INSERT INTO "Payment" VALUES ('p1', 55000)${extra}`);
+  const bytes = db.export();
+  db.close();
+  return bytes;
+}
+
+beforeEach(async () => {
+  SQL ??= await initSqlJs({ locateFile: (f: string) => join(dirname(localRequire.resolve('sql.js')), f) });
+  dir = mkdtempSync(join(tmpdir(), 'db-upgrade-'));
+  dbPath = join(dir, 'master.sqlite');
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('replaceDatabaseAtomically (U1)', () => {
+  it('success: the new bytes replace the file, no temp file is left, and the rename is the last step', () => {
+    const old = sqliteBytes(['m1']);
+    writeFileSync(dbPath, old);
+    const next = sqliteBytes(['m1', 'm2']);
+    const steps: string[] = [];
+    replaceDatabaseAtomically({
+      dbPath,
+      data: next,
+      verify: (p) => {
+        steps.push('verify');
+        expect(p).toBe(migratingPathFor(dbPath));
+        // the original is still untouched while the temp file is verified
+        expect(Buffer.compare(readFileSync(dbPath), Buffer.from(old))).toBe(0);
+      },
+      logger: memLogger(),
+    });
+    expect(steps).toEqual(['verify']);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(next))).toBe(0);
+    expect(readdirSync(dir)).toEqual(['master.sqlite']);
+  });
+
+  it('works when there is no database yet (fresh install)', () => {
+    const next = sqliteBytes([]);
+    replaceDatabaseAtomically({ dbPath, data: next, verify: () => {}, logger: memLogger() });
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(next))).toBe(0);
+  });
+
+  it('a write error (disk full) leaves the original byte-identical and removes the temp file', () => {
+    const old = sqliteBytes(['m1']);
+    writeFileSync(dbPath, old);
+    const err = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    expect(() =>
+      replaceDatabaseAtomically({
+        dbPath,
+        data: sqliteBytes(['m1', 'm2']),
+        verify: () => {},
+        logger: memLogger(),
+        io: {
+          writeFile: (p) => {
+            writeFileSync(p, 'half'); // a half-written temp file
+            throw err;
+          },
+        },
+      }),
+    ).toThrow(UpgradeFailedError);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(old))).toBe(0);
+    expect(existsSync(migratingPathFor(dbPath))).toBe(false);
+  });
+
+  it('the thrown error is kind "replace", names the cause, and says the data is unchanged', () => {
+    writeFileSync(dbPath, sqliteBytes(['m1']));
+    let caught: unknown;
+    try {
+      replaceDatabaseAtomically({
+        dbPath,
+        data: sqliteBytes(['m1', 'm2']),
+        verify: () => {
+          throw new Error('integrity_check: page 3 is never used');
+        },
+        logger: memLogger(),
+      });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(UpgradeFailedError);
+    expect((caught as UpgradeFailedError).kind).toBe('replace');
+    expect((caught as UpgradeFailedError).detail).toContain('page 3 is never used');
+  });
+
+  it('a verification failure leaves the original byte-identical and removes the temp file', () => {
+    const old = sqliteBytes(['m1']);
+    writeFileSync(dbPath, old);
+    expect(() =>
+      replaceDatabaseAtomically({
+        dbPath,
+        data: sqliteBytes(['m1', 'm2']),
+        verify: () => {
+          throw new Error('integrity_check: not ok');
+        },
+        logger: memLogger(),
+      }),
+    ).toThrow(UpgradeFailedError);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(old))).toBe(0);
+    expect(readdirSync(dir)).toEqual(['master.sqlite']);
+  });
+
+  it('a short write (size differs from the buffer) fails the verification, original byte-identical', () => {
+    const old = sqliteBytes(['m1']);
+    writeFileSync(dbPath, old);
+    const data = sqliteBytes(['m1', 'm2']);
+    let verified = false;
+    expect(() =>
+      replaceDatabaseAtomically({
+        dbPath,
+        data,
+        verify: () => void (verified = true),
+        logger: memLogger(),
+        io: { writeFile: (p, d) => writeFileSync(p, d.subarray(0, d.length - 100)) },
+      }),
+    ).toThrow(/size/);
+    expect(verified).toBe(false);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(old))).toBe(0);
+    expect(existsSync(migratingPathFor(dbPath))).toBe(false);
+  });
+
+  it('a rename refused by Windows (EBUSY) is retried and then succeeds', () => {
+    writeFileSync(dbPath, sqliteBytes(['m1']));
+    const next = sqliteBytes(['m1', 'm2']);
+    let calls = 0;
+    const log = memLogger();
+    replaceDatabaseAtomically({
+      dbPath,
+      data: next,
+      verify: () => {},
+      logger: log,
+      retryDelayMs: 1,
+      io: {
+        rename: (from, to) => {
+          calls++;
+          if (calls < 3) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+          renameSync(from, to);
+        },
+      },
+    });
+    expect(calls).toBe(3);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(next))).toBe(0);
+    expect(log.lines.join('\n')).toMatch(/EBUSY/);
+  });
+
+  it('a rename that keeps failing (EPERM) leaves the original untouched and removes the temp file', () => {
+    const old = sqliteBytes(['m1']);
+    writeFileSync(dbPath, old);
+    let calls = 0;
+    expect(() =>
+      replaceDatabaseAtomically({
+        dbPath,
+        data: sqliteBytes(['m1', 'm2']),
+        verify: () => {},
+        logger: memLogger(),
+        retryDelayMs: 1,
+        io: {
+          rename: () => {
+            calls++;
+            throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+          },
+        },
+      }),
+    ).toThrow(/EPERM/);
+    expect(calls).toBeGreaterThan(1);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(old))).toBe(0);
+    expect(existsSync(migratingPathFor(dbPath))).toBe(false);
+  });
+
+  it('a directory fsync the platform refuses (EISDIR / EPERM on Windows) does not fail the replace', () => {
+    writeFileSync(dbPath, sqliteBytes(['m1']));
+    const next = sqliteBytes(['m1', 'm2']);
+    replaceDatabaseAtomically({
+      dbPath,
+      data: next,
+      verify: () => {},
+      logger: memLogger(),
+      io: {
+        fsyncDir: () => {
+          throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' });
+        },
+      },
+    });
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(next))).toBe(0);
+  });
+
+  it('a stale temp file from an earlier crash is replaced, never renamed into place', () => {
+    writeFileSync(dbPath, sqliteBytes(['m1']));
+    writeFileSync(migratingPathFor(dbPath), 'truncated garbage from a crash');
+    const next = sqliteBytes(['m1', 'm2']);
+    replaceDatabaseAtomically({ dbPath, data: next, verify: () => {}, logger: memLogger() });
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(next))).toBe(0);
+  });
+});
+
+describe('removeStaleMigratingFile (U1)', () => {
+  it('deletes a leftover master.sqlite.migrating and logs it; the database is not touched', () => {
+    const old = sqliteBytes(['m1']);
+    writeFileSync(dbPath, old);
+    writeFileSync(migratingPathFor(dbPath), 'half');
+    const log = memLogger();
+    removeStaleMigratingFile(dbPath, log);
+    expect(existsSync(migratingPathFor(dbPath))).toBe(false);
+    expect(Buffer.compare(readFileSync(dbPath), Buffer.from(old))).toBe(0);
+    expect(log.lines.join('\n')).toContain('master.sqlite.migrating');
+  });
+  it('does nothing when there is none', () => {
+    const log = memLogger();
+    removeStaleMigratingFile(dbPath, log);
+    expect(log.lines).toEqual([]);
+  });
+});
+
+describe('verifyMigratedFile (U1)', () => {
+  it('passes a sound file that holds every migration just applied', () => {
+    writeFileSync(dbPath, sqliteBytes(['m1', 'm2', 'm3']));
+    expect(() => verifyMigratedFile(SQL, dbPath, ['m2', 'm3'])).not.toThrow();
+  });
+  it('fails when a migration just applied is missing from _app_migrations', () => {
+    writeFileSync(dbPath, sqliteBytes(['m1', 'm2']));
+    expect(() => verifyMigratedFile(SQL, dbPath, ['m2', 'm3'])).toThrow(/m3/);
+  });
+  it('fails on a truncated file', () => {
+    const bytes = sqliteBytes(['m1']);
+    writeFileSync(dbPath, bytes.subarray(0, 1000));
+    expect(() => verifyMigratedFile(SQL, dbPath, ['m1'])).toThrow();
+  });
+});

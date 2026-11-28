@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'url';
@@ -8,6 +8,7 @@ import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
 import { setupPrismaRuntime } from './prisma-runtime';
 import { backupBeforeMigrating, backupDirFor, BACKUP_KEEP, migrateWithBackup, pruneBackups } from './db-backup';
+import { removeStaleMigratingFile, replaceDatabaseAtomically, verifyMigratedFile } from './db-upgrade';
 import type { StartupLogger } from './startup-log';
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -44,6 +45,9 @@ async function applyMigrationsInProcess(
   const SQL = await initSqlJs({
     locateFile: (filename: string) => join(dirname(sqlJsEntry), filename),
   });
+
+  // A temp file from a start that died mid-write is never the database.
+  removeStaleMigratingFile(dbPath, logger);
 
   const dbBuf = existsSync(dbPath) ? readFileSync(dbPath) : null;
   const db = new SQL.Database(dbBuf ? new Uint8Array(dbBuf) : undefined);
@@ -86,6 +90,7 @@ async function applyMigrationsInProcess(
     ).length;
 
     const migrateAndWrite = (): boolean => {
+      const appliedNow: string[] = [];
       for (const migrationId of migrationDirs) {
         const sqlPath = join(migrationsDir, migrationId, 'migration.sql');
         if (!existsSync(sqlPath)) {
@@ -126,14 +131,19 @@ async function applyMigrationsInProcess(
         logger.info(`migration ${migrationId}: applying`);
         db.exec(migrationSql);
         db.run('INSERT INTO _app_migrations (id, checksum) VALUES (?, ?)', [migrationId, checksum]);
+        appliedNow.push(migrationId);
         dirty = true;
         logger.info(`migration ${migrationId}: applied`);
       }
 
+      // Nothing applied and nothing healed: the file is not rewritten at all.
       if (dirty) {
-        const data = db.export();
-        writeFileSync(dbPath, Buffer.from(data));
-        logger.info('database written to disk');
+        replaceDatabaseAtomically({
+          dbPath,
+          data: db.export(),
+          verify: (tempPath) => verifyMigratedFile(SQL, tempPath, appliedNow),
+          logger,
+        });
       }
       return dirty;
     };
