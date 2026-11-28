@@ -283,6 +283,7 @@ afterAll(async () => {
 
 // ═══ 2. Drift: each later action, one at a time ═══════════════════════════════════════════
 describe('Drift: after the five sales, one action at a time; only the fields the hand model names may move', () => {
+  // Each expense below is entered at its own moment (an expense is never dated later than now), so the clock moves to it.
   it('the five bills alone: closed 5, Sof sotuv 415 000, Tan narxi 217 000, nothing else yet', () => {
     expect({
       closed: L0.sales.closedCount, netSales: n(L0.sales.netSales), serviceCharge: n(L0.sales.serviceCharge), cogs: n(L0.pnl.cogs),
@@ -305,7 +306,7 @@ describe('Drift: after the five sales, one action at a time; only the fields the
   });
 
   it('E1: an operating expense of 30 000 leaves the till and the profit', () =>
-    step('E1 operating 30 000', () => w.admin.post('/api/expenses', { amount: 30000, reason: 'Gaz', occurredAt: at(`${D}T12:00`).toISOString() }), {
+    step('E1 operating 30 000', () => { setClock(at(`${D}T12:00`)); return w.admin.post('/api/expenses', { amount: 30000, reason: 'Gaz', occurredAt: at(`${D}T12:00`).toISOString() }); }, {
       'outflow.expenseGross': 30000, 'outflow.expenseNet': 30000, 'outflow.operatingExpense': 30000,
       'cashflow.cashOut': 30000, 'cashflow.drawerMovement': -30000,
       'pnl.operatingExpense': 30000, 'pnl.profit': -30000,
@@ -315,7 +316,7 @@ describe('Drift: after the five sales, one action at a time; only the fields the
     }));
 
   it('E2: 40 000 in the Mahsulot xaridi category leaves the till but not the profit', () =>
-    step('E2 ingredients 40 000', () => w.admin.post('/api/expenses', { categoryId: 'seed-cat-ingredients', amount: 40000, reason: 'Guruch', occurredAt: at(`${D}T12:10`).toISOString() }), {
+    step('E2 ingredients 40 000', () => { setClock(at(`${D}T12:10`)); return w.admin.post('/api/expenses', { categoryId: 'seed-cat-ingredients', amount: 40000, reason: 'Guruch', occurredAt: at(`${D}T12:10`).toISOString() }); }, {
       'outflow.expenseGross': 40000, 'outflow.expenseNet': 40000,
       'cashflow.cashOut': 40000, 'cashflow.drawerMovement': -40000,
       // Mahsulot xaridi is paid in cash: Chiqim naqd and jami +40 000, Kassa 0 - 40 000.
@@ -325,6 +326,7 @@ describe('Drift: after the five sales, one action at a time; only the fields the
 
   it('E3: an operating expense of 20 000', () =>
     step('E3 operating 20 000', async () => {
+      setClock(at(`${D}T12:20`));
       e3Id = (await w.admin.post('/api/expenses', { amount: 20000, reason: 'Suv', occurredAt: at(`${D}T12:20`).toISOString() })).id;
     }, {
       'outflow.expenseGross': 20000, 'outflow.expenseNet': 20000, 'outflow.operatingExpense': 20000,

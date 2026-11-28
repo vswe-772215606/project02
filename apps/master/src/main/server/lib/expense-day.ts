@@ -54,3 +54,15 @@ export function isCorrectionRow(p: { occurredAt: Date; createdAt: Date; closedAt
   const c = p.createdAt.getTime();
   return p.closedAts.some((d) => o < d.getTime() && d.getTime() <= c);
 }
+
+/** How far ahead of the server clock an entry's moment may be: another device's clock running fast. */
+export const FUTURE_TOLERANCE_MS = 60_000;
+
+/**
+ * Whether an expense's moment lies after the moment it is written (beyond the clock tolerance). Such
+ * an entry, later the same trading day, would skip the count made before that moment and land in
+ * the next window, where no back-dated check sees it.
+ */
+export function isLaterThanNow(at: Date, now: Date): boolean {
+  return at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS;
+}

@@ -77,8 +77,11 @@ describe('Day 1', () => {
     const cat = (await w.admin.get('/api/menu/categories'))[0].id as string;
     setClock(at(`${DB}T09:00`));
     const dish = (await w.admin.post('/api/menu/items', { categoryId: cat, name: 'Bozor taomi', price: 10000, mode: 'COUNTED', costPrice: 1000, initialCount: 5 })).id as string;
-    const form = (reason: string, amount: number, day: string, time: string, extra: object = {}) =>
-      w.admin.post('/api/expenses', { amount, reason, categoryId: INGREDIENTS, occurredAt: at(`${day}T${time}`).toISOString(), ...extra });
+    // Each entry is typed at its own moment: an expense is never dated later than now.
+    const form = (reason: string, amount: number, day: string, time: string, extra: object = {}) => {
+      setClock(at(`${day}T${time}`));
+      return w.admin.post('/api/expenses', { amount, reason, categoryId: INGREDIENTS, occurredAt: at(`${day}T${time}`).toISOString(), ...extra });
+    };
 
     setClock(at(`${DB}T10:00`));
     await form('Piyoz', 15000, DB, '10:00'); // a bazaar purchase typed in the form, naqd
@@ -421,6 +424,7 @@ describe('Day 2', () => {
   });
 
   it('[latent] an avans return must be whole so\'m', async () => {
+    setClock(at(`${D2}T12:00`)); // the avans is entered at its own moment: never dated later than now
     const avans = await w.admin.post('/api/expenses', { amount: 100000, reason: 'Ofitsiantga avans', repayable: true, occurredAt: at(`${D2}T12:00`).toISOString() });
     const r = await w.admin.call('POST', `/api/expenses/${avans.id}/returns`, { amount: 99999.5 });
     const state = r.status < 300 ? `${r.body.repayStatus}, remaining ${r.body.remainingAmount}` : '';

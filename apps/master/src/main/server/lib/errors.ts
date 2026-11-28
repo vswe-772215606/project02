@@ -80,6 +80,8 @@ export const Errors = {
     new AppError('PAST_DAY_NEEDS_CORRECTION', 409, "Bu kun yopilgan. Uni tuzatish uchun \"O'tgan kun\"ni tanlang"),
   FutureDay: () =>
     new AppError('FUTURE_DAY', 400, "Kelgusi kunga chiqim yozib bo'lmaydi"),
+  FutureMoment: () =>
+    new AppError('FUTURE_MOMENT', 400, "Kelajakdagi vaqt bilan chiqim yozib bo'lmaydi."),
   ExpenseReversalInvalid: (msg = 'Chiqimni bekor qilish so\'rovi noto\'g\'ri') =>
     new AppError('EXPENSE_REVERSAL_INVALID', 400, msg),
   DayAlreadyClosed: () =>

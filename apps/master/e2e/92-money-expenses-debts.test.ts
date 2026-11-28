@@ -149,6 +149,8 @@ describe('D1 — Chiqim', () => {
   });
 
   it('[D15] a 40 000 "Mahsulot xaridi" through the expense endpoint leaves the till but stays out of Chiqim', async () => {
+    // Entered at its own moment: an expense is never dated later than now.
+    setClock(at(`${D1}T10:10`));
     e2 = await w.admin.post('/api/expenses', {
       categoryId: 'seed-cat-ingredients', amount: 40000, reason: "Bozor: go'sht", occurredAt: at(`${D1}T10:10`).toISOString(),
     });
@@ -656,6 +658,7 @@ describe('D4 — the avans later', () => {
 
   it('[issue 30] an avans given and undone the same day leaves Chiqim, pending and cash out where they were', async () => {
     const before = await ledger(D4);
+    setClock(at(`${D4}T11:00`)); // entered at its own moment: never dated later than now
     const a = await w.admin.post('/api/expenses', { amount: 50000, reason: 'Avans (xato)', repayable: true, occurredAt: at(`${D4}T11:00`).toISOString() });
     await w.admin.post(`/api/expenses/${a.id}/reverse`, { note: 'Xato yozildi' });
     const after = await ledger(D4);
@@ -681,6 +684,7 @@ describe('D4 — probes', () => {
 
   it('a `method` on an expense is ignored — there is no Karta Chiqim; it is cash out of the till', async () => {
     const before = await ledger(D4);
+    setClock(at(`${D4}T12:10`)); // entered at its own moment: never dated later than now
     const r = await w.admin.call('POST', '/api/expenses', { amount: 15000, reason: 'Karta sinovi', method: 'CARD', occurredAt: at(`${D4}T12:10`).toISOString() });
     const after = await ledger(D4);
     expect({

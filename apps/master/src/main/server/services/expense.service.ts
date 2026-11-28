@@ -10,7 +10,7 @@ import { alertService } from './alert.service';
 import { writeOffService } from './write-off.service';
 import { stockService } from './stock.service';
 import { flushDeferredEmits, withEmitContext } from '../lib/socket-events';
-import { expenseDayRule, isCorrectionRow, isCountedMoment } from '../lib/expense-day';
+import { expenseDayRule, isCorrectionRow, isCountedMoment, isLaterThanNow } from '../lib/expense-day';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { formatUZS } from '../lib/format';
 import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
@@ -455,6 +455,8 @@ export const expenseService = {
     if (!rule.ok) {
       throw rule.error === 'FUTURE_DAY' ? Errors.FutureDay() : Errors.PastDayNeedsCorrection();
     }
+    // A later moment of today would skip a count made before it (money rules D13).
+    if (input.occurredAt && isLaterThanNow(input.occurredAt, new Date())) throw Errors.FutureMoment();
 
     const paymentMethod = input.paymentMethod ?? ExpensePaymentMethod.CASH;
     const write = async (tx: Tx) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expenseDayRule, isCorrectionRow, isCountedMoment } from './expense-day';
+import { expenseDayRule, isCorrectionRow, isCountedMoment, isLaterThanNow } from './expense-day';
 import { tradingDayOf } from './time';
 
 const today = '2026-10-01';
@@ -65,5 +65,23 @@ describe('isCorrectionRow', () => {
   });
   it('an entry after the count is the next window\'s, so it is not', () => {
     expect(isCorrectionRow({ occurredAt: new Date('2026-10-01T23:15:00+05:00'), createdAt: new Date('2026-10-01T23:20:00+05:00'), closedAts: [count] })).toBe(false);
+  });
+});
+
+describe('isLaterThanNow: an expense is never dated after the moment it is written', () => {
+  const now = new Date('2026-10-01T10:00:00+05:00');
+  const plus = (ms: number) => new Date(now.getTime() + ms);
+  it('now, or any earlier moment, is fine', () => {
+    expect(isLaterThanNow(now, now)).toBe(false);
+    expect(isLaterThanNow(plus(-3_600_000), now)).toBe(false);
+  });
+  it('up to 60 s ahead is a clock skew, accepted', () => {
+    expect(isLaterThanNow(plus(60_000), now)).toBe(false);
+  });
+  it('one millisecond past the 60 s is the future, refused', () => {
+    expect(isLaterThanNow(plus(60_001), now)).toBe(true);
+  });
+  it('later the same trading day (23:30 at 10:00) is refused', () => {
+    expect(isLaterThanNow(new Date('2026-10-01T23:30:00+05:00'), now)).toBe(true);
   });
 });

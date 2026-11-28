@@ -236,3 +236,20 @@ describe('[L2] no return on an undone avans, and returns never exceed the avans'
     expect(await words('2026-11-13')).toEqual({ ...zeroDay, kirim: naqd(60000), chiqim: naqd(100000), kassa: -40000 });
   });
 });
+
+describe('[L5] an expense cannot be dated later than now', () => {
+  // 14 Nov at 10:00: an expense dated 23:30 the same trading day would leave a 20:00 count short.
+  it('an occurredAt later today is refused with 400 in Uzbek; nothing is written; up to 60 s ahead is accepted', async () => {
+    await moveTo('2026-11-14T10:00');
+    const before = await env.prisma.expense.count();
+    const r = await w.admin.call('POST', '/api/expenses', { amount: 15000, reason: 'Gaz (kelajak)', occurredAt: at('2026-11-14T23:30').toISOString() });
+    expect(answer(r)).toEqual([400, 'FUTURE_MOMENT']);
+    expect(r.body.error.message).toBe("Kelajakdagi vaqt bilan chiqim yozib bo'lmaydi.");
+    expect(await env.prisma.expense.count()).toBe(before);
+    expect(await words('2026-11-14')).toEqual(zeroDay);
+
+    const skew = await w.admin.call('POST', '/api/expenses', { amount: 15000, reason: 'Gaz (soat farqi)', occurredAt: new Date(at('2026-11-14T10:00').getTime() + 60_000).toISOString() });
+    expect(skew.status).toBe(201);
+    expect(await words('2026-11-14')).toEqual({ ...zeroDay, chiqim: naqd(15000), xarajat: 15000, kassa: -15000, foyda: -15000 });
+  });
+});
