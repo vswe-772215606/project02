@@ -24,3 +24,13 @@ export const somAmountOrZero = z.union([
   z.number().int().nonnegative(),
   z.string().regex(/^(0|[1-9]\d{0,14})$/).transform(Number),
 ]);
+
+/**
+ * A whole so'm amount that is not zero and may be negative: a waiter payout,
+ * where a negative amount is cash the waiter gave back (money-model §4 — a
+ * mistaken payout is corrected by recording the opposite).
+ */
+export const somSigned = z.union([
+  z.number().int().refine((v) => v !== 0, { message: "Summa 0 bo'lmasligi kerak" }),
+  z.string().regex(/^-?[1-9]\d{0,14}$/).transform(Number),
+]);
