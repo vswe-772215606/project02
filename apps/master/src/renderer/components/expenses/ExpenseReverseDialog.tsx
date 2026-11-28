@@ -48,12 +48,12 @@ export function ExpenseReverseDialog({
   }, [target?.id]);
 
   const mutation = useMutation({
-    mutationFn: (n: string) => {
-      if (!target) throw new Error('Tanlanmagan');
-      return expensesApi.reverse(target.id, n, target.correctionDay !== null);
-    },
-    onSuccess: () => {
-      onSuccess?.(target?.correctionDay ?? null);
+    // Everything the request and its toast need travels in the variables: closing the dialog
+    // mid-request must not turn a correction into a plain undo.
+    mutationFn: (args: { id: string; note: string; correctionDay: string | null }) =>
+      expensesApi.reverse(args.id, args.note, args.correctionDay !== null),
+    onSuccess: (_done, args) => {
+      onSuccess?.(args.correctionDay);
       onClose();
     },
     onError: (err: Error) => setError(err.message || "Chiqimni bekor qilib bo'lmadi"),
@@ -72,13 +72,20 @@ export function ExpenseReverseDialog({
       setError('Bekor qilish sababini kamida 3 ta harf bilan yozing');
       return;
     }
+    if (!target) return;
     setError(null);
-    mutation.mutate(trimmed);
+    mutation.mutate({ id: target.id, note: trimmed, correctionDay: target.correctionDay });
   };
 
   return (
-    <Dialog open={!!target} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={!!target} onOpenChange={(v) => { if (!v && !mutation.isPending) onClose(); }}>
+      {/* While the request is in flight the dialog cannot be closed (overlay, Esc, X). */}
+      <DialogContent
+        hideClose={mutation.isPending}
+        onInteractOutside={(e) => { if (mutation.isPending) e.preventDefault(); }}
+        onEscapeKeyDown={(e) => { if (mutation.isPending) e.preventDefault(); }}
+        className="sm:max-w-md"
+      >
         <DialogHeader>
           <DialogTitle>Chiqimni bekor qilish</DialogTitle>
           <DialogDescription>

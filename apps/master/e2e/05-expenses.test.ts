@@ -496,4 +496,26 @@ describe('Keldi flag and the kind/category pair (review fixes)', () => {
     expect({ original: r.original.isKeldi, reversal: r.reversal.isKeldi, listReversal: rows.find((e) => e.id === r.reversal.id)?.isKeldi })
       .toEqual({ original: true, reversal: false, listReversal: false });
   });
+
+  it('[m4] a kind that contradicts the category is refused, nothing is written', async () => {
+    const before = await env.prisma.expense.count();
+    const a = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Guruch', kind: 'FOOD_PURCHASE', categoryId: 'seed-cat-operational' });
+    const b = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Gaz', kind: 'OPERATING', categoryId: 'seed-cat-ingredients' });
+    expect({
+      a: [a.status, a.body?.error?.code, a.body?.error?.message],
+      b: [b.status, b.body?.error?.code, b.body?.error?.message],
+      written: (await env.prisma.expense.count()) - before,
+    }).toEqual({
+      a: [400, 'VALIDATION', 'Chiqim turi va turkumi mos emas'],
+      b: [400, 'VALIDATION', 'Chiqim turi va turkumi mos emas'],
+      written: 0,
+    });
+  });
+
+  it('[m4] kind alone, categoryId alone, and a matching pair keep working', async () => {
+    const a = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Guruch', kind: 'FOOD_PURCHASE' });
+    const b = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Gaz', categoryId: 'seed-cat-operational' });
+    const c = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Piyoz', kind: 'FOOD_PURCHASE', categoryId: 'seed-cat-ingredients' });
+    expect([a.status, b.status, c.status]).toEqual([201, 201, 201]);
+  });
 });

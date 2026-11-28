@@ -296,6 +296,15 @@ export const expenseService = {
     correction?: boolean;
     actorUserId: string;
   }) {
+    // A kind and a category that disagree: filing by the category alone would hide the contradiction.
+    if (
+      input.kind !== undefined &&
+      input.categoryId !== undefined &&
+      (input.kind === 'FOOD_PURCHASE') !== (input.categoryId === FOOD_PURCHASE_CATEGORY_ID)
+    ) {
+      throw Errors.Validation('Chiqim turi va turkumi mos emas');
+    }
+
     // Manual expenses are "Operatsion" unless the form says Mahsulot xaridi (food bought at the bazaar).
     let categoryId = input.categoryId ?? (input.kind === 'FOOD_PURCHASE' ? FOOD_PURCHASE_CATEGORY_ID : OPERATING_CATEGORY_ID);
     let category = await expenseRepo.findCategoryById(categoryId);

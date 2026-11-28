@@ -207,8 +207,13 @@ export function ExpenseCreateDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
+    <Dialog open={open} onOpenChange={(v) => { if (!v && mutation.isPending) return; onOpenChange(v); }}>
+      {/* While the request is in flight the dialog cannot be closed (overlay, Esc, X): a reset form could be sent twice. */}
+      <DialogContent
+        hideClose={mutation.isPending}
+        onInteractOutside={(e) => { if (mutation.isPending) e.preventDefault(); }}
+        onEscapeKeyDown={(e) => { if (mutation.isPending) e.preventDefault(); }}
+        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Yangi chiqim</DialogTitle>
           <DialogDescription>Kassadan chiqqan pulni yozing.</DialogDescription>

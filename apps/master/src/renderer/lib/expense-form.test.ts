@@ -74,13 +74,15 @@ describe('buildExpenseBody', () => {
     const r = buildExpenseBody({ ...f, note: '  Bozor  ' });
     expect(r.ok && r.body.note).toBe('Bozor');
     const e = buildExpenseBody({ ...f, note: '   ' });
-    expect(e.ok && 'note' in e.body).toBe(false);
+    expect(e.ok).toBe(true);
+    if (e.ok) expect('note' in e.body).toBe(false);
   });
   it('the payment method is sent only when given', () => {
     const r = buildExpenseBody({ ...f, paymentMethod: 'CARD' });
     expect(r.ok && r.body.paymentMethod).toBe('CARD');
     const n = buildExpenseBody(f);
-    expect(n.ok && 'paymentMethod' in n.body).toBe(false);
+    expect(n.ok).toBe(true);
+    if (n.ok) expect('paymentMethod' in n.body).toBe(false);
   });
 });
 
