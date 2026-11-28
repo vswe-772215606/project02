@@ -275,13 +275,13 @@ export const orderService = {
       // the consume code has a bug worth surfacing.
       return getPrisma().$transaction(async (tx) => {
         await holdOpenOrder(order.id, tx);
-        const existingMergeable = await tx.orderLine.findFirst({
-          where: {
-            orderId: input.orderId,
-            menuItemId: input.menuItemId,
-            isCanceled: false,
-          },
+        // A repeat add merges only into a plain line (not part of a set) at the
+        // dish's current price. After a price change it is a new line at the new
+        // price, so the bill charges what the menu says now (money rules §4, 35).
+        const candidates = await tx.orderLine.findMany({
+          where: { orderId: input.orderId, menuItemId: input.menuItemId, isCanceled: false, comboGroupId: null },
         });
+        const existingMergeable = candidates.find((line) => line.unitPriceSnapshot.equals(item.price)) ?? null;
 
         const line = existingMergeable
           ? await orderLineRepo.updateQuantity(
