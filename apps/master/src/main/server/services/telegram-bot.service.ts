@@ -5,6 +5,7 @@ import { expenseService } from './expense.service';
 import { stockService } from './stock.service';
 import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { chunkTelegramLines } from '../lib/telegram-chunks';
+import { buildSummaryWorkbook } from './summary-workbook';
 import {
   tradingDayAnchor,
   tradingDayOf,
@@ -351,7 +352,7 @@ export const telegramBotService = {
         }
       };
 
-      // Generate XLSX with 4 sheets (Kirimlar, P&L chiqim, Cash chiqim, Yakun)
+      // Generate XLSX with 4 sheets (Sotuv, Xarajat, Kirim va chiqim, Yakun)
       // and send as a Telegram document. Mirrors sendDailyPdf's tmp-file pattern.
       const sendSummaryExcel = async (ctx: any, from: Date, to: Date) => {
         let tmpPath: string | null = null;
@@ -360,101 +361,11 @@ export const telegramBotService = {
           await ctx.reply('📊 Excel tayyorlanmoqda, biroz kuting…');
 
           const report = await reportsService.summary({ from, to });
-          const ExcelJS = (await import('exceljs')).default;
           const os = await import('os');
           const path = await import('path');
           const fs = await import('fs/promises');
 
-          const wb = new ExcelJS.Workbook();
-          wb.creator = 'Chayxana POS';
-          wb.created = new Date();
-
-          // 1) Kirimlar (incomes by menu category)
-          const incomesSheet = wb.addWorksheet('Kirimlar');
-          incomesSheet.columns = [
-            { header: 'Kategoriya', key: 'cat', width: 28 },
-            { header: 'Soni', key: 'qty', width: 8 },
-            { header: 'Sotuv (so\'m)', key: 'revenue', width: 16 },
-            { header: 'Tan narxi (so\'m)', key: 'cogs', width: 16 },
-            { header: 'Foyda (so\'m)', key: 'profit', width: 16 },
-          ];
-          incomesSheet.getRow(1).font = { bold: true };
-          for (const r of report.incomes.byMenuCategory) {
-            incomesSheet.addRow({
-              cat: r.categoryName,
-              qty: r.qty,
-              revenue: Number(r.revenue),
-              cogs: Number(r.cogs),
-              profit: Number(r.profit),
-            });
-          }
-          const incTotalRow = incomesSheet.addRow({
-            cat: 'JAMI',
-            qty: report.incomes.totals.qty,
-            revenue: Number(report.incomes.totals.revenue),
-            cogs: Number(report.incomes.totals.cogs),
-            profit: Number(report.incomes.totals.revenue) - Number(report.incomes.totals.cogs),
-          });
-          incTotalRow.font = { bold: true };
-          ['C', 'D', 'E'].forEach((col) => {
-            incomesSheet.getColumn(col).numFmt = '#,##0';
-          });
-
-          // 2) Sof foyda chiqimlari
-          const pnlSheet = wb.addWorksheet('Foyda chiqimi');
-          pnlSheet.columns = [
-            { header: 'Kategoriya', key: 'cat', width: 28 },
-            { header: 'Summa (so\'m)', key: 'amount', width: 18 },
-          ];
-          pnlSheet.getRow(1).font = { bold: true };
-          for (const r of report.pnl.expensesByCategory) {
-            pnlSheet.addRow({ cat: r.categoryName, amount: Number(r.amount) });
-          }
-          pnlSheet.addRow({});
-          pnlSheet.addRow({ cat: 'Sotuv', amount: Number(report.pnl.grossRevenue) }).font = { bold: true };
-          if (Number(report.pnl.discount) > 0) {
-            pnlSheet.addRow({ cat: 'Chegirma', amount: -Number(report.pnl.discount) });
-          }
-          pnlSheet.addRow({ cat: 'Tan narxi', amount: -Number(report.pnl.cogs) });
-          pnlSheet.addRow({ cat: 'Chiqim', amount: -Number(report.pnl.operatingExpense) });
-          const pnlRow = pnlSheet.addRow({ cat: 'SOF FOYDA', amount: Number(report.pnl.profit) });
-          pnlRow.font = { bold: true };
-          pnlSheet.getColumn('B').numFmt = '#,##0';
-
-          // 3) Pul harakati chiqimlari
-          const cashSheet = wb.addWorksheet('Pul harakati');
-          cashSheet.columns = [
-            { header: 'Kategoriya', key: 'cat', width: 28 },
-            { header: 'Summa (so\'m)', key: 'amount', width: 18 },
-          ];
-          cashSheet.getRow(1).font = { bold: true };
-          for (const r of report.cash.expensesByCategory) {
-            cashSheet.addRow({ cat: r.categoryName, amount: Number(r.amount) });
-          }
-          cashSheet.addRow({});
-          cashSheet.addRow({ cat: 'Jami kelgan', amount: Number(report.cash.totalIn) }).font = { bold: true };
-          cashSheet.addRow({ cat: 'Jami ketgan', amount: -Number(report.cash.totalOut) });
-          const cashRow = cashSheet.addRow({ cat: 'FARQ', amount: Number(report.cash.farq) });
-          cashRow.font = { bold: true };
-          cashSheet.getColumn('B').numFmt = '#,##0';
-
-          // 4) Yakun — qisqacha
-          const summarySheet = wb.addWorksheet('Yakun');
-          summarySheet.columns = [
-            { header: 'Ko\'rsatkich', key: 'k', width: 30 },
-            { header: 'Sof foyda', key: 'pnl', width: 18 },
-            { header: 'Pul harakati', key: 'cash', width: 18 },
-          ];
-          summarySheet.getRow(1).font = { bold: true };
-          summarySheet.addRow({ k: 'Davr boshi', pnl: report.from, cash: report.from });
-          summarySheet.addRow({ k: 'Davr oxiri', pnl: report.to, cash: report.to });
-          summarySheet.addRow({});
-          summarySheet.addRow({ k: 'Sotuv / Kelgan pul', pnl: Number(report.pnl.revenue), cash: Number(report.cash.totalIn) });
-          summarySheet.addRow({ k: 'Tan narxi / —', pnl: Number(report.pnl.cogs), cash: '—' });
-          summarySheet.addRow({ k: 'Chiqim / Ketgan pul', pnl: Number(report.pnl.operatingExpense), cash: Number(report.cash.totalOut) });
-          const finalRow = summarySheet.addRow({ k: 'YAKUN', pnl: Number(report.pnl.profit), cash: Number(report.cash.farq) });
-          finalRow.font = { bold: true };
-          ['B', 'C'].forEach((col) => { summarySheet.getColumn(col).numFmt = '#,##0'; });
+          const wb = await buildSummaryWorkbook(report);
 
           const filename = `chayxana-umumiy-${report.from}-${report.to}.xlsx`;
           tmpPath = path.join(os.tmpdir(), `chayxana-bot-${Date.now()}-${filename}`);
