@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { keldiUndoPlan } from './keldi-undo';
 
-const base = { qty: 10, stockNow: 110, countedSince: false, costNow: '6000', unitCost: '6000', costSet: true, costBefore: '4000' };
+const base = { qty: 10, stockNow: 110, countedSince: false, costNow: '6000', unitCost: '6000', costSet: true, costBefore: '4000', laterCostSet: false };
 
 describe('keldiUndoPlan', () => {
   it('takes the delivered portions back off the count', () => {
@@ -27,5 +27,8 @@ describe('keldiUndoPlan', () => {
   });
   it('puts back "no tan narx" when that is what the Keldi replaced', () => {
     expect(keldiUndoPlan({ ...base, costBefore: null })).toMatchObject({ restoreCost: true, costAfter: null });
+  });
+  it('keeps a tan narx a later Keldi set, even at the same price', () => {
+    expect(keldiUndoPlan({ ...base, laterCostSet: true })).toMatchObject({ restoreCost: false, costAfter: '6000' });
   });
 });

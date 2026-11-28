@@ -153,6 +153,43 @@ describe('Day 1', () => {
     }).toEqual({ outcomes: ['409 EXPENSE_ALREADY_REVERSED', 'ok'], reversals: 1, item: { stock: 20, cost: 1000 }, cashOutChange: 0 });
   });
 
+  it('[review] undoing an older Keldi keeps the tan narx a later Keldi at the same price set', async () => {
+    setClock(at(`${D1}T13:30`));
+    const dish = await newDish('Ikki Keldi', 100, 25000);
+    const a = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true });
+    setClock(at(`${D1}T13:31`));
+    const b = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true });
+    const during = await itemState(env, dish);
+    await w.admin.post(`/api/expenses/${a.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const afterA = await itemState(env, dish);
+    await w.admin.post(`/api/expenses/${b.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const afterB = await itemState(env, dish);
+    // 100 + 10 + 10 = 120; A: 300 000 ÷ 10 = 30 000 (before 25 000); B: 30 000 again (before 30 000).
+    // Undo A: 10 portions back = 110; B set the cost last, so 30 000 stays (not A's 25 000).
+    // Undo B: 100; B's cost equals what the dish has and nothing later set it: back to B's own before, 30 000.
+    expect({ during, afterA, afterB }).toEqual({
+      during: { stock: 120, cost: 30000 },
+      afterA: { stock: 110, cost: 30000 },
+      afterB: { stock: 100, cost: 30000 },
+    });
+  });
+
+  it('[review] a fractional tan narx survives a Menyu save that only renames the dish, and the undo still restores', async () => {
+    setClock(at(`${D1}T13:40`));
+    const dish = await newDish('Kasr narx', 10, 7000);
+    const entry = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 3, paidUzs: 100000, setCostFromPaid: true }); // 13, tan narx 100 000 / 3
+    const menu = await w.admin.get('/api/menu/items');
+    const shown = (menu.items ?? menu).find((i: any) => i.id === dish);
+    await w.admin.patch(`/api/menu/items/${dish}`, { name: 'Kasr narx (yangi)', costPrice: shown.costPrice });
+    const mid = await env.prisma.menuItem.findUniqueOrThrow({ where: { id: dish }, select: { costPrice: true, name: true } });
+    const set = await env.prisma.stockEntry.findUniqueOrThrow({ where: { id: entry.id }, select: { unitCost: true } });
+    await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    // The Menyu form sends the cost back unchanged, so the stored tan narx is the same number the Keldi wrote
+    // (3 portions for 100 000 = 33 333.33...) and the undo recognises it and puts the old 7 000 back.
+    expect({ renamed: mid.name, sameCost: String(mid.costPrice) === String(set.unitCost), after: await itemState(env, dish) })
+      .toEqual({ renamed: 'Kasr narx (yangi)', sameCost: true, after: { stock: 10, cost: 7000 } });
+  });
+
   it('[issue 30] undoing an open avans (API only) leaves the profit-side Chiqim at 0, not negative', async () => {
     setClock(at(`${D1}T13:00`));
     const before = await ledger(D1);
