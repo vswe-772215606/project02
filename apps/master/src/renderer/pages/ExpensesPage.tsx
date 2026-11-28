@@ -175,8 +175,8 @@ export function ExpensesPage() {
       <ExpenseReverseDialog
         target={reversalTarget}
         onClose={() => setReversalTarget(null)}
-        onSuccess={(correctionDay) =>
-          toast.success(correctionDay ? 'Tuzatish saqlandi, egasiga xabar yuborildi' : 'Chiqim bekor qilindi')
+        onSuccess={(corrected) =>
+          toast.success(corrected ? 'Tuzatish saqlandi, egasiga xabar yuborildi' : 'Chiqim bekor qilindi')
         }
       />
 

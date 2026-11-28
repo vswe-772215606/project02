@@ -52,8 +52,10 @@ export type ExpenseItem = {
   createdAt: string;
   /** Trading day (05:00 cut-off) the money belongs to. */
   tradingDay: string;
-  /** Entered or undone on a later trading day than the one it belongs to (a day correction). */
+  /** Entered or undone as a correction: on a later trading day than it belongs to, or after a count that already held its moment. */
   isCorrection: boolean;
+  /** Undoing this row now needs `correction: true`: an earlier trading day, or before the latest count's closedAt. */
+  needsCorrection: boolean;
   isFoodPurchase: boolean;
   /** The expense a Keldi (stock entry) paid: undoing it takes portions and tan narx back. */
   isKeldi: boolean;
@@ -64,6 +66,8 @@ export const expensesApi = {
   getByDate: (date: string) => api.get<{
     date: string;
     items: ExpenseItem[];
+    /** The latest count's closedAt when it falls inside this trading day, else null. */
+    countedUntil: string | null;
     totals: {
       gross: string;
       reversal: string;

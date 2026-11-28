@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expenseDayRule, isCountedMoment } from './expense-day';
+import { expenseDayRule, isCorrectionRow, isCountedMoment } from './expense-day';
 import { tradingDayOf } from './time';
 
 const today = '2026-10-01';
@@ -47,5 +47,23 @@ describe('isCountedMoment', () => {
   it('a counted moment today needs the flag, and with it is a correction', () => {
     expect(expenseDayRule({ day: today, today, closed: true, correction: false })).toEqual({ ok: false, error: 'PAST_DAY_NEEDS_CORRECTION' });
     expect(expenseDayRule({ day: today, today, closed: true, correction: true })).toEqual({ ok: true, isCorrection: true });
+  });
+});
+
+describe('isCorrectionRow', () => {
+  const count = new Date('2026-10-01T23:10:00+05:00');
+  const before = new Date('2026-10-01T14:00:00+05:00');
+  it('an entry of an earlier trading day than the day it was written is a correction', () => {
+    expect(isCorrectionRow({ occurredAt: new Date('2026-09-30T12:00:00+05:00'), createdAt: before, closedAts: [] })).toBe(true);
+  });
+  it('an ordinary entry of today is not, and neither is one made before the count', () => {
+    expect(isCorrectionRow({ occurredAt: before, createdAt: new Date('2026-10-01T14:05:00+05:00'), closedAts: [] })).toBe(false);
+    expect(isCorrectionRow({ occurredAt: before, createdAt: new Date('2026-10-01T14:05:00+05:00'), closedAts: [count] })).toBe(false);
+  });
+  it("an entry of today's counted window, written after the count, is a correction", () => {
+    expect(isCorrectionRow({ occurredAt: before, createdAt: new Date('2026-10-01T23:20:00+05:00'), closedAts: [count] })).toBe(true);
+  });
+  it('an entry after the count is the next window\'s, so it is not', () => {
+    expect(isCorrectionRow({ occurredAt: new Date('2026-10-01T23:15:00+05:00'), createdAt: new Date('2026-10-01T23:20:00+05:00'), closedAts: [count] })).toBe(false);
   });
 });

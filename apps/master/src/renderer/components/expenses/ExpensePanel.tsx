@@ -110,7 +110,8 @@ export function ExpensePanel({
                   id: item.id,
                   reason: item.reason,
                   amount: item.signedAmount,
-                  correctionDay: undo.correctionDay,
+                  tradingDay: item.tradingDay,
+                  correction: undo.correction,
                   keldi: isKeldiPayment(item),
                 })
               }

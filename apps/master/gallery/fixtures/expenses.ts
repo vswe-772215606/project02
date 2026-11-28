@@ -7,7 +7,7 @@ const CATEGORY = {
   operational: { id: 'seed-cat-operational', name: 'Operatsion' },
 };
 
-type RawExpense = Omit<ExpenseItem, 'tradingDay' | 'isCorrection' | 'isFoodPurchase' | 'isKeldi'> & { isCorrection?: boolean; isKeldi?: boolean };
+type RawExpense = Omit<ExpenseItem, 'tradingDay' | 'isCorrection' | 'needsCorrection' | 'isFoodPurchase' | 'isKeldi'> & { isCorrection?: boolean; needsCorrection?: boolean; isKeldi?: boolean };
 
 const raw: RawExpense[] = [
   { id: 'x-101', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '200000', signedAmount: '200000', paymentMethod: 'CASH', reason: 'Oshpazga avans', note: 'Bozor uchun', occurredAt: hoursAgo(9), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: true, repayStatus: 'PENDING', remainingAmount: '200000', returnedTotal: '0', writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-owner', createdByName: 'Dilshod Yusupov', createdAt: hoursAgo(9) },
@@ -40,6 +40,8 @@ const raw: RawExpense[] = [
   // An ordinary entry of a past day (undo asks first and tells the owner), and a Keldi payment of a past day.
   { id: 'x-114', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '35000', signedAmount: '35000', paymentMethod: 'CASH', reason: "Suv to'lovi", note: null, occurredAt: daysAgo(2, 12), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: daysAgo(2, 13) },
   { id: 'x-115', categoryId: CATEGORY.ingredients.id, categoryName: CATEGORY.ingredients.name, amount: '240000', signedAmount: '240000', paymentMethod: 'CASH', reason: 'Keldi: Osh', note: null, occurredAt: daysAgo(2, 11), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-owner', createdByName: 'Dilshod Yusupov', createdAt: daysAgo(2, 11), isKeldi: true },
+  // Entered today before today's count: undoing it is a correction of the count (needsCorrection).
+  { id: 'x-116', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '30000', signedAmount: '30000', paymentMethod: 'CASH', reason: 'Non (sanoqdan oldin)', note: null, occurredAt: hoursAgo(12), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: hoursAgo(12), needsCorrection: true },
 ];
 
 function withDerived(i: RawExpense): ExpenseItem {
@@ -47,6 +49,7 @@ function withDerived(i: RawExpense): ExpenseItem {
     ...i,
     tradingDay: tradingDayKey(new Date(i.occurredAt)),
     isCorrection: i.isCorrection ?? false,
+    needsCorrection: i.needsCorrection ?? tradingDayKey(new Date(i.occurredAt)) < tradingDayKey(),
     isFoodPurchase: i.categoryId === CATEGORY.ingredients.id,
     isKeldi: i.isKeldi ?? false,
   };
@@ -85,7 +88,7 @@ export const expensesRoutes: RouteHandler = (path, method, body) => {
   const { base, query } = splitPath(path);
 
   if (method === 'GET' && base === '/api/expenses') {
-    return json({ date: query.get('date') || dayKey(), items, totals: todayTotals(items), byCategory: byCategory(items) });
+    return json({ date: query.get('date') || dayKey(), items, countedUntil: null, totals: todayTotals(items), byCategory: byCategory(items) });
   }
 
   if (method === 'GET' && base === '/api/expenses/search') {
@@ -132,6 +135,7 @@ export const expensesRoutes: RouteHandler = (path, method, body) => {
       createdAt: now,
       tradingDay: tradingDayKey(new Date(occurredAt)),
       isCorrection: body.correction === true && tradingDayKey(new Date(occurredAt)) < tradingDayKey(new Date(now)),
+      needsCorrection: false,
       isFoodPurchase: foodPurchase,
       isKeldi: false,
     };
