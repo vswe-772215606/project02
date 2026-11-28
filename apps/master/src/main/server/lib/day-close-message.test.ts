@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeBlockLines, LATE_CHANGE_HEADER, UNCLOSED_HEADER } from './day-close-message';
+import { closeBlockLines, countChangeLines, LATE_CHANGE_HEADER, UNCLOSED_HEADER } from './day-close-message';
 
 /*
  * Hand-worked day: 200 000 in the till in the morning, 110 000 naqd in, 40 000
@@ -62,5 +62,18 @@ describe('closeBlockLines', () => {
   it('the two headers', () => {
     expect(UNCLOSED_HEADER).toBe('<b>Kun yopilmadi</b> — kassa sanalmadi');
     expect(LATE_CHANGE_HEADER).toBe("<b>Kun yopilgandan keyin o'zgardi</b>");
+  });
+});
+
+describe('countChangeLines', () => {
+  it('names only the figures that changed', () => {
+    expect(countChangeLines(
+      { counted: 151000, diff: 0, carryOver: 51000, handedOver: 100000 },
+      { counted: 150000, diff: -1000, carryOver: 50000, handedOver: 100000 },
+    )).toEqual([
+      "Sanaldi: <b>151 000</b> → <b>150 000</b> so'm",
+      "Farq: <b>0</b> → <b>-1 000</b> so'm",
+      "Ertaga qoladi: <b>51 000</b> → <b>50 000</b> so'm",
+    ]);
   });
 });

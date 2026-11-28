@@ -37,8 +37,10 @@ async function repayInTx(
   tx: Tx,
   debt: Debt,
   amount: Prisma.Decimal,
-  input: { method: PaymentMethod; paidAt: Date; note?: string; actorUserId: string },
+  input: { method: PaymentMethod; paidAt?: Date; note?: string; actorUserId: string },
 ): Promise<void> {
+  // Stamped inside the transaction: a close that committed first ends its window before this moment.
+  const paidAt = input.paidAt ?? new Date();
   // Take the amount off the balance in one conditional statement, so two
   // repayments at the same moment both count and together can never
   // overpay (PRD 14 G2). Who can be repaid does not change: any debt that
@@ -57,7 +59,7 @@ async function repayInTx(
     debt: { connect: { id: debt.id } },
     amount,
     method: input.method,
-    paidAt: input.paidAt,
+    paidAt,
     note: input.note?.trim() || null,
     receivedBy: { connect: { id: input.actorUserId } },
   }, tx);
@@ -74,7 +76,7 @@ async function repayInTx(
     writtenOff: after.writtenOffAt !== null,
   });
   const closedAt = status === DebtStatus.PAID
-    ? input.paidAt
+    ? paidAt
     : status === DebtStatus.WRITTEN_OFF
       ? after.closedAt
       : null;
@@ -103,7 +105,7 @@ async function repayInTx(
       entityId: debt.id,
       metadata: {
         debtId: debt.id,
-        closedAt: input.paidAt.toISOString(),
+        closedAt: paidAt.toISOString(),
       },
     }, tx);
   }
@@ -240,7 +242,8 @@ export const debtService = {
     debtId: string;
     amount: string | number;
     method: PaymentMethod;
-    paidAt: Date;
+    /** Absent (the API): now, stamped inside the writing transaction. */
+    paidAt?: Date;
     note?: string;
     actorUserId: string;
   }) {
@@ -270,7 +273,7 @@ export const debtService = {
     // (money rules D24, D13). The decision reads `debt` from before the
     // transaction: a write-off that lands in between is a same-day one.
     const writeOffDay = debt.writtenOffAt ? tradingDayOf(debt.writtenOffAt) : null;
-    const paidDay = tradingDayOf(input.paidAt);
+    const paidDay = tradingDayOf(input.paidAt ?? new Date());
     const write = (tx: Tx) => repayInTx(tx, debt, amount, input);
     if (writeOffDay !== null && writeOffDay < paidDay) {
       await dayCorrectionService.apply({

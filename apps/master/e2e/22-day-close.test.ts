@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Closing the day with a cash count (money rules D12, §3.3), end to end.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
+import { at, boot, buildWorld, capturePrints, n, openOrder, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -9,6 +9,8 @@ let w: World;
 const D1 = '2026-09-28';
 const D2 = '2026-09-29';
 const D3 = '2026-09-30';
+const D4 = '2026-10-01';
+const D5 = '2026-10-02';
 
 const preview = () => w.admin.get('/api/day-close/current');
 const close = (body: Record<string, unknown>) => w.admin.call('POST', '/api/day-close', body);
@@ -87,6 +89,9 @@ describe('Closing the first day', () => {
     });
     expect({ day: r.body.close.day, by: r.body.close.closedBy.fullName, at: r.body.close.closedAt })
       .toEqual({ day: D1, by: 'Admin', at: at(`${D1}T23:10`).toISOString() });
+    // What the screen showed is stored, and a close nobody corrected says so; no report is sent yet (Task 9).
+    expect({ expectedAtClose: n(r.body.close.expectedAtClose), corrected: r.body.close.corrected, report: r.body.report })
+      .toEqual({ expectedAtClose: 270000, corrected: false, report: 'NOT_SENT' });
     const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CLOSED' } });
     expect(audit.metadata).toMatchObject({ day: D1, expected: 270000, counted: 250000, diff: -20000, handedOver: 150000 });
     // The handover to the owner is not Chiqim: the day's ledger is the same after the close.
@@ -125,9 +130,110 @@ describe('The next day', () => {
     expect({ day: p.day, firstClose: p.firstClose, opening: n(p.opening), cashIn: n(p.cashIn), cashOut: n(p.cashOut), expected: n(p.expected), windowStart: p.windowStart })
       .toEqual({ day: D2, firstClose: false, opening: 100000, cashIn: 76000, cashOut: 0, expected: 176000, windowStart: at(`${D1}T23:10`).toISOString() });
   });
+
+  // Earned so far: Aziz 10 000 (D1) + 10 000 (D2) = 20 000; Bekzod 10 000 (D1) + 5 000 (the 23:30
+  // bill) = 15 000.
+  it('[D12] the close names each waiter\'s unpaid Qoldiq', async () => {
+    const p = await preview();
+    const rows = p.unpaidWaiters.map((r: any) => [r.waiterName, n(r.owed)]);
+    expect({ rows, total: n(p.unpaidTotal) }).toEqual({ rows: [['Aziz', 20000], ['Bekzod', 15000]], total: 35000 });
+  });
+
+  it('[D12] a payout entered before closing is naqd Chiqim and leaves the unpaid list', async () => {
+    setClock(at(`${D2}T21:00`));
+    await w.relogin();
+    await w.admin.post('/api/finance/waiter-payouts', { waiterId: w.waiterIds.w1, amount: 20000 });
+    // The test clock stands still, and a window ends just before its moment: look a minute later.
+    setClock(at(`${D2}T21:01`));
+    const p = await preview();
+    expect({ cashOut: n(p.cashOut), expected: n(p.expected), unpaid: p.unpaidWaiters.map((r: any) => r.waiterName), total: n(p.unpaidTotal) })
+      .toEqual({ cashOut: 20000, expected: 156000, unpaid: ['Bekzod'], total: 15000 });
+  });
+
+  it('[D12] a forgotten expense entered before closing lowers Kutilgan to what the drawer holds', async () => {
+    // Counted 151 000 against 156 000 would be Farq −5 000; the ice bought at 18:00 was never entered.
+    setClock(at(`${D2}T22:05`));
+    await w.relogin();
+    await w.admin.post('/api/expenses', { amount: 5000, reason: 'Muz', paymentMethod: 'CASH', occurredAt: at(`${D2}T22:05`).toISOString() });
+    setClock(at(`${D2}T22:06`));
+    expect(n((await preview()).expected)).toBe(151000);
+  });
+
+  it('[D12] the close shows orders still open; they belong to the next close', async () => {
+    const id = await openOrder(w.w2, w.nextTable(), [[w.items.choy, 1]]);
+    expect((await preview()).openOrders).toBe(1);
+    await w.admin.call('POST', `/api/orders/${id}/cancel`, { reason: 'Test' });
+  });
+
+  it('[D12] two closes at the same moment: exactly one is saved', async () => {
+    setClock(at(`${D2}T22:30`));
+    await w.relogin();
+    const body = { counted: 151000, carryOver: 51000, expectedSeen: 151000 };
+    const [a, b] = await Promise.all([close(body), close(body)]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const saved = await closeOf(D2);
+    expect(figs(saved)).toEqual({
+      opening: 100000, cashIn: 76000, cashOut: 25000, expected: 151000,
+      counted: 151000, diff: 0, carryOver: 51000, handedOver: 100000,
+    });
+    expect(n(saved.unpaidServiceAtClose)).toBe(15000);
+  });
 });
 
-// Two admins press Yopish at the same moment. The interleaving is forced: the first close
+// Before the D3 close below: a correction of the latest close needs D2 to be the latest.
+describe('Corrections', () => {
+  it('[D13] a correction to a closed day recomputes its Kutilgan and Farq; the next day\'s Ertalab kassada stays', async () => {
+    setClock(at(`${D3}T10:00`));
+    await w.relogin();
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    // The 20 000 that left the drawer on D1 and was never entered (P4's explicit correction).
+    const r = await w.admin.call('POST', '/api/expenses', {
+      amount: 20000, reason: 'Qassob', paymentMethod: 'CASH', occurredAt: at(`${D1}T12:00`).toISOString(), correction: true,
+    });
+    expect(r.status).toBeLessThan(300);
+    const d1 = await closeOf(D1);
+    const d2 = await closeOf(D2);
+    expect({ d1: figs(d1), corrected: d1.corrected, d2opening: n(d2.opening), d2expected: n(d2.expected) }).toEqual({
+      d1: { opening: 200000, cashIn: 110000, cashOut: 60000, expected: 250000, counted: 250000, diff: 0, carryOver: 100000, handedOver: 150000 },
+      corrected: true, d2opening: 100000, d2expected: 151000,
+    });
+    // P4's one correction message carries the count, through formatDayCorrection.
+    const msgs = spy.mock.calls.map((c) => String(c[0]));
+    spy.mockRestore();
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toContain("Kutilgan: 270 000 → 250 000 so'm");
+    expect(msgs[0]).toContain("Farq: -20 000 → 0 so'm");
+  });
+
+  it('[D13] a correction is booked inside the closed day\'s window, whatever time it was given', async () => {
+    const row = await env.prisma.expense.findFirstOrThrow({ where: { reason: 'Qassob' } });
+    const c = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: D1 } });
+    expect(row.occurredAt.getTime()).toBeLessThan(c.closedAt.getTime());
+    expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(c.windowStart.getTime());
+    // A stamp at or after the count (a morning count, or 23:50 here) moves to one second before it.
+    const moved = await env.svc.dayClose.stampInsideClose(D1, at(`${D1}T23:50`));
+    expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1000).toISOString());
+  });
+
+  it('[D12] the latest close can be corrected; an older one cannot', async () => {
+    setClock(at(`${D3}T10:30`));
+    const d1 = await closeOf(D1);
+    const d2 = await closeOf(D2);
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    const old = await w.admin.call('PATCH', `/api/day-close/${d1.id}`, { counted: 260000, carryOver: 100000 });
+    const r = await w.admin.call('PATCH', `/api/day-close/${d2.id}`, { counted: 150000, carryOver: 50000 });
+    const msgs = spy.mock.calls.map((c) => String(c[0]));
+    spy.mockRestore();
+    expect([old.status, old.body.error?.code, r.status]).toEqual([409, 'DAY_CLOSE_NOT_LATEST', 200]);
+    expect(figs(r.body.close)).toMatchObject({ counted: 150000, diff: -1000, carryOver: 50000, handedOver: 100000 });
+    const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CLOSE_CORRECTED' } });
+    expect(audit.metadata).toMatchObject({ before: { counted: 151000, carryOver: 51000 }, after: { counted: 150000, carryOver: 50000 } });
+    expect(msgs.some((m) => m.includes('Kun yopilishi tuzatildi') && m.includes("Sanaldi: <b>151 000</b> → <b>150 000</b> so'm"))).toBe(true);
+  });
+});
+
+// Two admins press Yopish at the same moment (D1 and D2 are closed above, so this is the third
+// close). The interleaving is forced: the first close
 // reads the latest close (outside any transaction) and waits there while the second runs to
 // the end; then the first goes on with what it read.
 describe('Two closes at once', () => {
@@ -166,7 +272,176 @@ describe('Two closes at once', () => {
       second: second.status, day: second.body?.close?.day,
       saved: (await env.prisma.dayClose.count()) - before,
       audits: await env.prisma.auditLog.count({ where: { action: 'DAY_CLOSED' } }),
-    }).toEqual({ first: 409, firstCode: 'DAY_ALREADY_CLOSED', second: 201, day: D3, saved: 1, audits: 2 });
+    }).toEqual({ first: 409, firstCode: 'DAY_ALREADY_CLOSED', second: 201, day: D3, saved: 1, audits: 3 });
+  });
+});
+
+// Money whose moment lies inside a window a close has already counted changes that count, so it
+// is a correction (D13), not an ordinary entry, even on today's trading day; and money stamped by
+// the server is stamped inside its own transaction, so it can never land behind a close that
+// committed first.
+describe('Money inside a counted window', () => {
+  let suvId: string;
+  const corrections = (day: string) => env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED', entityId: day } });
+
+  beforeAll(async () => {
+    // D4: cash 50 000 (Osh + Xizmat), Suv 10 000 naqd at 14:00, counted at 23:10:
+    // Kutilgan 0 (D3 left nothing) + 50 000 − 10 000 = 40 000, counted 40 000, Farq 0.
+    setClock(at(`${D4}T12:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    setClock(at(`${D4}T14:00`));
+    suvId = (await w.admin.post('/api/expenses', { amount: 10000, reason: 'Suv', paymentMethod: 'CASH' })).id;
+    setClock(at(`${D4}T23:10`));
+    await w.relogin();
+    const r = await close({ counted: 40000, carryOver: 0, expectedSeen: 40000 });
+    expect(r.status).toBe(201);
+  });
+
+  it('[D13] undoing after the count an expense the count saw needs the correction flag', async () => {
+    setClock(at(`${D4}T23:30`));
+    const r = await w.admin.call('POST', `/api/expenses/${suvId}/reverse`, { note: 'Xato kiritildi' });
+    const c = await closeOf(D4);
+    expect({ status: r.status, code: r.body.error?.code, expected: n(c.expected), corrected: c.corrected, audits: await corrections(D4) })
+      .toEqual({ status: 409, code: 'PAST_DAY_NEEDS_CORRECTION', expected: 40000, corrected: false, audits: 0 });
+  });
+
+  it('[D13] with the flag the undo is a correction: the close\'s Kutilgan and Farq move by the amount', async () => {
+    const before = await env.svc.reports.dailyLedger(D4);
+    const r = await w.admin.call('POST', `/api/expenses/${suvId}/reverse`, { note: 'Xato kiritildi', correction: true });
+    expect(r.status).toBe(200);
+    const c = await closeOf(D4);
+    const after = await env.svc.reports.dailyLedger(D4);
+    // Kutilgan 40 000 + 10 000 = 50 000; counted 40 000 → Farq −10 000.
+    expect({
+      expected: n(c.expected), diff: n(c.diff), expectedAtClose: n(c.expectedAtClose), corrected: c.corrected,
+      audits: await corrections(D4), chiqim: [n(before.money.chiqim.naqd), n(after.money.chiqim.naqd)],
+    }).toEqual({ expected: 50000, diff: -10000, expectedAtClose: 40000, corrected: true, audits: 1, chiqim: [10000, 0] });
+  });
+
+  it('[D13] an expense dated before today\'s count needs the flag; one stamped now belongs to the next window', async () => {
+    setClock(at(`${D4}T23:35`));
+    const back = await w.admin.call('POST', '/api/expenses', { amount: 3000, reason: 'Non puli', paymentMethod: 'CASH', occurredAt: at(`${D4}T14:00`).toISOString() });
+    const now = await w.admin.call('POST', '/api/expenses', { amount: 2000, reason: 'Choy puli', paymentMethod: 'CASH' });
+    setClock(at(`${D4}T23:36`));
+    const c = await closeOf(D4);
+    const p = await preview();
+    expect({ back: [back.status, back.body.error?.code], now: now.status, expected: n(c.expected), next: [p.windowStart, n(p.cashOut)] })
+      .toEqual({ back: [409, 'PAST_DAY_NEEDS_CORRECTION'], now: 201, expected: 50000, next: [at(`${D4}T23:10`).toISOString(), 2000] });
+  });
+
+  // A repayment whose request starts before the count and commits after it. It is held after the
+  // request arrived (controller done) and before its transaction; the close runs to the end.
+  it('[D12] a repayment that commits after a close is in the next window, never half in the counted one', async () => {
+    setClock(at(`${D5}T12:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    await sale(w, w.w2, [[w.items.osh, 1]], { payments: [{ method: 'DEBT', amount: 45000 }], debt: { debtorName: 'Oraliq' } });
+    const debt = await env.prisma.debt.findFirstOrThrow({ where: { debtorName: 'Oraliq' } });
+
+    setClock(at(`${D5}T21:00`));
+    await w.relogin();
+    const { debtRepo } = await import('../src/main/server/repositories/debt.repo');
+    const original = debtRepo.findById.bind(debtRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    const spy = vi.spyOn(debtRepo, 'findById').mockImplementation(async (id: string, tx?: any) => {
+      const row = await original(id, tx);
+      if (!held && !tx) { held = true; reached(); await gate; }
+      return row;
+    });
+    let repaid;
+    let closed;
+    try {
+      const repayment = w.admin.call('POST', `/api/debts/${debt.id}/repayments`, { amount: 20000, method: 'CASH' });
+      // Never hang: a repayment that answers without reaching the gate fails the test here.
+      await Promise.race([atGate, repayment.then((r) => { throw new Error(`repayment answered ${r.status} before the gate`); })]);
+      setClock(at(`${D5}T22:00`));
+      // Kutilgan 0 + 50 000 − 2 000 (Choy puli) = 48 000; the repayment has not committed.
+      closed = await close({ counted: 48000, carryOver: 0, expectedSeen: 48000 });
+      release();
+      repaid = await repayment;
+    } finally {
+      spy.mockRestore();
+    }
+    setClock(at(`${D5}T22:01`));
+    const c = await closeOf(D5);
+    const p = await preview();
+    expect({
+      closed: closed.status, repaid: repaid.status,
+      stored: n(c.expectedAtClose), live: n(c.expected), corrected: c.corrected, next: n(p.cashIn),
+    }).toEqual({ closed: 201, repaid: 201, stored: 48000, live: 48000, corrected: false, next: 20000 });
+  });
+});
+
+// Two closes on either side of 05:00 that read the same previous close: the first (04:59, the
+// evening's trading day) waits outside its transaction while the second (05:00, the new day) is
+// saved. Different days, so no unique constraint fires: only the re-check inside the transaction
+// refuses the first, as stale.
+describe('Closes on either side of 05:00', () => {
+  it('[D12] the one that read a close since replaced is refused with DAY_CLOSE_STALE', async () => {
+    setClock(at('2026-10-04T04:59'));
+    await w.relogin();
+    // Ertalab kassada 0 (D5 left nothing) + the 20 000 repayment booked at D5's count.
+    const p = await preview();
+    expect([p.day, n(p.expected)]).toEqual(['2026-10-03', 20000]);
+    const body = { counted: 20000, carryOver: 0, expectedSeen: 20000 };
+    const before = await env.prisma.dayClose.count();
+
+    const { dayCloseRepo } = await import('../src/main/server/repositories/dayClose.repo');
+    const original = dayCloseRepo.latest.bind(dayCloseRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    const spy = vi.spyOn(dayCloseRepo, 'latest').mockImplementation(async (tx?: any) => {
+      const row = await original(tx);
+      if (!held && !tx) { held = true; reached(); await gate; }
+      return row;
+    });
+    let first;
+    let second;
+    try {
+      const firstCall = close(body);
+      await Promise.race([atGate, firstCall.then((r) => { throw new Error(`first close answered ${r.status} before the gate`); })]);
+      setClock(at('2026-10-04T05:00'));
+      second = await close(body);
+      release();
+      first = await firstCall;
+    } finally {
+      spy.mockRestore();
+    }
+    expect({
+      first: first.status, firstCode: first.body?.error?.code,
+      second: second.status, day: second.body?.close?.day,
+      saved: (await env.prisma.dayClose.count()) - before,
+    }).toEqual({ first: 409, firstCode: 'DAY_CLOSE_STALE', second: 201, day: '2026-10-04', saved: 1 });
+  });
+});
+
+// The till's clock set back after a close would put the next count before the last one, and its
+// window would end before it starts. The close refuses and writes nothing.
+describe('A clock that went backwards', () => {
+  it('[D12] a close dated before the latest one is refused with DAY_CLOSE_CLOCK; the right time closes', async () => {
+    setClock(at('2026-10-04T04:30'));
+    await w.relogin();
+    const before = await env.prisma.dayClose.count();
+    const back = await close({ counted: 0, carryOver: 0, expectedSeen: 0 });
+    expect({ status: back.status, code: back.body.error?.code, message: back.body.error?.message, saved: (await env.prisma.dayClose.count()) - before })
+      .toEqual({
+        status: 409, code: 'DAY_CLOSE_CLOCK', saved: 0,
+        message: "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring.",
+      });
+
+    setClock(at('2026-10-05T20:00'));
+    await w.relogin();
+    const p = await preview();
+    const r = await close({ counted: n(p.expected), carryOver: 0, expectedSeen: n(p.expected) });
+    expect([r.status, r.body.close?.day]).toEqual([201, '2026-10-05']);
   });
 });
 
