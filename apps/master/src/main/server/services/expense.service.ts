@@ -9,13 +9,18 @@ import { alertService } from './alert.service';
 import { writeOffService } from './write-off.service';
 import { stockService } from './stock.service';
 import { flushDeferredEmits, withEmitContext } from '../lib/socket-events';
-import { isSameTradingDay, tradingDayOf, tradingDayRangeAt } from '../lib/time';
+import { expenseDayRule } from '../lib/expense-day';
+import { formatUZS } from '../lib/format';
+import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
+import { dayCorrectionService } from './day-correction.service';
 
 type Tx = Prisma.TransactionClient;
 
 // A Keldi purchase, or a Chiqim filed as Mahsulot xaridi, is tan narx when the
 // dish sells — never Xarajat. The category stays in the cash figures.
 const INGREDIENT_EXPENSE_CATEGORY_ID = 'seed-cat-ingredients';
+const FOOD_PURCHASE_CATEGORY_ID = INGREDIENT_EXPENSE_CATEGORY_ID;
+const OPERATING_CATEGORY_ID = 'seed-cat-operational';
 
 function decimalToString(value: Prisma.Decimal | null | undefined): string {
   return (value ?? new Prisma.Decimal(0)).toFixed(0);
@@ -84,6 +89,9 @@ function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
     createdById: item.createdById,
     createdByName: item.createdBy.fullName,
     createdAt: item.createdAt.toISOString(),
+    tradingDay: tradingDayOf(item.occurredAt),
+    isCorrection: tradingDayOf(item.occurredAt) < tradingDayOf(item.createdAt),
+    isFoodPurchase: item.categoryId === FOOD_PURCHASE_CATEGORY_ID,
   };
 }
 
@@ -275,13 +283,12 @@ export const expenseService = {
     occurredAt: Date;
     repayable?: boolean;
     paymentMethod?: ExpensePaymentMethod;
+    kind?: 'OPERATING' | 'FOOD_PURCHASE';
+    correction?: boolean;
     actorUserId: string;
   }) {
-    // Default category for manual expenses is "Operatsion". Admin no longer
-    // chooses a category in the UI — they just type the reason.
-    const DEFAULT_CATEGORY_ID = 'seed-cat-operational';
-
-    let categoryId = input.categoryId ?? DEFAULT_CATEGORY_ID;
+    // Manual expenses are "Operatsion" unless the form says Mahsulot xaridi (food bought at the bazaar).
+    let categoryId = input.categoryId ?? (input.kind === 'FOOD_PURCHASE' ? FOOD_PURCHASE_CATEGORY_ID : OPERATING_CATEGORY_ID);
     let category = await expenseRepo.findCategoryById(categoryId);
 
     // A category the caller named must exist and be active. An unknown one is
@@ -311,15 +318,34 @@ export const expenseService = {
       throw Errors.Validation('Chiqim summasi 0 dan katta bo\'lishi kerak');
     }
 
-    const expense = await getPrisma().$transaction(async (tx) => {
+    const isFoodPurchase = categoryId === FOOD_PURCHASE_CATEGORY_ID;
+    if (isFoodPurchase && input.repayable) {
+      throw Errors.Validation("Mahsulot xaridi qaytariladigan bo'lmaydi");
+    }
+
+    const day = tradingDayOf(input.occurredAt);
+    const rule = expenseDayRule({
+      day,
+      today: tradingDayOf(new Date()),
+      closed: await dayCorrectionService.isClosedDay(day),
+      correction: input.correction === true,
+    });
+    if (!rule.ok) {
+      throw rule.error === 'FUTURE_DAY' ? Errors.FutureDay() : Errors.PastDayNeedsCorrection();
+    }
+
+    const paymentMethod = input.paymentMethod ?? ExpensePaymentMethod.CASH;
+    const write = async (tx: Tx) => {
       const created = await expenseRepo.create({
         category: { connect: { id: categoryId } },
         amount,
         reason: input.reason.trim(),
         note: input.note?.trim() || null,
         occurredAt: input.occurredAt,
+        // The JS clock, not Prisma's: isCorrection compares createdAt with occurredAt.
+        createdAt: new Date(),
         repayable: input.repayable ?? false,
-        paymentMethod: input.paymentMethod ?? ExpensePaymentMethod.CASH,
+        paymentMethod,
         createdBy: { connect: { id: input.actorUserId } },
       }, tx);
 
@@ -336,11 +362,29 @@ export const expenseService = {
           repayable: input.repayable ?? false,
           paymentMethod: created.paymentMethod,
           occurredAt: created.occurredAt.toISOString(),
+          kind: isFoodPurchase ? 'FOOD_PURCHASE' : 'OPERATING',
+          correction: rule.isCorrection ? { tradingDay: day } : null,
         },
       }, tx);
 
       return created;
-    });
+    };
+
+    if (rule.isCorrection) {
+      const tags = `${isFoodPurchase ? ' (Mahsulot xaridi)' : ''}${paymentMethod === ExpensePaymentMethod.CARD ? ' (Karta)' : ''}`;
+      const { result } = await dayCorrectionService.apply({
+        tradingDay: day,
+        actorUserId: input.actorUserId,
+        what: `Chiqim qo'shildi: ${input.reason.trim()} — ${formatUZS(amount.toFixed(0))} so'm${tags}`,
+        entityType: 'Expense',
+        write,
+        entityIdOf: (row) => row.id,
+      });
+      // No "Katta chiqim" alert as well: the correction message already carries the amount.
+      return mapExpense(await expenseRepo.findById(result.id));
+    }
+
+    const expense = await getPrisma().$transaction(write);
 
     // Owner alert (post-commit, fire-and-forget) for a manual expense. A paid Keldi
     // raises the same alert from stock.service.ts; purchaseService expenses are not
@@ -498,6 +542,7 @@ export const expenseService = {
   async reverse(input: {
     expenseId: string;
     note: string;
+    correction?: boolean;
     actorUserId: string;
   }) {
     return withEmitContext(async () => {
@@ -511,14 +556,16 @@ export const expenseService = {
         }
         throw Errors.ExpenseReversalInvalid();
       }
-      if (!isSameTradingDay(original.occurredAt, new Date())) {
-        throw Errors.ExpenseReversalSameDayOnly();
-      }
       if (original.reversals.length > 0) {
         throw Errors.ExpenseAlreadyReversed();
       }
+      const day = tradingDayOf(original.occurredAt);
+      const closed = await dayCorrectionService.isClosedDay(day);
+      if (closed && !input.correction) {
+        throw Errors.PastDayNeedsCorrection();
+      }
 
-      const result = await getPrisma().$transaction(async (tx) => {
+      const write = async (tx: Tx) => {
         // Claim the expense first: the checks above ran outside the transaction, so another
         // undo may have got here before us. Only one of two simultaneous undos changes the row.
         if (!(await expenseRepo.markReversedIfActive(original.id, tx))) {
@@ -530,7 +577,10 @@ export const expenseService = {
           amount: original.amount,
           reason: `REVERSAL: ${original.reason}`,
           note: input.note.trim(),
-          occurredAt: new Date(),
+          // The original's own moment, always: an undo never moves money between days, so its
+          // day's cashOut nets it as a same-day reversal and no other day changes.
+          occurredAt: original.occurredAt,
+          createdAt: new Date(),
           status: ExpenseStatus.REVERSAL,
           // The undo takes back the same money the expense took: Naqd or Karta, as the original.
           paymentMethod: original.paymentMethod,
@@ -552,11 +602,23 @@ export const expenseService = {
             amount: original.amount.toFixed(0),
             note: input.note.trim(),
             keldi,
+            correction: closed ? { tradingDay: day } : null,
           },
         }, tx);
 
         return { originalId: original.id, reversalId: reversal.id };
-      });
+      };
+
+      const result = closed
+        ? (await dayCorrectionService.apply({
+            tradingDay: day,
+            actorUserId: input.actorUserId,
+            what: `Chiqim bekor qilindi: ${original.reason} — ${formatUZS(original.amount.toFixed(0))} so'm`,
+            entityType: 'Expense',
+            write,
+            entityIdOf: (r) => r.originalId,
+          })).result
+        : await getPrisma().$transaction(write);
 
       await flushDeferredEmits();
       return {

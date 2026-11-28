@@ -27,7 +27,8 @@ beforeAll(async () => {
   await w.admin.post('/api/expenses', { amount: 10000, reason: 'Choy bargi', occurredAt: new Date().toISOString() }); // …and as Chiqim
   await sale(w, w.w2, [[w.items.osh, 1]], { payments: [{ method: 'CARD', amount: 45000 }] }); // card
   // legacy cross-day correction
-  const old = await w.admin.post('/api/expenses', { amount: 70000, reason: 'Xarid', occurredAt: yesterdayNoon() });
+  // The damage the old build let through; the server now writes a past day only as a correction.
+  const old = await env.prisma.expense.create({ data: { categoryId: 'seed-cat-operational', amount: 70000, reason: 'Xarid', occurredAt: new Date(yesterdayNoon()), createdById: 'seed-admin' } });
   await env.prisma.expense.update({ where: { id: old.id }, data: { status: 'REVERSED' } });
   await env.prisma.expense.create({ data: { categoryId: 'seed-cat-operational', amount: 70000, reason: 'REVERSAL: Xarid', occurredAt: new Date(), status: 'REVERSAL', reversedExpenseId: old.id, createdById: 'seed-admin' } });
   // The damage below is what the old build let through. PRD 14's guards refuse it
@@ -67,8 +68,8 @@ beforeAll(async () => {
   const d2 = await env.prisma.debt.findFirstOrThrow({ where: { orderId: r2.id } });
   await w.admin.post(`/api/debts/${d2.id}/write-off`, { reason: 'Topilmadi' });
   // backdated expense; avans given yesterday, written off today; avans undone; Keldi undone
-  await w.admin.post('/api/expenses', { amount: 120000, reason: 'Qassobga', occurredAt: yesterdayNoon() });
-  const avansOld = await w.admin.post('/api/expenses', { amount: 30000, reason: 'Avans', repayable: true, occurredAt: yesterdayNoon() });
+  await env.prisma.expense.create({ data: { categoryId: 'seed-cat-operational', amount: 120000, reason: 'Qassobga', occurredAt: new Date(yesterdayNoon()), createdById: 'seed-admin' } });
+  const avansOld = await env.prisma.expense.create({ data: { categoryId: 'seed-cat-operational', amount: 30000, reason: 'Avans', repayable: true, occurredAt: new Date(yesterdayNoon()), createdById: 'seed-admin' } });
   await w.admin.post(`/api/expenses/${avansOld.id}/write-off`, { reason: 'Ketdi' });
   const avansNow = await w.admin.post('/api/expenses', { amount: 20000, reason: 'Avans xato', repayable: true, occurredAt: new Date().toISOString() });
   await w.admin.post(`/api/expenses/${avansNow.id}/reverse`, { note: 'Xato yozildi' });

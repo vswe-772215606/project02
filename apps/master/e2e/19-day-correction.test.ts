@@ -180,3 +180,93 @@ describe('Day corrections', () => {
     expect({ at1100, at0430 }).toEqual({ at1100: [true, false], at0430: false });
   });
 });
+
+// What a correction moves on the corrected day, through the real route and the real ledger (money rules D13, D15, D23).
+// Hand-worked on D3 = 2026-09-30 after one Osh ×2 sale; each step is a delta from the figures just before it.
+describe('A past-day expense moves the whole day together', () => {
+  const D3 = '2026-09-30';
+  const D4 = '2026-10-01';
+  const n = (v: unknown) => Number(v);
+
+  const figures = async () => {
+    const led: any = await env.svc.reports.dailyLedger(D3);
+    const list: any = await w.admin.get(`/api/expenses?date=${D3}`);
+    const m = led.money;
+    return {
+      chiqimNaqd: n(m.chiqim.naqd), chiqimKarta: n(m.chiqim.karta), chiqimJami: n(m.chiqim.jami),
+      xarajat: n(m.xarajat), kassa: n(m.kassa), foyda: n(m.foyda), profit: n(led.pnl.profit),
+      ingredientNaqd: n(list.totals.cashOutNaqdIngredient), otherNaqd: n(list.totals.cashOutNaqdOther),
+      pending: n(list.totals.pendingRepayable),
+      categories: Object.fromEntries(list.byCategory.map((c: any) => [c.categoryName, n(c.amount)])),
+      list,
+    };
+  };
+  const delta = (a: any, b: any) => {
+    const keys = ['chiqimNaqd', 'chiqimKarta', 'chiqimJami', 'xarajat', 'kassa', 'foyda', 'profit', 'ingredientNaqd', 'otherNaqd', 'pending'];
+    const d: Record<string, number> = {};
+    for (const k of keys) if (b[k] !== a[k]) d[k] = b[k] - a[k];
+    return d;
+  };
+  const book = (body: Record<string, unknown>) =>
+    w.admin.post('/api/expenses', { occurredAt: at(`${D3}T12:00`).toISOString(), correction: true, ...body });
+  const undo = (id: string) => w.admin.post(`/api/expenses/${id}/reverse`, { note: 'Xato yozildi', correction: true });
+
+  it('(a)-(d): operating Naqd, operating Karta, Mahsulot xaridi and avans, each booked then undone', async () => {
+    setClock(at(`${D3}T10:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 2]], { payments: [{ method: 'CASH', amount: 90000 }] });
+    setClock(at(`${D4}T11:00`));
+    await w.relogin();
+    const start = await figures();
+
+    const a = await book({ amount: 12000, reason: 'Gaz (naqd)' });
+    const afterA = await figures();
+    const aCard = await book({ amount: 8000, reason: 'Internet (karta)', paymentMethod: 'CARD' });
+    const afterACard = await figures();
+    const b = await book({ amount: 20000, reason: 'Choy bargi', kind: 'FOOD_PURCHASE' });
+    const afterB = await figures();
+    const c = await book({ amount: 50000, reason: 'Oshpazga avans', repayable: true });
+    const afterC = await figures();
+
+    const contribution = (f: any, id: string) => f.list.rowContributions[id];
+    expect({
+      a: delta(start, afterA),
+      aCard: delta(afterA, afterACard),
+      b: delta(afterACard, afterB),
+      c: delta(afterB, afterC),
+      rows: [contribution(afterC, a.id), contribution(afterC, aCard.id), contribution(afterC, b.id), contribution(afterC, c.id)],
+      categories: afterC.categories,
+    }).toEqual({
+      // Xarajat +12 000, naqd Chiqim +12 000, drawer -12 000, Foyda -12 000.
+      a: { chiqimNaqd: 12000, chiqimJami: 12000, xarajat: 12000, kassa: -12000, foyda: -12000, profit: -12000, otherNaqd: 12000 },
+      // Karta: Chiqim and Xarajat move, the drawer does not.
+      aCard: { chiqimKarta: 8000, chiqimJami: 8000, xarajat: 8000, foyda: -8000, profit: -8000 },
+      // Mahsulot xaridi: all money out, none of the profit (tan narx covers it).
+      b: { chiqimNaqd: 20000, chiqimJami: 20000, kassa: -20000, ingredientNaqd: 20000 },
+      // Avans: money out, not Xarajat while it is open; pending until it comes back.
+      c: { chiqimNaqd: 50000, chiqimJami: 50000, kassa: -50000, otherNaqd: 50000, pending: 50000 },
+      rows: [{ operating: '12000', isAvans: false }, { operating: '8000', isAvans: false }, { operating: '0', isAvans: false }, { operating: '0', isAvans: true }],
+      categories: expect.objectContaining({ 'Mahsulot xaridi': 20000 }),
+    });
+
+    // (d) undone one by one, each puts back exactly what it took, on D3 only.
+    const d4Before = n((await env.svc.reports.dailyLedger(D4) as any).money.chiqim.jami);
+    const steps: Array<[string, any, Record<string, number>]> = [
+      ['c', c, { chiqimNaqd: -50000, chiqimJami: -50000, kassa: 50000, otherNaqd: -50000, pending: -50000 }],
+      ['b', b, { chiqimNaqd: -20000, chiqimJami: -20000, kassa: 20000, ingredientNaqd: -20000 }],
+      ['aCard', aCard, { chiqimKarta: -8000, chiqimJami: -8000, xarajat: -8000, foyda: 8000, profit: 8000 }],
+      ['a', a, { chiqimNaqd: -12000, chiqimJami: -12000, xarajat: -12000, kassa: 12000, foyda: 12000, profit: 12000, otherNaqd: -12000 }],
+    ];
+    let prev = afterC;
+    const got: Record<string, unknown> = {};
+    for (const [name, row] of steps) {
+      await undo(row.id);
+      const now = await figures();
+      got[name] = delta(prev, now);
+      prev = now;
+    }
+    expect(got).toEqual(Object.fromEntries(steps.map(([name, , want]) => [name, want])));
+    expect(delta(start, prev)).toEqual({});
+    expect(n(((await env.svc.reports.dailyLedger(D4)) as any).money.chiqim.jami)).toBe(d4Before);
+  });
+});

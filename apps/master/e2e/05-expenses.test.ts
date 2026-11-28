@@ -10,6 +10,16 @@ const D1 = '2026-09-28';
 const D2 = '2026-09-29';
 
 const ledger = (day: string) => env.svc.reports.dailyLedger(day);
+const fmt = (v: number) => (v < 0 ? '-' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const messagesDuring = async (fn: () => Promise<unknown>) => {
+  const spy = vi.spyOn(env.svc.telegram, 'sendMessage');
+  try {
+    await fn();
+    return spy.mock.calls.map((c) => String(c[0])).filter((t) => t.includes("O'tgan kun tuzatildi"));
+  } finally {
+    spy.mockRestore();
+  }
+};
 
 beforeAll(async () => {
   setClock(at(`${D1}T09:00`));
@@ -22,21 +32,31 @@ afterAll(async () => {
 });
 
 describe('Day 1', () => {
-  it('[issue 3] raw materials bought through Chiqimlar for a dish that has a tan narx reach profit once, not twice', async () => {
+  it('[issue 3] tea bought at the bazaar, filed as Mahsulot xaridi, reaches profit once (D15)', async () => {
     // 20 cups of choy (tan narx 1 000) sold for 100 000; the tea itself bought for 20 000.
     setClock(at(`${D1}T10:00`));
     await sale(w, w.w1, [[w.items.choy, 20]], { payments: [{ method: 'CASH', amount: 100000 }] });
-    // Keldi is the purchase path that stays out of profit — but it refuses uncounted dishes:
+    // Keldi refuses an uncounted dish, so the tea goes through the expense form.
     const keldi = await w.admin.call('POST', `/api/stock/${w.items.choy}/restock`, { qty: 20, paidUzs: 20000 });
     expect(keldi.status, 'Keldi for an uncounted dish').toBeGreaterThanOrEqual(400);
-    // …so the tea is entered where the app allows it: a Chiqimlar entry, always filed as "Operatsion".
-    await w.admin.post('/api/expenses', { amount: 20000, reason: 'Choy bargi', occurredAt: at(`${D1}T10:30`).toISOString() });
+    const before = await ledger(D1);
+    const row = await w.admin.post('/api/expenses', { amount: 20000, reason: 'Choy bargi', kind: 'FOOD_PURCHASE' });
     const l = await ledger(D1);
-    const spent = 20000;
-    expect(
-      n(l.pnl.profit),
-      `Sof sotuv ${l.pnl.revenue} − Tan narxi ${l.pnl.cogs} − Chiqim ${l.pnl.operatingExpense} = ${l.pnl.profit}; the ${spent} spent on tea is inside both Tan narxi and Chiqim`,
-    ).toBe(100000 - spent);
+    expect({
+      category: row.categoryName,
+      isFoodPurchase: row.isFoodPurchase,
+      tradingDay: row.tradingDay,
+      profit: n(l.pnl.profit),
+      xarajat: n(l.pnl.operatingExpense) - n(before.pnl.operatingExpense),
+      chiqim: n(l.cashflow.cashOut) - n(before.cashflow.cashOut),
+    }).toEqual({ category: 'Mahsulot xaridi', isFoodPurchase: true, tradingDay: D1, profit: 80000, xarajat: 0, chiqim: 20000 });
+  });
+
+  it('[D15] a Mahsulot xaridi is never repayable', async () => {
+    const before = await env.prisma.expense.count();
+    const r = await w.admin.call('POST', '/api/expenses', { amount: 30000, reason: 'Guruch', kind: 'FOOD_PURCHASE', repayable: true });
+    expect({ status: r.status, code: r.body?.error?.code, written: (await env.prisma.expense.count()) - before })
+      .toEqual({ status: 400, code: 'VALIDATION', written: 0 });
   });
 
   it('control: a paid Keldi stays out of profit and is inside cash out', async () => {
@@ -287,18 +307,73 @@ describe('Day 1', () => {
 describe('Day 2', () => {
   let d1Before: any;
 
-  it('[issue 5] an expense cannot be booked into a day that has already closed', async () => {
+  it('[issue 5] a past day is booked only as an explicit correction (D13)', async () => {
     setClock(at(`${D2}T11:00`));
     await w.relogin();
     d1Before = await ledger(D1);
-    // What Chiqimlar does while its date picker shows yesterday: noon of that day.
-    const r = await w.admin.call('POST', '/api/expenses', { amount: 300000, reason: "Qassobga (kecha uchun)", occurredAt: at(`${D1}T12:00`).toISOString() });
+    const d2Before = await ledger(D2);
+    // What Chiqimlar used to send while its date picker showed yesterday: noon of that day.
+    const body = { amount: 300000, reason: 'Qassobga (kecha uchun)', occurredAt: at(`${D1}T12:00`).toISOString() };
+    const silent = await w.admin.call('POST', '/api/expenses', body);
+    const afterSilent = await ledger(D1);
+    let corrected: any;
+    const messages = await messagesDuring(async () => {
+      corrected = await w.admin.call('POST', '/api/expenses', { ...body, correction: true });
+    });
     const d1After = await ledger(D1);
-    const undo = r.status < 300 ? await w.admin.call('POST', `/api/expenses/${r.body.id}/reverse`, { note: 'Qaytarish' }) : null;
-    expect(
-      r.status,
-      `booked into ${D1}: Kassa o'zgarishi ${d1Before.cashflow.drawerMovement} → ${d1After.cashflow.drawerMovement}, Sof foyda ${d1Before.pnl.profit} → ${d1After.pnl.profit}; undo answered ${undo?.status} ${JSON.stringify(undo?.body?.error?.code ?? '')}`,
-    ).toBeGreaterThanOrEqual(400);
+    const d2After = await ledger(D2);
+    expect({
+      silent: [silent.status, silent.body?.error?.code],
+      silentMovedD1: n(afterSilent.pnl.profit) - n(d1Before.pnl.profit),
+      corrected: [corrected.status, corrected.body?.tradingDay, corrected.body?.isCorrection],
+      d1Profit: n(d1After.pnl.profit) - n(d1Before.pnl.profit),
+      d1Chiqim: n(d1After.cashflow.cashOut) - n(d1Before.cashflow.cashOut),
+      d2Chiqim: n(d2After.cashflow.cashOut) - n(d2Before.cashflow.cashOut),
+      messages: messages.length,
+      says: messages[0] ?? '',
+    }).toEqual({
+      silent: [409, 'PAST_DAY_NEEDS_CORRECTION'],
+      silentMovedD1: 0,
+      corrected: [201, D1, true],
+      d1Profit: -300000,
+      d1Chiqim: 300000,
+      d2Chiqim: 0,
+      messages: 1,
+      says: expect.stringContaining(`Foyda: ${fmt(n(d1Before.pnl.profit))} → ${fmt(n(d1Before.pnl.profit) - 300000)} so'm`),
+    });
+  });
+
+  it('[D13] the past-day entry is undone the same way, and the day comes back', async () => {
+    const entry = (await w.admin.get(`/api/expenses?date=${D1}`)).items.find((e: any) => e.reason === 'Qassobga (kecha uchun)' && e.status === 'ACTIVE');
+    const before = await ledger(D1);
+    const d2Before = await ledger(D2);
+    const silent = await w.admin.call('POST', `/api/expenses/${entry.id}/reverse`, { note: 'Ikki marta yozildi' });
+    let undo: any;
+    const messages = await messagesDuring(async () => {
+      undo = await w.admin.call('POST', `/api/expenses/${entry.id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+    });
+    const twice = await w.admin.call('POST', `/api/expenses/${entry.id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+    const after = await ledger(D1);
+    const d2After = await ledger(D2);
+    expect({
+      silent: [silent.status, silent.body?.error?.code],
+      undo: [undo.status, undo.body?.reversal?.occurredAt?.slice(0, 10) === entry.occurredAt.slice(0, 10)],
+      twice: twice.status,
+      d1Profit: n(after.pnl.profit) - n(before.pnl.profit),
+      d1Chiqim: n(after.cashflow.cashOut) - n(before.cashflow.cashOut),
+      d2: [n(d2After.cashflow.cashOut) - n(d2Before.cashflow.cashOut), n(d2After.pnl.profit) - n(d2Before.pnl.profit)],
+      d1BackToStart: n(after.pnl.profit) === n(d1Before.pnl.profit),
+      messages: messages.length,
+    }).toEqual({
+      silent: [409, 'PAST_DAY_NEEDS_CORRECTION'],
+      undo: [200, true],
+      twice: 409,
+      d1Profit: 300000,
+      d1Chiqim: -300000,
+      d2: [0, 0],
+      d1BackToStart: true,
+      messages: 1,
+    });
   });
 
   it("[issue 18] writing off yesterday's avans books the loss today, not on the day it was given", async () => {
@@ -338,5 +413,88 @@ describe('Day 2', () => {
       },
       JSON.stringify(Object.values(answers).map((r) => r.body?.error?.code)),
     ).toEqual({ statuses: { fractional: 400, zero: 400, negative: 400, text: 400 }, written: 0 });
+  });
+});
+
+describe('Corrections to a whole day (D11, D13, D23)', () => {
+  const D3 = '2026-09-30';
+  const D4 = '2026-10-01';
+  let base = 0; // the day's profit before any expense: Osh ×2 sold for 90 000 less 2 × its tan narx now
+
+  it('control: Osh ×2 on a fresh day makes 90 000 less two tan narx of profit', async () => {
+    setClock(at(`${D3}T10:00`));
+    await w.relogin();
+    const cost = (await itemState(env, w.items.osh)).cost as number;
+    await sale(w, w.w1, [[w.items.osh, 2]], { payments: [{ method: 'CASH', amount: 90000 }] });
+    base = 90000 - 2 * cost;
+    expect(n((await ledger(D3)).pnl.profit)).toBe(base);
+  });
+
+  it('[D11] at 04:30 an expense still belongs to the evening before; no correction needed', async () => {
+    setClock(at(`${D4}T04:30`));
+    await w.relogin();
+    const r = await w.admin.call('POST', '/api/expenses', { amount: 10000, reason: 'Non' });
+    expect({ status: r.status, day: r.body?.tradingDay, correction: r.body?.isCorrection, profit: n((await ledger(D3)).pnl.profit) })
+      .toEqual({ status: 201, day: D3, correction: false, profit: base - 10000 });
+  });
+
+  it('[D13] a forgotten Gaz bill is written to the day the cash left, and the owner is told', async () => {
+    setClock(at(`${D4}T11:00`));
+    await w.relogin();
+    const d3Before = await ledger(D3);
+    let r: any;
+    const messages = await messagesDuring(async () => {
+      r = await w.admin.call('POST', '/api/expenses', { amount: 30000, reason: 'Gaz', occurredAt: at(`${D3}T12:00`).toISOString(), correction: true });
+    });
+    const d3 = await ledger(D3);
+    const d4 = await ledger(D4);
+    const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CORRECTED', entityId: D3 }, orderBy: { createdAt: 'desc' } });
+    expect({
+      status: r.status,
+      d3Profit: n(d3.pnl.profit),
+      d3Chiqim: n(d3.cashflow.cashOut) - n(d3Before.cashflow.cashOut),
+      d4: [n(d4.cashflow.cashOut), n(d4.pnl.profit)],
+      audit: [audit.userId, (audit.metadata as any).before.profit, (audit.metadata as any).after.profit],
+      messages,
+    }).toEqual({
+      status: 201,
+      d3Profit: base - 40000,
+      d3Chiqim: 30000,
+      d4: [0, 0],
+      audit: ['seed-admin', String(base - 10000), String(base - 40000)],
+      messages: [`<b>O'tgan kun tuzatildi</b>\nKun: 30.09.2026\nNima: Chiqim qo'shildi: Gaz — 30 000 so'm\nKim: Admin\nFoyda: ${fmt(base - 10000)} → ${fmt(base - 40000)} so'm`],
+    });
+  });
+
+  it('[D13] a Mahsulot xaridi written to a past day changes its Chiqim, not its profit', async () => {
+    const before = await ledger(D3);
+    const messages = await messagesDuring(() =>
+      w.admin.post('/api/expenses', { amount: 25000, reason: "Go'sht", kind: 'FOOD_PURCHASE', occurredAt: at(`${D3}T12:00`).toISOString(), correction: true }));
+    const after = await ledger(D3);
+    expect({ profit: n(after.pnl.profit), chiqim: n(after.cashflow.cashOut) - n(before.cashflow.cashOut), says: messages[0] })
+      .toEqual({ profit: base - 40000, chiqim: 25000, says: expect.stringContaining(`Nima: Chiqim qo'shildi: Go'sht — 25 000 so'm (Mahsulot xaridi)\nKim: Admin\nFoyda: ${fmt(base - 40000)} → ${fmt(base - 40000)} so'm`) });
+  });
+
+  it('[D13] a later day is refused and nothing is written', async () => {
+    const before = await env.prisma.expense.count();
+    const r = await w.admin.call('POST', '/api/expenses', { amount: 5000, reason: 'Ertaga', occurredAt: at('2026-10-02T12:00').toISOString() });
+    expect({ status: r.status, code: r.body?.error?.code, written: (await env.prisma.expense.count()) - before })
+      .toEqual({ status: 400, code: 'FUTURE_DAY', written: 0 });
+  });
+
+  it('[D23] the owner undoes the Gaz entry; the day is told, and nothing moves to today', async () => {
+    const gaz = (await w.owner.get(`/api/expenses?date=${D3}`)).items.find((e: any) => e.reason === 'Gaz' && e.status === 'ACTIVE');
+    let r: any;
+    const messages = await messagesDuring(async () => {
+      r = await w.owner.call('POST', `/api/expenses/${gaz.id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+    });
+    const d3 = await ledger(D3);
+    const d4 = await ledger(D4);
+    expect({ status: r.status, d3Profit: n(d3.pnl.profit), d4: [n(d4.cashflow.cashOut), n(d4.pnl.profit)], messages }).toEqual({
+      status: 200,
+      d3Profit: base - 10000,
+      d4: [0, 0],
+      messages: [`<b>O'tgan kun tuzatildi</b>\nKun: 30.09.2026\nNima: Chiqim bekor qilindi: Gaz — 30 000 so'm\nKim: Owner\nFoyda: ${fmt(base - 40000)} → ${fmt(base - 10000)} so'm`],
+    });
   });
 });

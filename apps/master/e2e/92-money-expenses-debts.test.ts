@@ -413,10 +413,10 @@ describe('D2 — the day after', () => {
     d1Close = json(await ledger(D1));
   });
 
-  it("reversing yesterday's 40 000 today is refused, and neither day moves", async () => {
+  it("reversing yesterday's 40 000 today without a correction is refused, and neither day moves", async () => {
     const r = await w.admin.call('POST', `/api/expenses/${e2.id}/reverse`, { note: 'Kechagi xarid' });
     const d2 = await ledger(D2);
-    expect.soft(answer(r), 'answer').toEqual([409, 'EXPENSE_REVERSAL_SAME_DAY_ONLY']);
+    expect.soft(answer(r), 'answer').toEqual([409, 'PAST_DAY_NEEDS_CORRECTION']);
     expect.soft(json(await ledger(D1)), 'D1 ledger').toEqual(d1Close);
     expect.soft(
       { cashOut: n(d2.cashflow.cashOut), operating: n(d2.pnl.operatingExpense), reversal: n(d2.outflow.expenseReversal), realCashIn: n(d2.cashflow.realCashIn) },
@@ -691,10 +691,13 @@ describe('D4 — probes', () => {
     }).toEqual({ status: 201, methodEchoed: false, cashOut: 15000, operating: 15000 });
   });
 
-  it('[D13] a forgotten 25 000 Chiqim booked into D1 corrects D1, not today', async () => {
+  it('[D13] a forgotten 25 000 Chiqim booked into D1 as a correction changes D1, not today; without the flag it is refused', async () => {
     const d1Before = await ledger(D1);
     const d4Before = await ledger(D4);
-    const r = await w.admin.call('POST', '/api/expenses', { amount: 25000, reason: 'Qassobga (kecha uchun)', occurredAt: at(`${D1}T12:00`).toISOString() });
+    // Since the expenses package a past day is written only on purpose: the plain post no longer lands silently.
+    const silent = await w.admin.call('POST', '/api/expenses', { amount: 25000, reason: 'Qassobga (kecha uchun)', occurredAt: at(`${D1}T12:00`).toISOString() });
+    expect([silent.status, silent.body?.error?.code]).toEqual([409, 'PAST_DAY_NEEDS_CORRECTION']);
+    const r = await w.admin.call('POST', '/api/expenses', { amount: 25000, reason: 'Qassobga (kecha uchun)', occurredAt: at(`${D1}T12:00`).toISOString(), correction: true });
     const d1After = await ledger(D1);
     const d4After = await ledger(D4);
     expect({
