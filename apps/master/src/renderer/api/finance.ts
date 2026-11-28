@@ -121,6 +121,12 @@ export type FinanceDaily = {
     repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
     paymentMethod: 'CASH' | 'CARD';
+    /** The row an undo row takes back. */
+    reversedExpenseId: string | null;
+    /** What this row contributes to Xarajat (the server's per-row rule; 0 for an avans, -amount for an undo of an ordinary expense). */
+    operating: string;
+    /** The row is an avans, or the undo of one: it is Chiqim, never Xarajat. */
+    isAvans: boolean;
   }>;
   operatingExpensesTotal: {
     count: number;

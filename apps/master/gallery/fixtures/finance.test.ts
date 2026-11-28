@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FinanceDaily } from '@/api/finance';
+import { xarajatSection } from '@/lib/day-money-view';
 import { financeRoutes } from './finance';
 
 // The gallery's day must add up the way the server's does: Kassa = naqd Kirim - naqd Chiqim,
@@ -50,6 +51,21 @@ describe('gallery finance fixture, today', () => {
     expect({ xarajat: n(d.money.xarajat), section: n(d.operatingExpensesTotal.operating), pnl: n(d.pnl.operatingExpense) })
       .toEqual({ xarajat: counted + losses, section: counted + losses, pnl: counted + losses });
     expect(n(d.outflow.operatingExpense)).toBe(n(d.money.xarajat));
+  });
+
+  it("Kunlik moliya's Xarajat rows plus the write-off add up to Xarajat; the pending avans sits in its own block", async () => {
+    const d = await day();
+    const s = xarajatSection(d);
+    const sum = (xs: string[]) => xs.reduce((a, x) => a + n(x), 0);
+    expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(n(d.money.xarajat));
+    expect(s.total).toBe(d.money.xarajat);
+    expect(s.count).toBe(s.rows.length + s.writeOffRows.length);
+    expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['x-10', '200000', 'PENDING']]);
+    expect(s.avansTotal).toBe('200000');
+    expect(s.rows.map((r) => r.id)).not.toContain('x-10');
+    // the same-day cancelled taxi pair is one struck row contributing 0, not +20 000 and -20 000
+    expect(s.rows.filter((r) => r.cancelled).map((r) => [r.id, r.amount])).toEqual([['x-15', '0']]);
+    expect(s.rows.map((r) => r.id)).not.toContain('x-15r');
   });
 
   it('on a discount day Ovqat jami - Chegirma is the Sotuv tile', async () => {

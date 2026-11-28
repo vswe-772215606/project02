@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow } from './day-money-view';
+import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow, type XarajatExpense } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -80,16 +80,20 @@ describe('chegirmaRow', () => {
 });
 
 describe('xarajatSection', () => {
-  // The walkthrough's write-off day: Gaz 30 000 (an expense row) and Karim aka's nasiya 100 000 written off.
-  // Xarajat 30 000 + 100 000 = 130 000, the tile's figure.
   const wo = (kind: 'AVANS' | 'NASIYA', id: string, name: string, amount: string) =>
     ({ kind, id, name, reason: 'Topilmadi', amount, writtenOffAt: '2026-10-01T08:00:00.000Z', writtenOffByName: 'Admin' });
-  const writeOffDay = { ...day, xarajat: '130000' };
+  let seq = 0;
+  const exp = (o: Partial<XarajatExpense> & { amount: string; operating: string }): XarajatExpense => ({
+    id: `e${++seq}`, occurredAt: '2026-10-01T05:00:00.000Z', reason: 'Sabab', categoryName: 'Operatsion',
+    repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE', paymentMethod: 'CASH',
+    isAvans: false, reversedExpenseId: null, ...o,
+  });
+  const sum = (xs: Array<string | number>) => xs.reduce<number>((a, x) => a + Number(x), 0);
 
-  it('lists each write-off as its own row with its label and name, and totals to money.xarajat', () => {
+  it('the walkthrough write-off day: one expense row 30 000 plus the nasiya loss 100 000 add up to Xarajat 130 000', () => {
     const s = xarajatSection({
-      money: writeOffDay,
-      operatingExpensesTotal: { count: 1 },
+      money: { ...day, xarajat: '130000' },
+      operatingExpenses: [exp({ amount: '30000', operating: '30000' })],
       writeOffs: [wo('NASIYA', 'd1', 'Karim aka', '100000')],
     });
     expect(s.writeOffRows).toEqual([
@@ -97,15 +101,53 @@ describe('xarajatSection', () => {
     ]);
     expect(s.total).toBe('130000');
     expect(s.count).toBe(2);
-    // the rows shown add up to the total shown: 30 000 expense + 100 000 write-off
-    expect(30000 + Number(s.writeOffRows[0]!.amount)).toBe(Number(s.total));
+    expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(Number(s.total));
   });
 
-  it('an avans write-off reads Hisobdan chiqarilgan avans; a day without one has no extra rows', () => {
-    expect(xarajatSection({ money: day, operatingExpensesTotal: { count: 3 }, writeOffs: [wo('AVANS', 'a1', 'Oshpazga avans', '60000')] }).writeOffRows[0]!.label)
-      .toBe('Hisobdan chiqarilgan avans');
-    const quiet = xarajatSection({ money: day, operatingExpensesTotal: { count: 3 }, writeOffs: [] });
-    expect(quiet).toEqual({ writeOffRows: [], total: '40000', count: 3 });
+  it('an avans given and written off the same day: one loss row, the avans row stays in its block and adds nothing to Xarajat', () => {
+    const avans = exp({ id: 'av', reason: 'Oshpazga avans', amount: '200000', operating: '0', repayable: true, repayStatus: 'WRITTEN_OFF', isAvans: true });
+    const s = xarajatSection({
+      money: { ...day, xarajat: '230000' },
+      operatingExpenses: [exp({ amount: '30000', operating: '30000' }), avans],
+      writeOffs: [wo('AVANS', 'av', 'Oshpazga avans', '200000')],
+    });
+    expect(s.rows.map((r) => r.id)).toHaveLength(1);
+    expect(s.writeOffRows.map((r) => r.amount)).toEqual(['200000']);
+    expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(230000);
+    expect(s.avansRows).toEqual([expect.objectContaining({ id: 'av', amount: '200000', status: 'WRITTEN_OFF' })]);
+    expect(s.avansTotal).toBe('200000');
+    expect(s.count).toBe(2);
+  });
+
+  it('an avans cancelled the same day is one Bekor qilingan row in the avans block and counts 0 in its total', () => {
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
+    const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, reversedExpenseId: 'a' });
+    const s = xarajatSection({ money: { ...day, xarajat: '0' }, operatingExpenses: [a, ar], writeOffs: [] });
+    expect(s.rows).toEqual([]);
+    expect(s.avansRows.map((r) => [r.id, r.status])).toEqual([['a', 'CANCELLED']]);
+    expect(s.avansTotal).toBe('0');
+  });
+
+  it('a same-day cancelled expense is one struck row contributing 0; the sum still equals Xarajat', () => {
+    const e = exp({ id: 'x', reason: 'Taksi', amount: '20000', operating: '20000', status: 'REVERSED' });
+    const er = exp({ id: 'xr', reason: 'REVERSAL: Taksi', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'x' });
+    const gaz = exp({ id: 'g', reason: 'Gaz', amount: '30000', operating: '30000' });
+    const s = xarajatSection({ money: { ...day, xarajat: '30000' }, operatingExpenses: [e, er, gaz], writeOffs: [] });
+    expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['x', '0', true], ['g', '30000', false]]);
+    expect(s.count).toBe(2);
+    expect(sum(s.rows.map((r) => r.amount))).toBe(30000);
+  });
+
+  it("an undo of an earlier day's expense is shown at its own contribution (-amount), not hidden", () => {
+    const er = exp({ id: 'xr', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'old' });
+    const s = xarajatSection({ money: { ...day, xarajat: '-20000' }, operatingExpenses: [er], writeOffs: [] });
+    expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['xr', '-20000', false]]);
+  });
+
+  it('a day with nothing has no rows and no avans block', () => {
+    expect(xarajatSection({ money: day, operatingExpenses: [], writeOffs: [] })).toEqual({
+      rows: [], writeOffRows: [], total: '40000', count: 0, avansRows: [], avansTotal: '0',
+    });
   });
 });
 

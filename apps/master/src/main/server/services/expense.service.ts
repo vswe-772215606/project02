@@ -127,6 +127,9 @@ export const expenseService = {
     let operating = new Prisma.Decimal(0);
     let pendingRepayable = new Prisma.Decimal(0);
 
+    // Per-row view of the same rule, for Kunlik moliya's Xarajat section (additive, read-only).
+    const rowContributions: Record<string, { operating: string; isAvans: boolean }> = {};
+
     const byCategoryMap = new Map<string, { categoryId: string; categoryName: string; amount: Prisma.Decimal }>();
 
     for (const item of items) {
@@ -158,6 +161,10 @@ export const expenseService = {
         operating = operating.plus(contribution.operating);
       }
       pendingRepayable = pendingRepayable.plus(contribution.pending);
+      rowContributions[item.id] = {
+        operating: decimalToString(item.categoryId !== INGREDIENT_EXPENSE_CATEGORY_ID ? contribution.operating : new Prisma.Decimal(0)),
+        isAvans: item.repayable || !!item.reversedExpense?.repayable,
+      };
 
       // Cash "where money went" breakdown: cross-day reversals contribute 0
       // (their original cash belongs to an earlier day), so the per-category
@@ -206,6 +213,7 @@ export const expenseService = {
         pendingRepayable: decimalToString(pendingRepayable),
         writeOffLoss: decimalToString(writeOffLoss),
       },
+      rowContributions,
       writeOffs: writeOffs.map((loss) => ({
         kind: loss.kind,
         id: loss.id,

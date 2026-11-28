@@ -244,6 +244,10 @@ export const financeService = {
         repayStatus: e.repayStatus,
         status: e.status,
         paymentMethod: e.paymentMethod,
+        reversedExpenseId: e.reversedExpenseId,
+        // What this row contributes to Xarajat and whether it belongs to an avans (expense.service rule).
+        operating: operatingExpenseSummary.rowContributions[e.id]?.operating ?? '0',
+        isAvans: operatingExpenseSummary.rowContributions[e.id]?.isAvans ?? false,
       })),
       operatingExpensesTotal: {
         count: operatingExpenseSummary.items.length,

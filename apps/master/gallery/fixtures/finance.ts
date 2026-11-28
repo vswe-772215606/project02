@@ -117,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod'>;
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'reversedExpenseId'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -529,7 +529,14 @@ function buildFinanceDaily(date: string): FinanceDaily {
       cogs: String(foodSalesTotal.cogs),
       profit: String(foodSalesTotal.profit),
     },
-    operatingExpenses: operatingExpenses.map((e) => ({ ...e, paymentMethod: methodOf(e.id.replace(/r$/, '')) })),
+    operatingExpenses: operatingExpenses.map((e) => ({
+      ...e,
+      paymentMethod: methodOf(e.id.replace(/r$/, '')),
+      reversedExpenseId: e.status === 'REVERSAL' ? e.id.replace(/r$/, '') : null,
+      // The server's per-row contribution: an avans 0, an undo -amount, the rest +amount (x-15 and x-15r cancel).
+      operating: e.repayable ? '0' : e.status === 'REVERSAL' ? `-${e.amount}` : e.amount,
+      isAvans: e.repayable,
+    })),
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),

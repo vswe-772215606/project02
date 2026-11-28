@@ -1,5 +1,5 @@
 import type { DayMoney } from '@/api/reports';
-import type { WriteOffRow } from '@/api/finance';
+import type { FinanceDaily, WriteOffRow } from '@/api/finance';
 import { formatMoney } from './format';
 
 /**
@@ -72,27 +72,62 @@ export function chegirmaRow(discounts: string): { label: string; sub: string; va
 }
 
 export type XarajatWriteOffRow = { key: string; label: string; name: string; amount: string };
+export type XarajatExpense = FinanceDaily['operatingExpenses'][number];
+/** An Xarajat row at what it contributes. A same-day cancelled expense is one `cancelled` row at 0. */
+export type XarajatRow = {
+  id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
+  amount: string; cancelled: boolean;
+};
+/** An avans row at its full amount (Chiqim); `CANCELLED` when it was undone, which counts 0 in the block. */
+export type AvansRow = {
+  id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
+  amount: string; status: XarajatExpense['repayStatus'] | 'CANCELLED';
+};
 
 /**
- * Kunlik moliya's Xarajat section beyond the expense rows: one row per write-off loss of the day
- * (it is Xarajat but no money moved) and the section total, which is the Xarajat tile's own
- * figure `money.xarajat`. The rows come from the ledger's own write-off list; nothing is summed here.
+ * Kunlik moliya's Xarajat section. Every row is shown at the contribution the server computed for it
+ * (`operating`, lib/expense-contribution); nothing is recomputed here. The rows plus the write-off
+ * losses add up to `money.xarajat`. An avans is Chiqim, not Xarajat, so it goes to its own block; an
+ * expense and its undo row from the same day fold into one cancelled row at 0.
  */
 export function xarajatSection(data: {
   money: DayMoney;
-  operatingExpensesTotal: { count: number };
+  operatingExpenses: XarajatExpense[];
   writeOffs: WriteOffRow[];
-}): { writeOffRows: XarajatWriteOffRow[]; total: string; count: number } {
-  return {
-    writeOffRows: data.writeOffs.map((w) => ({
-      key: `${w.kind}-${w.id}`,
-      label: w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz',
-      name: w.name,
-      amount: w.amount,
-    })),
-    total: data.money.xarajat,
-    count: data.operatingExpensesTotal.count + data.writeOffs.length,
-  };
+}): { rows: XarajatRow[]; writeOffRows: XarajatWriteOffRow[]; total: string; count: number; avansRows: AvansRow[]; avansTotal: string } {
+  const byId = new Map(data.operatingExpenses.map((e) => [e.id, e]));
+  // An undo row whose original is in the same list is folded into that original.
+  const foldedUndo = new Set(
+    data.operatingExpenses.filter((e) => e.status === 'REVERSAL' && e.reversedExpenseId && byId.has(e.reversedExpenseId)).map((e) => e.id),
+  );
+  const undoneToday = new Set(
+    data.operatingExpenses.filter((e) => e.status === 'REVERSAL' && e.reversedExpenseId && byId.has(e.reversedExpenseId)).map((e) => e.reversedExpenseId as string),
+  );
+  const rows: XarajatRow[] = [];
+  const avansRows: AvansRow[] = [];
+  let avansTotal = 0;
+  for (const e of data.operatingExpenses) {
+    if (foldedUndo.has(e.id) && !e.isAvans) continue;
+    const base = { id: e.id, reason: e.reason, occurredAt: e.occurredAt, categoryName: e.categoryName, paymentMethod: e.paymentMethod };
+    if (e.isAvans) {
+      if (foldedUndo.has(e.id)) continue;
+      // Undone avans: `CANCELLED`. It counts in the block only when its undo is on a later day (the money did leave today).
+      const cancelled = e.status !== 'ACTIVE';
+      const counts = e.status === 'ACTIVE' || (e.status === 'REVERSED' && !undoneToday.has(e.id));
+      if (counts) avansTotal += Number(e.amount);
+      avansRows.push({ ...base, amount: e.status === 'REVERSAL' ? '0' : e.amount, status: cancelled ? 'CANCELLED' : e.repayStatus });
+      continue;
+    }
+    if (undoneToday.has(e.id)) rows.push({ ...base, amount: '0', cancelled: true });
+    else rows.push({ ...base, amount: e.operating, cancelled: false });
+  }
+  const writeOffRows = data.writeOffs.map((w) => ({
+    key: `${w.kind}-${w.id}`,
+    label: w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz',
+    name: w.name,
+    amount: w.amount,
+  }));
+  return { rows, writeOffRows, total: data.money.xarajat, count: rows.length + writeOffRows.length, avansRows, avansTotal: String(avansTotal) };
 }
 
 /**

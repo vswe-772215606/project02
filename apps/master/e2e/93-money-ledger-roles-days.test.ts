@@ -611,10 +611,8 @@ describe('Drift, continued: a reprint and a write-off', () => {
   it("[F2] on the write-off day Kunlik moliya's Xarajat rows add up to money.xarajat (expense rows + the write-off row)", async () => {
     const admin = await w.admin.get(`/api/finance/daily?date=${D}`);
     const writeOffs: any[] = admin.writeOffs;
-    // The rows the section prints: every expense row that counts to Xarajat (a repayable avans does not until it is
-    // written off; an undo row subtracts), then one row per write-off loss.
-    const counted = (admin.operatingExpenses as any[]).filter((e) => !e.repayable);
-    const expenseRows = counted.reduce((s, e) => s + (e.status === 'REVERSAL' ? -n(e.amount) : n(e.amount)), 0);
+    // Every row of the payload at the contribution the server gives it (an avans 0, an undo -amount), no filtering here.
+    const expenseRows = (admin.operatingExpenses as any[]).reduce((s, e) => s + n(e.operating), 0);
     const writeOffRows = writeOffs.reduce((s, r) => s + n(r.amount), 0);
     expect({
       rows: writeOffs.map((r) => [r.kind, r.name, n(r.amount)]),
@@ -623,6 +621,8 @@ describe('Drift, continued: a reprint and a write-off', () => {
       sectionTotal: n(admin.operatingExpensesTotal.operating),
       xarajat: n(admin.money.xarajat),
     }).toEqual({ rows: [['NASIYA', 'Karim aka', 100000]], expenseRows: 30000, sum: 130000, sectionTotal: 130000, xarajat: 130000 });
+    // Σ per-row contributions + Σ write-off losses = money.xarajat, whatever the rows are (E3 is undone the same day: +20 000 - 20 000).
+    expect(expenseRows + writeOffRows).toBe(n(admin.money.xarajat));
   });
 });
 
