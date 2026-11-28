@@ -171,11 +171,16 @@ export type OrdersTable = { subtitle: string; headers: string[]; rows: DishCell[
 
 /** Order and debt status words, the one place they are spelled (pdf-report.ts reads them too). */
 export const STATUS_LABEL_UZ: Record<string, string> = {
+  // Order statuses (DRAFT and SENT are not on the register but must not print as tokens).
+  DRAFT: 'Qoralama',
+  SENT: 'Yuborilgan',
   CLOSED: 'Yopilgan',
   CANCELED: 'Bekor',
+  // Debt statuses.
   OPEN: 'Ochiq',
   PARTIAL: 'Qisman',
   PAID: 'Yopilgan',
+  WRITTEN_OFF: 'Hisobdan chiqarildi',
 };
 
 /**
@@ -227,3 +232,43 @@ export const PDF_TEXT = {
   expenseList: 'Chiqim yozuvlari',
   moneySubtitle: "Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.",
 } as const;
+
+export type PdfDebtRow = {
+  openedAt: string; orderNumber: string; debtorName: string; debtorPhone: string | null;
+  originalAmount: string; repaidToday: string; totalRepaid: string; remainingAmount: string;
+  status: string; writtenOffAmount: string; writtenOffAtWriteOff?: string; lossNow?: string;
+};
+export type DebtCell = string | { text: string; bold?: boolean; tone?: 'muted' | 'danger' | 'warn' | 'good' };
+export type DebtTable = { headers: string[]; rows: DebtCell[][]; footer: string[]; notes: string[] };
+
+/**
+ * The Nasiya table. The footer is the ledger's figures READ: Bugun qaytgan `debt.repaidTodayAmount` and Qoldiq
+ * `debt.outstandingAsOfEod` (every open debt of the day is listed, so the rows add up to it); the columns the ledger has
+ * no figure for (Nasiya, Jami qaytgan) stay blank rather than being summed here. A written-off debt's figures are
+ * labelled and printed under the table: `hisobdan chiqarilgan` (what the write-off took off, as Qarzlar shows),
+ * `kun oxirida` (still unpaid at the day's end, when it differs) and `zarar hozir` (the loss now, write-off day).
+ */
+export function debtTable(rows: PdfDebtRow[], ledgerDebt: { repaidTodayAmount: string; outstandingAsOfEod: string }): DebtTable {
+  return {
+    headers: ['Ochilgan', '#', 'Mijoz', 'Nasiya', 'Bugun qaytgan', 'Jami qaytgan', 'Qoldiq', 'Holat'],
+    rows: rows.map((d): DebtCell[] => [
+      formatDayMonthTimeUZ(new Date(d.openedAt)),
+      d.orderNumber,
+      d.debtorPhone ? `${d.debtorName} (${d.debtorPhone})` : d.debtorName,
+      formatUZS(d.originalAmount),
+      { text: formatUZS(d.repaidToday), tone: Number(d.repaidToday) > 0 ? 'good' : 'muted' },
+      formatUZS(d.totalRepaid),
+      { text: formatUZS(d.remainingAmount), tone: Number(d.remainingAmount) > 0 ? 'danger' : undefined, bold: true } as DebtCell,
+      STATUS_LABEL_UZ[d.status] ?? d.status,
+    ]),
+    footer: [`JAMI (${rows.length})`, '', '', '', formatUZS(ledgerDebt.repaidTodayAmount), '', formatUZS(ledgerDebt.outstandingAsOfEod), ''],
+    notes: rows
+      .filter((d) => d.status === 'WRITTEN_OFF')
+      .map((d) => {
+        const parts = [`hisobdan chiqarilgan: ${som(d.writtenOffAtWriteOff ?? d.writtenOffAmount)}`];
+        if (d.writtenOffAtWriteOff !== undefined) parts.push(`kun oxirida: ${som(d.writtenOffAmount)}`);
+        if (d.lossNow !== undefined) parts.push(`zarar hozir: ${som(d.lossNow)}`);
+        return `${d.debtorName}: ${parts.join(' · ')}`;
+      }),
+  };
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
+import { DebtStatus, OrderStatus } from '@prisma/client';
+import { PDF_TEXT, STATUS_LABEL_UZ, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -265,5 +266,44 @@ describe('ordersTable (C2)', () => {
     expect(t.headers.at(-1)).toBe('Nasiya');
     expect(t.headers).not.toContain('Qarz');
     expect(t.headers.slice(5, 7)).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
+  });
+});
+
+describe('STATUS_LABEL_UZ', () => {
+  it('names every debt and order status in Uzbek: none falls through to its raw token', () => {
+    const all = [...Object.values(DebtStatus), ...Object.values(OrderStatus)] as string[];
+    for (const status of all) {
+      expect(STATUS_LABEL_UZ[status], status).toBeDefined();
+      expect(STATUS_LABEL_UZ[status], status).not.toBe(status);
+    }
+    expect(STATUS_LABEL_UZ.WRITTEN_OFF).toBe('Hisobdan chiqarildi');
+  });
+});
+
+// Nasiya table (n1). Karim aka: 100 000 written off on 10.10, 40 000 paid on 25.10; Salim: open 50 000, 10 000 paid
+// today. The footer is READ from the day's ledger (debt.repaidTodayAmount, debt.outstandingAsOfEod), not summed from rows.
+describe('debtTable', () => {
+  const row = (o: Record<string, unknown>) => ({
+    debtId: 'x', openedAt: '2026-10-05T07:00:00.000Z', orderNumber: 'A1', debtorName: 'Karim aka', debtorPhone: null,
+    originalAmount: '100000', repaidToday: '0', totalRepaid: '0', remainingAmount: '0', writtenOffAmount: '0', status: 'OPEN', ...o,
+  });
+  const rows = [
+    row({ debtId: 'k', status: 'WRITTEN_OFF', repaidToday: '40000', totalRepaid: '40000', writtenOffAmount: '60000', writtenOffAtWriteOff: '100000' }),
+    row({ debtId: 's', debtorName: 'Salim', originalAmount: '50000', repaidToday: '10000', totalRepaid: '10000', remainingAmount: '40000', status: 'PARTIAL' }),
+  ];
+  const ledgerDebt = { repaidTodayAmount: '50000', outstandingAsOfEod: '40000' };
+  const t = debtTable(rows, ledgerDebt);
+
+  it('prints the status words, never the English token', () => {
+    expect(t.rows.map((r) => r.at(-1))).toEqual(['Hisobdan chiqarildi', 'Qisman']);
+  });
+
+  it('the footer reads the ledger: Bugun qaytgan and Qoldiq; the rest stay blank', () => {
+    expect(t.footer).toEqual(['JAMI (2)', '', '', '', '50 000', '', '40 000', '']);
+    expect(debtTable(rows, { repaidTodayAmount: '49000', outstandingAsOfEod: '41000' }).footer.slice(4, 7)).toEqual(['49 000', '', '41 000']);
+  });
+
+  it('a written-off debt prints the labelled pair under the table', () => {
+    expect(t.notes).toEqual(["Karim aka: hisobdan chiqarilgan: 100 000 so'm · kun oxirida: 60 000 so'm"]);
   });
 });

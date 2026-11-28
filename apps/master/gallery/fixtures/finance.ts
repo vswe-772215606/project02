@@ -149,7 +149,7 @@ const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
 // Kassa and cashOut do not change. The same rows are the ledger's `lines.writeOffs` and the panel's `writeOffs`.
 const writeOffs: FinanceDaily['writeOffs'] = [
   { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
-  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(5), writtenOffByName: 'Kamola Rashidova' },
 ];
 const writeOffLoss = sum(writeOffs.map((w) => w.amount));
 const debtWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));

@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, STATUS_LABEL_UZ, type KvRow } from './pdf-blocks';
+import { PDF_TEXT, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -531,41 +531,20 @@ export async function generateDailyReportPdf(opts: {
 
   if (data.debtLedger.length > 0) {
     doc.moveDown(0.2);
+    const debts = debtTable(data.debtLedger, data.ledger.debt);
+    const widths = [1.3, 0.8, 2.5, 1.3, 1.4, 1.4, 1.4, 1.1];
     table(
       doc,
-      [
-        { header: 'Ochilgan', width: 1.3 },
-        { header: '#', width: 0.8 },
-        { header: 'Mijoz', width: 2.5 },
-        { header: 'Nasiya', width: 1.3, align: 'right' },
-        { header: 'Bugun qaytgan', width: 1.4, align: 'right' },
-        { header: 'Jami qaytgan', width: 1.4, align: 'right' },
-        { header: 'Qoldiq', width: 1.4, align: 'right' },
-        { header: 'Holat', width: 1.1 },
-      ],
-      data.debtLedger.map((d) => [
-        fmtDateTimeShort(d.openedAt),
-        d.orderNumber,
-        d.debtorPhone ? `${d.debtorName} (${d.debtorPhone})` : d.debtorName,
-        fmtUZSDecimal(d.originalAmount),
-        { text: fmtUZSDecimal(d.repaidToday), tone: Number(d.repaidToday) > 0 ? 'good' : 'muted' },
-        fmtUZSDecimal(d.totalRepaid),
-        { text: fmtUZSDecimal(d.remainingAmount), tone: Number(d.remainingAmount) > 0 ? 'danger' : undefined, bold: true },
-        STATUS_LABEL_UZ[d.status] ?? d.status,
-      ]),
-      {
-        footerRow: [
-          `JAMI (${data.debtLedger.length})`,
-          '',
-          '',
-          fmtUZSDecimal(sumStrings(data.debtLedger.map((d) => d.originalAmount))),
-          fmtUZSDecimal(sumStrings(data.debtLedger.map((d) => d.repaidToday))),
-          fmtUZSDecimal(sumStrings(data.debtLedger.map((d) => d.totalRepaid))),
-          fmtUZSDecimal(sumStrings(data.debtLedger.map((d) => d.remainingAmount))),
-          '',
-        ],
-      },
+      debts.headers.map((header, i) => ({ header, width: widths[i]!, ...(i >= 3 && i <= 6 ? { align: 'right' as const } : {}) })),
+      debts.rows,
+      { footerRow: debts.footer },
     );
+    if (debts.notes.length > 0) {
+      doc.moveDown(0.3);
+      for (const note of debts.notes) {
+        doc.fillColor(COLOR_MUTED).font('Helvetica').fontSize(8.5).text(note);
+      }
+    }
   }
 
   // ─── 10. Yakuniy hisobot — single page summary ────────────────────

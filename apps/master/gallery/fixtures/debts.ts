@@ -94,12 +94,12 @@ const SEEDS: Seed[] = [
     order: { id: 'ord-hist-nodir', orderNumber: 'G58D02', closedAt: daysAgo(12, 19, 0), totalSnapshot: '150000', waiterName: 'Aziza Karimova', tableName: 'Stol 3' },
   },
   {
-    // Written off today (150 000), 40 000 paid after that: Qarzlar shows the pair, hisobdan chiqarilgan 150 000 and
+    // Written off today 5 h ago (150 000), 40 000 paid an hour ago: Qarzlar shows the pair, hisobdan chiqarilgan 150 000 and
     // zarar hozir 110 000, the same story as Hisobot's NASIYA row and Kunlik moliya's Xarajat row (lossNow 110 000).
     id: 'debt-karim', orderId: 'ord-hist-karim', debtorName: 'Karim aka', debtorPhone: '+998 91 456 78 90', note: null,
     originalAmount: 150000, repaidAmount: 40000, openedAt: daysAgo(9, 20, 0), closedAt: null, status: 'WRITTEN_OFF',
-    writtenOffAt: hoursAgo(4), writtenOffAmount: 150000, writtenOffReason: 'Shahardan ketgan', writtenOffByName: 'Kamola Rashidova',
-    repayments: [{ id: 'rp-6', amount: '40000', method: 'CASH', paidAt: hoursAgo(-2), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
+    writtenOffAt: hoursAgo(5), writtenOffAmount: 150000, writtenOffReason: 'Shahardan ketgan', writtenOffByName: 'Kamola Rashidova',
+    repayments: [{ id: 'rp-6', amount: '40000', method: 'CASH', paidAt: hoursAgo(1), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
     order: { id: 'ord-hist-karim', orderNumber: 'K20F17', closedAt: daysAgo(9, 20, 0), totalSnapshot: '150000', waiterName: 'Botir Nazarov', tableName: 'Stol 5' },
   },
 ];

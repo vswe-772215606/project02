@@ -115,12 +115,16 @@ function buildDailyReport(date: string): DailyReport {
       repaidToday: String(REPAID_TODAY[d.id] ?? 0),
       totalRepaid: String(totalRepaid),
       // A written-off debt has nothing outstanding; what its write-off still holds as of the day's end is shown beside
-      // the status: original = totalRepaid + writtenOffAmount. A payment that came after the day's end (debt-karim's
-      // 40 000) is not in the row; it only moves lossNow, the loss as it stands.
+      // the status: original = totalRepaid + writtenOffAmount. debt-karim: written off 150 000, 40 000 paid an hour ago:
+      // the row shows hisobdan chiqarilgan 150 000 (writtenOffAtWriteOff) and kun oxirida 110 000; Qarzlar adds zarar hozir.
       remainingAmount: writtenOff ? '0' : String(d.originalAmount - d.repaidAmount),
       writtenOffAmount: writtenOff ? String(d.originalAmount - totalRepaid) : '0',
       ...(writtenOff && d.originalAmount - d.repaidAmount !== d.originalAmount - totalRepaid
         ? { lossNow: String(d.originalAmount - d.repaidAmount) }
+        : {}),
+      // What the write-off took off at the moment of the write-off (Qarzlar's figure), when the day's end holds less.
+      ...(writtenOff && d.writtenOffAmount != null && d.writtenOffAmount !== d.originalAmount - totalRepaid
+        ? { writtenOffAtWriteOff: String(d.writtenOffAmount) }
         : {}),
       status: d.status,
       lastRepaymentAt: d.repayments.at(-1)?.paidAt ?? null,
