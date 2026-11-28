@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/auth.store';
@@ -19,8 +20,11 @@ import { OmborPage } from './pages/OmborPage';
 import { FinancePage } from './pages/FinancePage';
 import { SalariesPage } from './pages/SalariesPage';
 import { SetupPage } from './pages/SetupPage';
-// Dev-only design-system gallery. Not in the sidebar; reachable at #/components.
-import { ComponentsPage } from './pages/ComponentsPage';
+// Dev-only design-system gallery (it shows Sof foyda, COGS), reachable at #/components. `import.meta.env.DEV` is a
+// build-time constant: in a production build the branch is dead code, so the page and its chunk are not emitted.
+const ComponentsPage = import.meta.env.DEV
+  ? lazy(() => import('./pages/ComponentsPage').then((m) => ({ default: m.ComponentsPage })))
+  : null;
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -46,7 +50,9 @@ function AuthedRoutes() {
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/components" element={<ComponentsPage />} />
+        {ComponentsPage ? (
+          <Route path="/components" element={<Suspense fallback={null}><ComponentsPage /></Suspense>} />
+        ) : null}
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </AppShell>

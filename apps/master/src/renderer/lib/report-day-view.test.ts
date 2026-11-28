@@ -94,12 +94,12 @@ describe('grandSummaryGroups', () => {
       ['Kirim', '110000', undefined], ['Nasiyaga sotildi', '24000', "Kirim emas: hali to'lanmagan"],
     ]);
   });
-  it('Chiqim: Naqd + Karta = Chiqim, then the categories; Kiritilgan and Bekor qilingan are a muted note, not rows', () => {
+  it('Chiqim: the parts, then Chiqim, then Shundan naqd / Shundan karta; Kiritilgan and Bekor qilingan are a muted note, not rows', () => {
     const g = groups.find((x) => x.title === 'Chiqim')!;
     expect(g.rows.map((x) => [x.label, x.value])).toEqual([
-      ['Naqd', '30000'], ['Karta', '20000'], ['Chiqim', '50000'], ['  • Operatsion', '50000'],
+      ['  • Operatsion', '50000'], ['Chiqim', '50000'], ['Shundan naqd', '30000'], ['Shundan karta', '20000'],
     ]);
-    expect(Number(g.rows[0]!.value) + Number(g.rows[1]!.value)).toBe(Number(g.rows[2]!.value));
+    expect(Number(g.rows[2]!.value) + Number(g.rows[3]!.value)).toBe(Number(g.rows[1]!.value));
     expect(g.note).toBe(`Kiritilgan 55${NB}000, shu kun bekor qilingan 5${NB}000`);
   });
   it('Nasiya holati renames the repaid line; Yakuniy natija ends Foyda then Kassa (cash only)', () => {
@@ -122,13 +122,13 @@ describe('a payout day', () => {
     },
   } as unknown as DailyReport;
 
-  it('Yakuniy hisobot lists Ofitsiantlarga berildi among the parts of Chiqim, after the total, and the parts add up', () => {
+  it('Yakuniy hisobot lists Ofitsiantlarga berildi among the parts of Chiqim, before the total, and the parts add up', () => {
     const g = grandSummaryGroups(paid).find((x) => x.title === 'Chiqim')!;
     expect(g.rows.map((x) => [x.label, x.value])).toEqual([
-      ['Naqd', '75000'], ['Karta', '20000'], ['Chiqim', '95000'], ['  • Operatsion', '50000'], ['  • Ofitsiantlarga berildi', '45000'],
+      ['  • Operatsion', '50000'], ['  • Ofitsiantlarga berildi', '45000'], ['Chiqim', '95000'], ['Shundan naqd', '75000'], ['Shundan karta', '20000'],
     ]);
-    expect(n(g.rows[3]!.value) + n(g.rows[4]!.value)).toBe(n(g.rows[2]!.value));
     expect(n(g.rows[0]!.value) + n(g.rows[1]!.value)).toBe(n(g.rows[2]!.value));
+    expect(n(g.rows[3]!.value) + n(g.rows[4]!.value)).toBe(n(g.rows[2]!.value));
   });
 
   it('the muted note names the payouts too: Kiritilgan - Bekor + payouts = Chiqim', () => {

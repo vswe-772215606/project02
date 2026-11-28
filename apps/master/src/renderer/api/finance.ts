@@ -156,6 +156,8 @@ export type FinanceDaily = {
     /** The row is an avans, or the undo of one: it is Chiqim, never Xarajat. */
     isAvans: boolean;
   }>;
+  /** The Avans block's total, each avans at what it counts (0 when undone the same day). */
+  avansTotal: string;
   operatingExpensesTotal: {
     count: number;
     gross: string;

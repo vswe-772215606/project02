@@ -184,6 +184,11 @@ describe('Waiter pay', () => {
     for (const [name, msg, total] of [['bugun', daily, 45000], ['umumiy', summary, 45000], ['oylik', monthly, 55000]] as const) {
       expect(amount(msg, 'Ofitsiantlarga berildi'), name).toBe(total);
       expect(amount(msg, 'Chiqim'), name).toBe(total);
+      // /bugun and /oylik show payouts as their own marked line, never a lone bullet under Chiqim or Naqd.
+      if (name !== 'umumiy') {
+        expect(msg, name).toContain("so'm (Chiqim ichida)");
+        expect(msg, name).not.toContain('• Ofitsiantlarga berildi');
+      }
     }
   });
 

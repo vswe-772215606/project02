@@ -451,6 +451,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
     mealSalesByCategory: [],
     mealSalesTotal: { qty: 0, revenue: '0', cogs: '0', profit: '0' },
     operatingExpenses: [],
+    avansTotal: '0',
     operatingExpensesTotal: { count: 0, gross: String(d.operating), operating: String(d.operating) },
     writeOffs: [],
     ingredientPurchases: [],
@@ -563,6 +564,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       operating: e.repayable ? '0' : e.status === 'REVERSAL' ? `-${e.amount}` : e.amount,
       isAvans: e.repayable,
     })),
+    avansTotal: String(pendingRepayable), // the one open avans (x-10), given today and not undone
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),

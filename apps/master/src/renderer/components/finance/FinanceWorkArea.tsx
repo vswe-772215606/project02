@@ -18,6 +18,7 @@ const EXPENSE_COLUMNS = '1fr 170px 130px';
 const DEBT_COLUMNS = '1fr 140px';
 
 const CANCELLED_CHIP: { tone: ChipTone; label: string } = { tone: 'inert', label: 'Bekor qilingan' };
+const UNDONE_LATER_CHIP: { tone: ChipTone; label: string } = { tone: 'inert', label: 'Keyin bekor qilingan' };
 const REPAY_CHIP: Record<FinanceDaily['operatingExpenses'][number]['repayStatus'], { tone: ChipTone; label: string } | null> = {
   NOT_REPAYABLE: null,
   PENDING: { tone: 'live', label: 'Kutilmoqda' },
@@ -182,8 +183,8 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
               <span className="text-[13px] text-muted-foreground">{formatDateTime(purchase.occurredAt)}</span>
               <span className="min-w-0 truncate">
                 <span className={purchase.cancelled ? 'line-through' : undefined}>{purchase.reason}</span>
-                {purchase.paymentMethod === 'CARD' || purchase.cancelled ? (
-                  <RowSub>{[purchase.paymentMethod === 'CARD' ? 'Karta' : null, purchase.cancelled ? 'Bekor qilingan' : null].filter(Boolean).join(' · ')}</RowSub>
+                {purchase.paymentMethod === 'CARD' || purchase.cancelled || purchase.earlierDayUndo ? (
+                  <RowSub>{[purchase.paymentMethod === 'CARD' ? 'Karta' : null, purchase.cancelled ? 'Bekor qilingan' : null, purchase.earlierDayUndo ? 'Oldingi kun yozuvi bekor qilingan' : null].filter(Boolean).join(' · ')}</RowSub>
                 ) : null}
               </span>
               <RowMoney>{formatMoney(purchase.amount)}</RowMoney>
@@ -195,14 +196,18 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
             </span>
             <RowMoney>{formatMoney(xaridi.total)}</RowMoney>
           </Row>
-          <Row columns={PURCHASE_COLUMNS}>
-            <span className="col-span-2 pl-4 text-muted-foreground">Shundan naqd</span>
-            <RowMoney className="text-muted-foreground">{formatMoney(xaridi.naqd)}</RowMoney>
-          </Row>
-          <Row columns={PURCHASE_COLUMNS}>
-            <span className="col-span-2 pl-4 text-muted-foreground">Shundan karta</span>
-            <RowMoney className="text-muted-foreground">{formatMoney(xaridi.karta)}</RowMoney>
-          </Row>
+          {xaridi.showSplit ? (
+            <>
+              <Row columns={PURCHASE_COLUMNS}>
+                <span className="col-span-2 pl-4 text-muted-foreground">Shundan naqd</span>
+                <RowMoney className="text-muted-foreground">{formatMoney(xaridi.naqd)}</RowMoney>
+              </Row>
+              <Row columns={PURCHASE_COLUMNS}>
+                <span className="col-span-2 pl-4 text-muted-foreground">Shundan karta</span>
+                <RowMoney className="text-muted-foreground">{formatMoney(xaridi.karta)}</RowMoney>
+              </Row>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -261,7 +266,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
             <span className="text-right">Summa</span>
           </RowHeader>
           {xarajat.avansRows.map((a) => {
-            const chip = a.status === 'CANCELLED' ? CANCELLED_CHIP : REPAY_CHIP[a.status];
+            const chip = a.status === 'CANCELLED' ? CANCELLED_CHIP : a.status === 'UNDONE_LATER' ? UNDONE_LATER_CHIP : REPAY_CHIP[a.status];
             return (
               <Row key={a.id} columns={EXPENSE_COLUMNS}>
                 <span className="min-w-0 truncate">

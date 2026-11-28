@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow, foodPurchasesBlock, tannarxsizLine, type XarajatExpense } from './day-money-view';
+import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow, foodPurchasesBlock, outTone, tannarxsizLine, type XarajatExpense } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -102,6 +102,7 @@ describe('xarajatSection', () => {
   it('a write-off partly paid later: the amount is the loss now, the sub-line the 100 000 written off', () => {
     const s = xarajatSection({
       money: { ...day, xarajat: '90000' },
+      avansTotal: '0',
       operatingExpenses: [exp({ amount: '30000', operating: '30000' })],
       writeOffs: [{ ...wo('NASIYA', 'd1', 'Karim aka', '60000'), writtenOffAmount: '100000' }],
     });
@@ -113,6 +114,7 @@ describe('xarajatSection', () => {
   it('the walkthrough write-off day: one expense row 30 000 plus the nasiya loss 100 000 add up to Xarajat 130 000', () => {
     const s = xarajatSection({
       money: { ...day, xarajat: '130000' },
+      avansTotal: '0',
       operatingExpenses: [exp({ amount: '30000', operating: '30000' })],
       writeOffs: [wo('NASIYA', 'd1', 'Karim aka', '100000')],
     });
@@ -128,6 +130,7 @@ describe('xarajatSection', () => {
     const avans = exp({ id: 'av', reason: 'Oshpazga avans', amount: '200000', operating: '0', repayable: true, repayStatus: 'WRITTEN_OFF', isAvans: true });
     const s = xarajatSection({
       money: { ...day, xarajat: '230000' },
+      avansTotal: '200000', // the server's block total, read
       operatingExpenses: [exp({ amount: '30000', operating: '30000' }), avans],
       writeOffs: [wo('AVANS', 'av', 'Oshpazga avans', '200000')],
     });
@@ -142,7 +145,7 @@ describe('xarajatSection', () => {
   it('an avans cancelled the same day is one Bekor qilingan row in the avans block and counts 0 in its total', () => {
     const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
     const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, reversedExpenseId: 'a' });
-    const s = xarajatSection({ money: { ...day, xarajat: '0' }, operatingExpenses: [a, ar], writeOffs: [] });
+    const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '0', operatingExpenses: [a, ar], writeOffs: [] });
     expect(s.rows).toEqual([]);
     // C6: the row shows what it counts, 0, like the same-day cancelled expense row; rows add up to the total.
     expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '0', 'CANCELLED']]);
@@ -152,8 +155,9 @@ describe('xarajatSection', () => {
 
   it('an avans undone on a later day still counts in full today (the money did leave), and its row says so', () => {
     const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
-    const s = xarajatSection({ money: { ...day, xarajat: '0' }, operatingExpenses: [a], writeOffs: [] });
-    expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '90000', 'CANCELLED']]);
+    const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '90000', operatingExpenses: [a], writeOffs: [] });
+    // m4: undone on a later day, so the row is not struck and says Keyin bekor qilingan; the row and the total agree.
+    expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '90000', 'UNDONE_LATER']]);
     expect(s.avansTotal).toBe('90000');
   });
 
@@ -161,7 +165,7 @@ describe('xarajatSection', () => {
     const e = exp({ id: 'x', reason: 'Taksi', amount: '20000', operating: '20000', status: 'REVERSED' });
     const er = exp({ id: 'xr', reason: 'REVERSAL: Taksi', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'x' });
     const gaz = exp({ id: 'g', reason: 'Gaz', amount: '30000', operating: '30000' });
-    const s = xarajatSection({ money: { ...day, xarajat: '30000' }, operatingExpenses: [e, er, gaz], writeOffs: [] });
+    const s = xarajatSection({ money: { ...day, xarajat: '30000' }, avansTotal: '0', operatingExpenses: [e, er, gaz], writeOffs: [] });
     expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['x', '0', true], ['g', '30000', false]]);
     expect(s.count).toBe(2);
     expect(sum(s.rows.map((r) => r.amount))).toBe(30000);
@@ -169,12 +173,12 @@ describe('xarajatSection', () => {
 
   it("an undo of an earlier day's expense is shown at its own contribution (-amount), not hidden", () => {
     const er = exp({ id: 'xr', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'old' });
-    const s = xarajatSection({ money: { ...day, xarajat: '-20000' }, operatingExpenses: [er], writeOffs: [] });
+    const s = xarajatSection({ money: { ...day, xarajat: '-20000' }, avansTotal: '0', operatingExpenses: [er], writeOffs: [] });
     expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['xr', '-20000', false]]);
   });
 
   it('a day with nothing has no rows and no avans block', () => {
-    expect(xarajatSection({ money: day, operatingExpenses: [], writeOffs: [] })).toEqual({
+    expect(xarajatSection({ money: day, avansTotal: '0', operatingExpenses: [], writeOffs: [] })).toEqual({
       rows: [], writeOffRows: [], total: '40000', count: 0, avansRows: [], avansTotal: '0',
     });
   });
@@ -225,9 +229,17 @@ describe('foodPurchasesBlock', () => {
 
   it('folds a same-day undo into one cancelled row at 0; rows add up to the total, naqd and karta are read, not added', () => {
     const b = foodPurchasesBlock(fp)!;
-    expect(b.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['a', '15000', false], ['b', '5000', false], ['c', '0', true], ['d', '0', true]]);
+    expect(b.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['a', '15000', false], ['b', '5000', false], ['c', '0', true], ['d', '0', false]]);
     expect(b.rows.reduce((s, r) => s + Number(r.amount), 0)).toBe(Number(b.total));
     expect({ total: b.total, naqd: b.naqd, karta: b.karta, count: b.count }).toEqual({ total: '20000', naqd: '15000', karta: '5000', count: 4 });
+  });
+
+  it("an earlier day's undo counts 0, is not struck as a purchase of this day, and a day paid all in cash has no naqd/karta pair", () => {
+    const b = foodPurchasesBlock(fp)!;
+    expect(b.rows.map((r) => [r.id, r.cancelled, r.earlierDayUndo])).toEqual([['a', false, false], ['b', false, false], ['c', true, false], ['d', false, true]]);
+    expect(b.showSplit).toBe(true);
+    const cash = foodPurchasesBlock({ items: [item('a', 'Piyoz', '15000', '15000', 'ACTIVE')], total: '15000', naqd: '15000', karta: '0' })!;
+    expect(cash.showSplit).toBe(false);
   });
 });
 
@@ -237,6 +249,13 @@ describe('tannarxsizLine', () => {
     const l = tannarxsizLine(3)!;
     expect(l.label).toBe('Tan narxsiz taomlar: 3');
     expect(l.to).toBe('/ombor?filter=tannarx');
-    expect(l.note).toContain('tan narx 0');
+    expect(l.note).toBe("Bu taomlar sotilganda tan narx 0 deb olinadi, shuning uchun kunlik Foyda haqiqatdan katta ko'rinadi.");
+  });
+});
+
+describe('outTone', () => {
+  it('follows the sign signedOut prints: owed for a minus, settled for a plus, none at zero', () => {
+    expect([outTone('30000'), outTone('-5000'), outTone('0')]).toEqual(['text-owed', 'text-settled', undefined]);
+    expect([signedOut('30000'), signedOut('-5000')].map((v) => v[0])).toEqual(['-', '+']);
   });
 });

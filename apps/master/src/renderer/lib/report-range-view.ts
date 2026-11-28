@@ -78,10 +78,9 @@ export type RangeCashView = {
   /** The parts of Chiqim (same-rule categories, then Ofitsiantlarga berildi), Chiqim, then its Shundan naqd / Shundan karta split. */
   chiqim: RowSpec[];
   kassa: { label: string; value: string; tone: 'good' | 'danger' | 'neutral' };
-  karta: string;
 };
 
-/** Kirim va chiqim for a range. Kassa is the cash alone; Karta is its own muted line. */
+/** Kirim va chiqim for a range. Kassa is the cash alone; the card figures are Karta sotuv and Shundan karta. */
 export function rangeCashView(report: SummaryReport): RangeCashView {
   const m = report.money;
   const kassa = Number(m.kassa);
@@ -101,6 +100,5 @@ export function rangeCashView(report: SummaryReport): RangeCashView {
       { label: 'Shundan karta', value: m.chiqim.karta, tone: 'muted' },
     ],
     kassa: { label: 'Kassa', value: signedKassa(m.kassa), tone: kassa > 0 ? 'good' : kassa < 0 ? 'danger' : 'neutral' },
-    karta: `Karta: kirim ${formatMoney(m.kirim.karta)} · chiqim ${formatMoney(m.chiqim.karta)}`,
   };
 }

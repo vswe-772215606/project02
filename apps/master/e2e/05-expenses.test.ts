@@ -527,3 +527,59 @@ describe('An avans return is booked now', () => {
     expect(env.svc.time.tradingDayOf(stored!.receivedAt)).toBe(D6);
   });
 });
+
+// Mahsulot xaridi as the expense form sends it (kind FOOD_PURCHASE, no category), and an old cross-day undo row.
+describe('Mahsulot xaridi block', () => {
+  const D7 = '2026-10-07';
+  const D8 = '2026-10-08';
+  let originalId = '';
+
+  it('a bazaar purchase entered the way the form sends it lands in the block: Chiqim and Kassa move, Xarajat and Foyda do not', async () => {
+    setClock(at(`${D7}T10:00`));
+    await w.relogin();
+    const before = await w.admin.get(`/api/finance/daily?date=${D7}`);
+    // Hand computation, a day with no sale: a 30 000 naqd purchase raises Chiqim naqd by 30 000 and lowers Kassa
+    // (naqd Kirim 0 - naqd Chiqim 30 000) by 30 000; it is tan narx when the dish sells, so Xarajat and Foyda stay.
+    const row = await w.admin.post('/api/expenses', { amount: 30000, reason: 'Bozor: sabzi', kind: 'FOOD_PURCHASE' });
+    originalId = row.id;
+    const after = await w.admin.get(`/api/finance/daily?date=${D7}`);
+    const fp = after.foodPurchases;
+    expect(fp.items.filter((i: any) => i.id === row.id).map((i: any) => [i.reason, i.amount, i.counted])).toEqual([['Bozor: sabzi', '30000', '30000']]);
+    expect(n(fp.total) - n(before.foodPurchases.total)).toBe(30000);
+    expect(fp.naqd).toBe(after.outflow.cashOutNaqdIngredient);
+    expect({
+      xarajat: n(after.money.xarajat) - n(before.money.xarajat),
+      foyda: n(after.money.foyda) - n(before.money.foyda),
+      chiqimNaqd: n(after.money.chiqim.naqd) - n(before.money.chiqim.naqd),
+      kassa: n(after.money.kassa) - n(before.money.kassa),
+    }).toEqual({ xarajat: 0, foyda: 0, chiqimNaqd: 30000, kassa: -30000 });
+  });
+
+  it('[m5] the Avans block total is sent by the server: a given avans counts in full', async () => {
+    setClock(at(`${D7}T11:00`));
+    const before = await w.admin.get(`/api/finance/daily?date=${D7}`);
+    await w.admin.post('/api/expenses', { amount: 40000, reason: 'Avans: blok jami', repayable: true });
+    const after = await w.admin.get(`/api/finance/daily?date=${D7}`);
+    expect(n(after.avansTotal) - n(before.avansTotal)).toBe(40000);
+  });
+
+  it("an undo row dated the day after its original (old databases hold such rows) counts 0 in the block", async () => {
+    const user = await env.prisma.user.findFirstOrThrow();
+    const original = await env.prisma.expense.findUniqueOrThrow({ where: { id: originalId } });
+    // The API can no longer create this row; it is inserted as an old database holds it: stamped on D8, original on D7.
+    const reversal = await env.prisma.expense.create({
+      data: {
+        categoryId: original.categoryId, amount: original.amount, reason: `REVERSAL: ${original.reason}`, note: 'Eski yozuv',
+        occurredAt: at(`${D8}T10:00`), status: 'REVERSAL', paymentMethod: original.paymentMethod,
+        reversedExpenseId: original.id, createdById: user.id,
+      },
+    });
+    setClock(at(`${D8}T12:00`));
+    await w.relogin();
+    const day = await w.admin.get(`/api/finance/daily?date=${D8}`);
+    const fp = day.foodPurchases;
+    // Its day holds no purchase: the block's total, naqd and karta are 0 and the row is listed at counted 0.
+    expect(fp.items.map((i: any) => [i.id, i.counted])).toEqual([[reversal.id, '0']]);
+    expect([fp.total, fp.naqd, fp.karta]).toEqual(['0', '0', '0']);
+  });
+});

@@ -57,7 +57,7 @@ const chiqimNote = (report: DailyReport): string => {
   return Number(payouts) !== 0 ? `${base}, ofitsiantlarga berildi ${formatMoney(payouts)}` : base;
 };
 
-/** The parts of Chiqim listed under it: the day's expense categories and, on a payout day, Ofitsiantlarga berildi. */
+/** The parts of Chiqim listed above it: the day's expense categories and, on a payout day, Ofitsiantlarga berildi. */
 function chiqimBullets(report: DailyReport): RowSpec[] {
   const payouts = report.ledger.outflow.waiterPayouts;
   return [
@@ -121,11 +121,12 @@ export function grandSummaryGroups(report: DailyReport): Group[] {
     { label: 'Nasiyaga sotildi', value: report.sales.debtSales, tone: 'warn', hint: "Kirim emas: hali to'lanmagan" },
   ];
 
+  // The parts, then Chiqim, then the same total split by payment method: the order of the range card and the PDF block.
   const chiqim: RowSpec[] = [
-    { label: 'Naqd', value: m.chiqim.naqd },
-    { label: 'Karta', value: m.chiqim.karta },
-    { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold', tone: 'expense' },
     ...chiqimBullets(report),
+    { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold', tone: 'expense' },
+    { label: 'Shundan naqd', value: m.chiqim.naqd, tone: 'muted' },
+    { label: 'Shundan karta', value: m.chiqim.karta, tone: 'muted' },
   ];
 
   const nasiya: RowSpec[] = [

@@ -272,6 +272,19 @@ export const financeService = {
         operating: operatingExpenseSummary.rowContributions[e.id]?.operating ?? '0',
         isAvans: operatingExpenseSummary.rowContributions[e.id]?.isAvans ?? false,
       })),
+      // The Avans block's total: each avans row at what it counts (its full amount, or 0 when it was undone the same day,
+      // as the Xarajat rows do), summed over the same rows and rule the panel lists.
+      avansTotal: (() => {
+        const rows = operatingExpenseSummary.items;
+        const ids = new Set(rows.map((r) => r.id));
+        const undoneToday = new Set(rows.filter((r) => r.status === 'REVERSAL' && r.reversedExpenseId && ids.has(r.reversedExpenseId)).map((r) => r.reversedExpenseId as string));
+        return decStr(rows.reduce((sum, r) => {
+          const avans = operatingExpenseSummary.rowContributions[r.id]?.isAvans ?? false;
+          const folded = r.status === 'REVERSAL' && r.reversedExpenseId !== null && ids.has(r.reversedExpenseId);
+          const counts = r.status === 'ACTIVE' || (r.status === 'REVERSED' && !undoneToday.has(r.id));
+          return avans && !folded && counts ? sum.plus(r.amount) : sum;
+        }, new Prisma.Decimal(0)));
+      })(),
       operatingExpensesTotal: {
         count: operatingExpenseSummary.items.length,
         gross: operatingExpenseSummary.totals.gross,
