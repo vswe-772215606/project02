@@ -5,7 +5,7 @@ import { requireRole } from '../middleware/requireRole';
 
 export const reportsRouter = Router();
 
-reportsRouter.use(requireAuth, requireRole('OWNER'));
+reportsRouter.use(requireAuth, requireRole(['ADMIN', 'OWNER']));
 
 reportsRouter.get('/daily', reportsController.daily);
 reportsRouter.get('/monthly', reportsController.monthly);

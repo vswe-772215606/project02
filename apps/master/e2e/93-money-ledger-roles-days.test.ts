@@ -733,14 +733,14 @@ describe('Roles', () => {
     expect(answers).toEqual(Object.fromEntries(FORBIDDEN_FOR_WAITER.map((p) => [p, '403 FORBIDDEN'])));
   });
 
-  it('ADMIN: the owner reports are 403; Kunlik moliya is 200 and carries profit (D18 — ADMIN may see profit)', async () => {
+  it('ADMIN: Hisobot is 200 (D22); Kunlik moliya is 200 and carries profit (D18 — ADMIN may see profit)', async () => {
     const forbidden = [`/api/reports/daily?date=${D}`, `/api/reports/monthly?month=${OCT}`, `/api/reports/summary?from=${D}&to=${D}`];
     const answers: Record<string, string> = {};
     for (const path of forbidden) {
       const r = await w.admin.call('GET', path);
       answers[path] = `${r.status} ${r.body?.error?.code ?? ''}`.trim();
     }
-    expect.soft(answers).toEqual(Object.fromEntries(forbidden.map((p) => [p, '403 FORBIDDEN'])));
+    expect.soft(answers).toEqual(Object.fromEntries(forbidden.map((p) => [p, '200'])));
     const daily = await w.admin.call('GET', `/api/finance/daily?date=${D}`);
     expect.soft({ status: daily.status, profit: daily.body?.pnl?.profit, ledgerProfit: daily.body?.ledger?.pnl?.profit })
       .toEqual({ status: 200, profit: (await ledger(D)).pnl.profit, ledgerProfit: (await ledger(D)).pnl.profit });
