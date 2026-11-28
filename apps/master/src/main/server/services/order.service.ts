@@ -12,6 +12,7 @@ import { orderRepo } from '../repositories/order.repo';
 import { paymentRepo } from '../repositories/payment.repo';
 import { tableRepo } from '../repositories/table.repo';
 import { localDayRange } from '../lib/time';
+import { STALE_DRAFT_REASON } from '../lib/stale-draft';
 import { auditService } from './audit.service';
 import { billingService } from './billing.service';
 import { debtService } from './debt.service';
@@ -28,7 +29,7 @@ type OrderWithDetails = NonNullable<Awaited<ReturnType<typeof orderRepo.findById
 
 const ACTIVE_ORDER_STATUSES = [OrderStatus.DRAFT, OrderStatus.SENT] as const;
 
-export const STALE_DRAFT_REASON = 'Avtomatik bekor qilindi: 12 soat yuborilmadi';
+export { STALE_DRAFT_REASON };
 
 function decimalToInt(value: Prisma.Decimal | string | number | null | undefined): number {
   if (value === null || value === undefined) {

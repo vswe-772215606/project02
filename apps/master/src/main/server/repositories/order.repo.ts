@@ -3,10 +3,6 @@ import { getPrisma } from '../lib/prisma';
 
 type Tx = Prisma.TransactionClient;
 
-function statusFilter(expectedFrom: OrderStatus | OrderStatus[]) {
-  return Array.isArray(expectedFrom) ? { in: expectedFrom } : expectedFrom;
-}
-
 const LIST_INCLUDE = {
   lines: {
     // `kind` only, deliberately NOT a full `include: { menuItem: true }`.
@@ -155,39 +151,6 @@ export const orderRepo = {
       where: { status, ...bucket },
       include: LIST_INCLUDE,
       orderBy: { createdAt: 'desc' },
-    });
-  },
-
-  async setStatus(
-    id: string,
-    status: OrderStatus,
-    expectedFrom?: OrderStatus | OrderStatus[],
-    tx?: Tx,
-  ) {
-    const client = tx ?? getPrisma();
-
-    if (expectedFrom) {
-      const result = await client.order.updateMany({
-        where: {
-          id,
-          status: statusFilter(expectedFrom),
-        },
-        data: { status },
-      });
-
-      if (result.count === 0) {
-        return null;
-      }
-    } else {
-      await client.order.update({
-        where: { id },
-        data: { status },
-      });
-    }
-
-    return client.order.findUnique({ 
-      where: { id },
-      include: LIST_INCLUDE 
     });
   },
 

@@ -1,3 +1,4 @@
+import { staleDraftCutoff } from './stale-draft';
 import { orderRepo } from '../repositories/order.repo';
 import { financeReportService } from '../services/finance-report.service';
 import { orderService } from '../services/order.service';
@@ -7,7 +8,7 @@ let financeInterval: NodeJS.Timeout | null = null;
 
 export async function runDraftCleanup(): Promise<void> {
   try {
-    const cutoff = new Date(Date.now() - 12 * 60 * 60 * 1000);
+    const cutoff = staleDraftCutoff(new Date());
     const staleIds = await orderRepo.listStaleDraftIds(cutoff);
     let canceled = 0;
     for (const id of staleIds) {
