@@ -295,10 +295,6 @@ function table(
   doc.moveDown(0.6);
 }
 
-function sumStrings(values: string[]): number {
-  return values.reduce((s, v) => s + Number(v || '0'), 0);
-}
-
 // ─── The main report ──────────────────────────────────────────────────
 
 export async function generateDailyReportPdf(opts: {
@@ -457,9 +453,9 @@ export async function generateDailyReportPdf(opts: {
       {
         footerRow: [
           `JAMI (${data.perWaiter.length} ofitsiant)`,
-          `${data.perWaiter.reduce((s, w) => s + w.orders, 0)} ta`,
-          fmtUZSDecimal(sumStrings(data.perWaiter.map((w) => w.revenue))),
-          fmtUZSDecimal(sumStrings(data.perWaiter.map((w) => w.serviceEarned))),
+          `${data.perWaiterTotals.orders} ta`,
+          fmtUZSDecimal(data.perWaiterTotals.revenue),
+          fmtUZSDecimal(data.perWaiterTotals.serviceEarned),
           '',
         ],
       },
@@ -472,8 +468,8 @@ export async function generateDailyReportPdf(opts: {
   // ─── 7. Taomlar bo'yicha sotuv ───────────────────────────────────
   doc.addPage();
   const dish = dishTable(data.mealSales, data.ledger.sales, {
-    qty: data.mealSales.reduce((s, m) => s + m.qtyOrdered, 0),
-    orders: data.mealSales.reduce((s, m) => s + m.ordersCount, 0),
+    qty: data.mealSalesTotals.qty,
+    orders: data.mealSalesTotals.ordersCount,
   });
   sectionTitle(doc, dish.title, dish.subtitle);
   if (data.mealSales.length > 0) {

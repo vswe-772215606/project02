@@ -247,6 +247,8 @@ export interface DailyReport {
     revenue: string;
     serviceEarned: string;
   }>;
+  /** Footer of the waiter table, summed by the server from the same rows. */
+  perWaiterTotals: { orders: number; revenue: string; serviceEarned: string };
   cancellations: Array<{
     orderId: string;
     canceledAt: string;
@@ -281,6 +283,8 @@ export interface DailyReport {
     grossSales: string;
     avgPerOrder: string;
   }>;
+  /** Footer of the dish table, summed by the server from the same rows. */
+  mealSalesTotals: { qty: number; ordersCount: number; gross: string };
   debtLedger: Array<{
     debtId: string;
     openedAt: string;

@@ -1,21 +1,14 @@
-import { useMemo } from 'react';
 import type { DailyReport } from '@/api/reports';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { FieldLabel, RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { Section, sumMoney } from './report-helpers';
+import { Section } from './report-helpers';
 
 type MealRow = DailyReport['mealSales'][number];
 
 export function MealSalesSection({ report }: { report: DailyReport }) {
-  const totals = useMemo(
-    () => ({
-      qty: report.mealSales.reduce((s, m) => s + m.qtyOrdered, 0),
-      gross: sumMoney(report.mealSales.map((m) => m.grossSales)),
-      ordersCount: report.mealSales.reduce((s, m) => s + m.ordersCount, 0),
-    }),
-    [report.mealSales],
-  );
+  // Footer figures come from the server (summed from these same rows).
+  const totals = report.mealSalesTotals;
 
   const columns: DataTableColumn<MealRow>[] = [
     {

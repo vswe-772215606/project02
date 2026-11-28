@@ -1,21 +1,14 @@
-import { useMemo } from 'react';
 import type { DailyReport } from '@/api/reports';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { FieldLabel, RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { Section, sumMoney } from './report-helpers';
+import { Section } from './report-helpers';
 
 type WaiterRow = DailyReport['perWaiter'][number];
 
 export function PerWaiterSection({ report }: { report: DailyReport }) {
-  const totals = useMemo(
-    () => ({
-      orders: report.perWaiter.reduce((s, w) => s + w.orders, 0),
-      revenue: sumMoney(report.perWaiter.map((w) => w.revenue)),
-      service: sumMoney(report.perWaiter.map((w) => w.serviceEarned)),
-    }),
-    [report.perWaiter],
-  );
+  // Footer figures come from the server (summed from these same rows).
+  const totals = report.perWaiterTotals;
 
   const columns: DataTableColumn<WaiterRow>[] = [
     {
@@ -69,7 +62,7 @@ export function PerWaiterSection({ report }: { report: DailyReport }) {
           <Totaled label="Ofitsiantlar" value={`${report.perWaiter.length} ta`} />
           <Totaled label="Buyurtmalar" value={`${totals.orders} ta`} />
           <Totaled label="Jami sotuv" value={formatMoney(totals.revenue)} bold />
-          <Totaled label="Jami xizmat haqi" value={formatMoney(totals.service)} />
+          <Totaled label="Jami xizmat haqi" value={formatMoney(totals.serviceEarned)} />
         </div>
       )}
     </Section>

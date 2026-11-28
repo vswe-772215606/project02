@@ -32,6 +32,13 @@ describe('money.foyda is pnl.profit when the day cost ends in .5', () => {
     expect({ profit: L.pnl.profit, foyda: L.money.foyda }).toEqual({ profit: '20000', foyda: '20000' });
   });
 
+  it('day: money.tanNarx is the cost that makes Sotuv - Tan narx - Xarajat = Foyda (25 000), while pnl.cogs keeps the rounded 25 001', async () => {
+    const L = await env.svc.reports.dailyLedger(D);
+    const m = L.money;
+    expect({ tanNarx: m.tanNarx, cogs: L.pnl.cogs, xarajat: m.xarajat }).toEqual({ tanNarx: '25000', cogs: '25001', xarajat: '0' });
+    expect(Number(m.sotuv) - Number(m.tanNarx) - Number(m.xarajat)).toBe(Number(m.foyda));
+  });
+
   it('month: the day row and the month total both agree', async () => {
     const m = await env.svc.reports.monthly(day());
     const row = m.daily.find((r: any) => r.date === D)!;

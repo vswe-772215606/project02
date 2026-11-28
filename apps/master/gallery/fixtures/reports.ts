@@ -41,10 +41,12 @@ function buildThinDailyReport(date: string): DailyReport {
       repayments: [], outstandingTotal: String(d.outstanding),
     },
     perWaiter: [],
+    perWaiterTotals: { orders: 0, revenue: '0', serviceEarned: '0' },
     cancellations: [],
     ledger,
     ordersTable: [],
     mealSales: [],
+    mealSalesTotals: { qty: 0, ordersCount: 0, gross: '0' },
     debtLedger: [],
     debtLedgerTotals: { original: '0', repaidToday: '0', totalRepaid: '0', remaining: '0' },
   };
@@ -203,12 +205,23 @@ function buildDailyReport(date: string): DailyReport {
       outstandingTotal: String(f.lifetimeOutstandingDebt),
     },
     perWaiter: ledger.perWaiter,
+    // The server sums the rows once; the fixture does the same so the footer reads a payload figure.
+    perWaiterTotals: {
+      orders: ledger.perWaiter.reduce((s, w) => s + w.orders, 0),
+      revenue: String(ledger.perWaiter.reduce((s, w) => s + Number(w.revenue), 0)),
+      serviceEarned: String(ledger.perWaiter.reduce((s, w) => s + Number(w.serviceEarned), 0)),
+    },
     cancellations: f.canceledToday.map((o) => ({
       orderId: o.id, canceledAt: o.canceledAt ?? o.createdAt, canceledBy: o.waiter?.fullName ?? '—', reason: o.cancelReason ?? '',
     })),
     ledger,
     ordersTable,
     mealSales,
+    mealSalesTotals: {
+      qty: mealSales.reduce((s, m) => s + m.qtyOrdered, 0),
+      ordersCount: mealSales.reduce((s, m) => s + m.ordersCount, 0),
+      gross: String(mealSales.reduce((s, m) => s + Number(m.grossSales), 0)),
+    },
     debtLedger,
     // The server sums the ledger once; the fixture does the same so the tile reads a payload figure.
     debtLedgerTotals: {

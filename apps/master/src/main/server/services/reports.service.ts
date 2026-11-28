@@ -7,6 +7,7 @@ import { expenseContribution } from '../lib/expense-contribution';
 import { reversalOffsetsCashOut } from '../lib/reversal-day';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { debtLedgerTotals } from '../lib/debt-ledger-totals';
+import { mealSalesTotals, perWaiterTotals } from '../lib/report-row-totals';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { debtRepo } from '../repositories/debt.repo';
@@ -329,6 +330,7 @@ export const reportsService = {
     // ordersTable joined view: closed + canceled, sorted by terminal
     // moment (closedAt / canceledAt) so the renderer can show a
     // single sortable list.
+    const mealSales = buildMealSales(closedOrders);
     const ordersTable = [
       ...buildOrdersTable(closedOrders, 'CLOSED'),
       ...buildOrdersTable(canceledOrders, 'CANCELED'),
@@ -410,6 +412,7 @@ export const reportsService = {
         outstandingTotal: ledger.debt.outstandingAsOfEod,
       },
       perWaiter: ledger.perWaiter,
+      perWaiterTotals: perWaiterTotals(ledger.perWaiter),
       cancellations: ledger.incidents.cancellations.map((row) => ({
         orderId: row.orderId,
         canceledAt: row.canceledAt,
@@ -419,7 +422,8 @@ export const reportsService = {
         reason: row.reason,
       })),
       ordersTable,
-      mealSales: buildMealSales(closedOrders),
+      mealSales,
+      mealSalesTotals: mealSalesTotals(mealSales),
       debtLedger,
       debtLedgerTotals: debtLedgerTotals(debtLedger),
       // Canonical DTO available for migrating renderers (T10).

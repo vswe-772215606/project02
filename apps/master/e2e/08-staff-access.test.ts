@@ -103,7 +103,9 @@ describe('Waiter pay and line edits', () => {
     });
   });
 
-  it('[D8] a set added to a sent bill writes ONE row for the set, at the set\'s price', async () => {
+  // A set has no price of its own (lib/combo-price.ts: each dish at its current price x quantity), so the row's
+  // amount IS the sum of the components; this test cannot and does not tell the two apart.
+  it('[D8] a set added to a sent bill writes ONE row for the set, at the sum of its dishes\' prices', async () => {
     const combo = await w.admin.post('/api/menu/combos', {
       name: 'Osh + Choy (audit)',
       components: [{ menuItemId: w.items.osh, quantity: 1 }, { menuItemId: w.items.choy, quantity: 1 }],
