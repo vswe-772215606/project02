@@ -108,7 +108,7 @@ describe('Older data (before the 22.06.2026 fix)', () => {
 });
 
 describe('Telegram message length', () => {
-  it('[issue 37] /omborxona fits in one Telegram message (4 096 characters) with 80 counted dishes', async () => {
+  it("[issue 37] /omborxona sends 80 counted dishes in parts, each within Telegram's 4 096 characters", async () => {
     const cat = (await w.admin.get('/api/menu/categories'))[0].id;
     for (let i = 1; i <= 78; i += 1) {
       await w.admin.post('/api/menu/items', { categoryId: cat, name: `Mol go'shtli taom ${i}`, price: 30000, mode: 'COUNTED', costPrice: 12000, initialCount: 20 });
@@ -116,7 +116,13 @@ describe('Telegram message length', () => {
     }
     const { stockService } = await import('../src/main/server/services/stock.service');
     const items = await stockService.listCounted();
-    const msg = env.svc.telegram.formatStockMessage(items as any);
-    expect(msg.length, `${items.length} counted dishes → ${msg.length} characters`).toBeLessThanOrEqual(4096);
+    const messages: string[] = env.svc.telegram.formatStockMessage(items as any);
+    const all = messages.join('\n');
+    const missing = items.filter((i) => all.split(`<b>${i.name}</b>`).length !== 2).map((i) => i.name);
+    expect({
+      fits: messages.every((m) => m.length <= 4096),
+      parts: messages.length > 1,
+      missing,
+    }, `${items.length} counted dishes → ${messages.map((m) => m.length).join(' + ')} characters`).toEqual({ fits: true, parts: true, missing: [] });
   });
 });

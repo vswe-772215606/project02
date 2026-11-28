@@ -3,6 +3,8 @@ import { reportsService } from './reports.service';
 import { debtService } from './debt.service';
 import { expenseService } from './expense.service';
 import { stockService } from './stock.service';
+import { formatUZS } from '../lib/format';
+import { chunkTelegramLines } from '../lib/telegram-chunks';
 import {
   localDayKey,
   localDayRangeFor,
@@ -244,8 +246,11 @@ export const telegramBotService = {
         try {
           try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
           const items = await stockService.listCounted();
-          const message = this.formatStockMessage(items);
-          await ctx.replyWithHTML(message, mainMenu);
+          const messages = this.formatStockMessage(items);
+          for (let i = 0; i < messages.length; i += 1) {
+            const last = i === messages.length - 1;
+            await ctx.replyWithHTML(messages[i], last ? mainMenu : undefined);
+          }
         } catch (error) {
           console.error('[TelegramBot] Omborxona ma\'lumotida xatolik:', error);
           await ctx.reply('❌ Omborxona ma\'lumotini olishda xatolik yuz berdi.');
@@ -968,18 +973,18 @@ export const telegramBotService = {
    */
   formatStockMessage(
     items: Array<{ name: string; categoryName: string; stockCount: number | null; costPrice: string | null }>,
-  ): string {
+  ): string[] {
     if (items.length === 0) {
-      return '📦 <b>Omborxona</b>\n\nSanaladigan taom yo\'q.';
+      return ['📦 <b>Omborxona</b>\n\nSanaladigan taom yo\'q.'];
     }
     const sorted = [...items].sort((a, b) => (a.stockCount ?? -1) - (b.stockCount ?? -1));
     const lines = sorted.map((i) => {
       const count = i.stockCount === null ? '— (sanoq kiritilmagan)' : `${i.stockCount} porsiya`;
       const flag = i.stockCount !== null && i.stockCount <= 0 ? '⚠️ ' : '';
-      const cost = i.costPrice ? ` · tan narx ${Number(i.costPrice).toLocaleString('ru-RU')} so'm` : '';
+      const cost = i.costPrice ? ` · tan narx ${formatUZS(Number(i.costPrice))} so'm` : '';
       return `${flag}<b>${i.name}</b> (${i.categoryName}) — ${count}${cost}`;
     });
-    return `📦 <b>Omborxona qoldig'i</b>\n\n${lines.join('\n')}`;
+    return chunkTelegramLines("📦 <b>Omborxona qoldig'i</b>", lines);
   },
 
   /**
