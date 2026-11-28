@@ -123,6 +123,8 @@ enum AuditAction {
   STOCK_RESTOCKED
   STOCK_COUNT_SET
   ITEM_COST_CHANGED
+  DAY_CLOSED
+  DAY_CLOSE_CORRECTED
   DAY_CORRECTED
   ORDER_LINE_ADDED
   ORDER_LINE_CHANGED
@@ -181,6 +183,7 @@ model User {
   expensesWrittenOff    Expense[]            @relation("ExpenseWriteOff")
   expenseReturnsReceived ExpenseReturn[]     @relation("ExpenseReturnReceiver")
   stockEntries          StockEntry[]         @relation("StockEntryActor")
+  dayClosesClosed       DayClose[]           @relation("DayCloser")
 
   @@index([role])
   @@index([isActive])
@@ -806,6 +809,37 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+/// A cash count that closes a trading day (money rules D12). Only what the
+/// admin typed is the truth (opening on a first close, counted, carryOver);
+/// Kutilgan and Farq are recomputed from the ledger over [windowStart,
+/// closedAt) on every read, so a correction moves them. *AtClose keep what
+/// the screen showed when the count was saved.
+model DayClose {
+  id                   String    @id @default(cuid())
+  day                  String    @unique // trading day of closedAt, "YYYY-MM-DD"
+  windowStart          DateTime  // previous close's closedAt, or the trading day's start on a first close
+  closedAt             DateTime  // the moment of the count; the window's end
+  previousCloseId      String?   @unique // two closes can never follow the same one
+  opening              Decimal   // Ertalab kassada
+  cashInAtClose        Decimal   // naqd Kirim over the window, at the count
+  cashOutAtClose       Decimal   // naqd Chiqim over the window, at the count
+  expectedAtClose      Decimal   // Kutilgan, at the count
+  counted              Decimal   // Sanaldi
+  carryOver            Decimal   // Ertaga qoladi
+  unpaidServiceAtClose Decimal   // waiters' unpaid Qoldiq, at the count
+  closedById           String
+  reportSentAt         DateTime? // set only when Telegram accepted the report
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  closedBy      User      @relation("DayCloser", fields: [closedById], references: [id])
+  previousClose DayClose? @relation("DayCloseChain", fields: [previousCloseId], references: [id])
+  nextClose     DayClose? @relation("DayCloseChain")
+
+  @@index([closedAt])
+  @@index([windowStart])
 }
 
 enum StockEntryKind {
