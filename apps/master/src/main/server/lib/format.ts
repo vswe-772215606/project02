@@ -20,11 +20,43 @@ export function formatUZS(amount: number | string): string {
   return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000; // UTC+5 all year
+const UZBEK_MONTHS = [
+  'Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun',
+  'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr',
+] as const;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * Tashkent wall-clock parts of an instant, read through UTC getters so the
+ * machine's own time zone never matters (issue 34: a till set to UTC printed
+ * 19:30 on a bill closed at 00:30).
+ */
+function tashkentParts(value: Date) {
+  const t = new Date(value.getTime() + TASHKENT_OFFSET_MS);
+  return { year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate(), hours: t.getUTCHours(), minutes: t.getUTCMinutes() };
+}
+
+/** "30.09.2026 02:30" — the real Tashkent date and time, for paper. */
 export function formatDateTimeUZ(value: Date): string {
-  const day = String(value.getDate()).padStart(2, '0');
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const year = value.getFullYear();
-  const hours = String(value.getHours()).padStart(2, '0');
-  const minutes = String(value.getMinutes()).padStart(2, '0');
-  return `${day}.${month}.${year} ${hours}:${minutes}`;
+  const p = tashkentParts(value);
+  return `${pad(p.day)}.${pad(p.month)}.${p.year} ${pad(p.hours)}:${pad(p.minutes)}`;
+}
+
+/** "30.09 02:30" — a row time on the PDF. */
+export function formatDayMonthTimeUZ(value: Date): string {
+  const p = tashkentParts(value);
+  return `${pad(p.day)}.${pad(p.month)} ${pad(p.hours)}:${pad(p.minutes)}`;
+}
+
+/** "29.09.2026" for a day key. */
+export function formatDayKeyUZ(dayKey: string): string {
+  const [yyyy, mm, dd] = dayKey.split('-');
+  return `${dd}.${mm}.${yyyy}`;
+}
+
+/** "29 Sentabr 2026" for a day key. */
+export function formatDayKeyLongUZ(dayKey: string): string {
+  const [yyyy, mm, dd] = dayKey.split('-');
+  return `${Number(dd)} ${UZBEK_MONTHS[Number(mm) - 1] ?? mm} ${yyyy}`;
 }

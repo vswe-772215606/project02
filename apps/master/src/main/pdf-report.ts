@@ -1,5 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
+import { formatDayKeyLongUZ, formatDayMonthTimeUZ } from './server/lib/format';
+import { localDayKey } from './server/lib/time';
 
 /**
  * Generate the daily finance report as a real PDF document (NOT a DOM
@@ -13,11 +15,6 @@ import { createWriteStream } from 'fs';
  * the dev path uses the shared client). We import reportsService
  * dynamically so the bundle splits cleanly.
  */
-
-const UZBEK_MONTHS = [
-  'Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun',
-  'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr',
-] as const;
 
 function fmtUZSDecimal(value: { toFixed: (digits: number) => string } | string | number | null | undefined): string {
   if (value == null) return '0';
@@ -39,18 +36,9 @@ function fmtSigned(value: { toFixed: (digits: number) => string } | string | num
   return (n < 0 ? '-' : '') + fmtUZSDecimal(Math.abs(n));
 }
 
-function fmtDateUz(d: Date): string {
-  return `${d.getDate()} ${UZBEK_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-}
-
 function fmtDateTimeShort(iso: string | Date | null): string {
   if (!iso) return '—';
-  const d = typeof iso === 'string' ? new Date(iso) : iso;
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${dd}.${mm} ${hh}:${mi}`;
+  return formatDayMonthTimeUZ(typeof iso === 'string' ? new Date(iso) : iso);
 }
 
 const STATUS_LABEL_UZ: Record<string, string> = {
@@ -337,7 +325,7 @@ export async function generateDailyReportPdf(opts: {
   const { reportsService } = await import('./server/services/reports.service');
   const data = await reportsService.daily(opts.date);
 
-  const dateLabel = fmtDateUz(opts.date);
+  const dateLabel = formatDayKeyLongUZ(localDayKey(opts.date));
   const generatedAt = fmtDateTimeShort(new Date());
 
   const doc = new PDFDocument({ size: 'A4', margin: PAGE_MARGIN, info: {
