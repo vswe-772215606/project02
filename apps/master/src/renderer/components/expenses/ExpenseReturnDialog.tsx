@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MoneyCell } from '@/components/data/MoneyCell';
 import { isTyped, useDiscardGuard } from '@/lib/discard-guard';
+import { amountTextEdit, parseSom } from '@/lib/som-input';
 
 export type ReturnTarget = { id: string; reason: string; remainingAmount: string };
 
@@ -59,13 +60,13 @@ export function ExpenseReturnDialog({
   const requestClose = () => { if (mutation.isPending) return; if (guard.press()) onClose(); };
 
   const handleSubmit = () => {
-    const n = Number(amount);
-    if (!Number.isFinite(n) || n <= 0) {
-      setError("Summa 0 dan katta bo'lishi kerak");
+    const parsed = parseSom(amount, { allowZero: false });
+    if (!parsed.ok) {
+      setError(parsed.message);
       return;
     }
     setError(null);
-    mutation.mutate({ amount: n, note });
+    mutation.mutate({ amount: parsed.value, note });
   };
 
   return (
@@ -87,10 +88,11 @@ export function ExpenseReturnDialog({
           <Label htmlFor="return-amount">Qaytgan summa (UZS)</Label>
           <Input
             id="return-amount"
-            type="number"
-            min="1"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setAmount((prev) => amountTextEdit(prev, e.target.value))}
             placeholder={target?.remainingAmount ?? ''}
             autoFocus
             className="tabular-nums"

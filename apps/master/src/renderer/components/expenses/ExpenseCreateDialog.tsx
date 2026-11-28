@@ -29,6 +29,7 @@ import {
 } from '@/lib/expense-form';
 import { tradingDayKey } from '@/lib/trading-day';
 import { isTyped, useDiscardGuard } from '@/lib/discard-guard';
+import { amountTextEdit } from '@/lib/som-input';
 
 /** Every row of the form is one 48 px line with its label beside it, so the default state fits without scrolling. */
 function FieldRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
@@ -173,7 +174,7 @@ export function ExpenseCreateDialog({
       case 'amount':
         return (
           <FieldRow label="Summa (UZS)" htmlFor="expense-amount">
-            <Input id="expense-amount" type="number" min="1" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus className="tabular-nums" />
+            <Input id="expense-amount" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="0" value={amount} onChange={(e) => setAmount((prev) => amountTextEdit(prev, e.target.value))} autoFocus className="tabular-nums" />
           </FieldRow>
         );
       case 'reason':

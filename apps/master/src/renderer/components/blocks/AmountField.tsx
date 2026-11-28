@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
+import { amountTextEdit, keypadAmount } from '@/lib/som-input';
 import { Keypad } from './Keypad';
 
 /**
@@ -25,8 +26,8 @@ import { Keypad } from './Keypad';
  * The pad is a touch companion: its keys are out of the Tab order, so Tab from the input goes to the
  * next field, not through twelve buttons.
  *
- * Integer so'm only. There is no sub-so'm amount in this product, and a stray
- * decimal point reached the server's integer schema as an opaque 500.
+ * Integer so'm only, at most 12 digits. There is no sub-so'm amount in this product: a typed
+ * decimal point is ignored and a pasted fraction is refused (`amountTextEdit`).
  */
 export function AmountField({
   value,
@@ -52,16 +53,7 @@ export function AmountField({
   }, [autoFocus]);
 
   const handleKey = (key: string) => {
-    if (key === 'backspace') {
-      onChange(Math.floor(value / 10));
-      return;
-    }
-    if (key === '000') {
-      onChange(value * 1000);
-      return;
-    }
-    if (key === 'decimal') return;
-    onChange(value * 10 + Number(key));
+    onChange(keypadAmount(value, key));
   };
 
   return (
@@ -81,8 +73,9 @@ export function AmountField({
         value={value === 0 ? '' : String(value)}
         placeholder="0"
         onChange={(event) => {
-          const digits = event.target.value.replace(/\D/g, '');
-          onChange(digits ? Number(digits) : 0);
+          // A typed `.` or `,` is ignored, a paste with a fraction is refused, and 12 digits is the cap.
+          const text = amountTextEdit(value === 0 ? '' : String(value), event.target.value);
+          onChange(text ? Number(text) : 0);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && onDone) {
