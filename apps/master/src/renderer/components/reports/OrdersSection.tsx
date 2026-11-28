@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import type { DailyReport } from '@/api/reports';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
-import { DateTimeCell } from '@/components/data/DateCell';
 import { FieldLabel, RowMoney, RowSub } from '@/components/blocks';
-import { formatMoney } from '@/lib/format';
-import { ORDERS_FIGURES, orderMoneyText, ordersTotals } from '@/lib/report-day-view';
+import { formatMoney, formatTime } from '@/lib/format';
+import { ORDERS_FIGURES, orderDiscountText, orderMoneyText, orderPayLines, ordersTotals } from '@/lib/report-day-view';
 import { ReportStatusBadge, Section } from './report-helpers';
 
 type OrderRow = DailyReport['ordersTable'][number];
@@ -12,30 +11,33 @@ type OrderRow = DailyReport['ordersTable'][number];
 export function OrdersSection({ report }: { report: DailyReport }) {
   const totals = useMemo(() => ordersTotals(report), [report]);
 
+  // Column maths (border-box, `p-2` = 16 px per cell), 1236 px window, no side panel: 1236 - 4 (shell seam) - 168
+  // (rail) - 2 = 1062 work area; - 24 (DailyView p-pad) - 24 (Collapsible p-pad) - 2 (Section border) - 24 (px-3 below)
+  // - 2 (table border) = 986 for the table (971 beside a 15 px scrollbar). Minimum widths: Vaqti 64 + Buyurtma 86 +
+  // Joy 184 + Holat 96 + Ovqat jami 132 + Chegirmadan keyin 115 + Xizmat haqi 88 + To'lov 150 = 915.
   const columns: DataTableColumn<OrderRow>[] = [
     {
       key: 'when',
       header: 'Vaqti',
-      cell: (row) => <DateTimeCell value={row.at} className="text-muted-foreground" />,
-      width: '160px',
+      cell: (row) => <span className="tabular-nums whitespace-nowrap text-muted-foreground">{formatTime(row.at)}</span>,
+      width: '64px',
+      className: 'h-row', // a data row is at least 48 px even when it holds one line
     },
     {
       key: 'order',
       header: 'Buyurtma',
       cell: (row) => <span className="font-medium tabular-nums">#{row.orderNumber}</span>,
-      width: '84px',
+      width: '86px',
     },
     {
       key: 'table',
       header: 'Joy',
-      cell: (row) => <span>{row.tableName ?? 'Olib ketish'}</span>,
-      width: '100px',
-    },
-    {
-      key: 'waiter',
-      header: 'Ofitsiant',
-      cell: (row) => <span className="text-muted-foreground">{row.waiterName}</span>,
-      width: '120px',
+      cell: (row) => (
+        <span className="block max-w-[168px]">
+          <span className="block truncate">{row.tableName ?? 'Olib ketish'}</span>
+          <RowSub>{row.waiterName}</RowSub>
+        </span>
+      ),
     },
     {
       key: 'status',
@@ -47,56 +49,54 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       key: 'gross',
       header: 'Ovqat jami',
       align: 'right',
-      width: '150px',
-      cell: (row) => (
-        <span className="min-w-0 text-right">
-          <RowMoney className="block">{orderMoneyText(row.status, row.gross)}</RowMoney>
-          {row.status !== 'CANCELED' ? <RowSub>Chegirma: {orderMoneyText(row.status, row.discount)}</RowSub> : null}
-          {row.status !== 'CANCELED' && row.discountReason ? <RowSub>{row.discountReason}</RowSub> : null}
-        </span>
-      ),
+      width: '132px',
+      cell: (row) => {
+        const discount = orderDiscountText(row);
+        return (
+          <span className="min-w-0 text-right">
+            <RowMoney className="block">{orderMoneyText(row.status, row.gross)}</RowMoney>
+            {discount ? <RowSub>{discount}</RowSub> : null}
+            {row.status !== 'CANCELED' && row.discountReason ? (
+              <span className="block break-words text-[13px] text-muted-foreground">{row.discountReason}</span>
+            ) : null}
+          </span>
+        );
+      },
     },
     {
       key: 'net',
       header: 'Chegirmadan keyin',
       align: 'right',
-      width: '120px',
+      width: '115px',
       cell: (row) => <RowMoney>{orderMoneyText(row.status, row.net)}</RowMoney>,
     },
     {
       key: 'service',
       header: 'Xizmat haqi',
       align: 'right',
-      width: '96px',
+      width: '88px',
       cell: (row) => <RowMoney>{orderMoneyText(row.status, row.service)}</RowMoney>,
     },
     {
-      key: 'cash',
-      header: 'Naqd',
+      key: 'pay',
+      header: "To'lov",
       align: 'right',
-      width: '96px',
-      cell: (row) => <RowMoney>{orderMoneyText(row.status, row.cash)}</RowMoney>,
-    },
-    {
-      key: 'card',
-      header: 'Karta',
-      align: 'right',
-      width: '96px',
-      cell: (row) => <RowMoney>{orderMoneyText(row.status, row.card)}</RowMoney>,
-    },
-    {
-      key: 'debt',
-      header: 'Nasiya',
-      align: 'right',
-      width: '96px',
+      width: '150px',
       cell: (row) => (
-        <RowMoney className={Number(row.debt) > 0 ? 'text-warning-ink' : ''}>{orderMoneyText(row.status, row.debt)}</RowMoney>
+        <span className="flex flex-col items-end">
+          {orderPayLines(row).map((l) => (
+            <span key={l.key} className="flex items-baseline gap-1.5 whitespace-nowrap">
+              {l.label ? <span className="text-[13px] text-muted-foreground">{l.label}</span> : null}
+              <RowMoney className={l.key === 'debt' ? 'text-warning-ink' : undefined}>{l.amount}</RowMoney>
+            </span>
+          ))}
+        </span>
       ),
     },
   ];
 
   return (
-    <Section title="Buyurtmalar ro'yxati">
+    <Section title="Buyurtmalar ro'yxati" contentClassName="px-3 pb-3">
       <DataTable
         columns={columns}
         data={report.ordersTable}

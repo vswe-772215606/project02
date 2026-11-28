@@ -213,8 +213,9 @@ export function ordersTotals(report: DailyReport): { gross: string; discount: st
 
 /**
  * The seven figures of the Buyurtmalar ro'yxati totals strip, in the strip's order. Each is a column of the table (the
- * same label as the strip's), except Chegirma, which is folded under Ovqat jami as a labelled sub-line so the table
- * fits its panel: the closed rows of each key add up to the strip's figure of the same name.
+ * same label as the strip's), except Chegirma, folded under Ovqat jami as a labelled sub-line, and Naqd/Karta/Nasiya,
+ * folded into one To'lov cell (`orderPayLines`), so the table fits its panel: the closed rows of each key add up to the
+ * strip's figure of the same name.
  */
 export const ORDERS_FIGURES = [
   { key: 'gross', label: 'Ovqat jami' },
@@ -232,4 +233,28 @@ export const ORDERS_FIGURES = [
  */
 export function orderMoneyText(status: 'CLOSED' | 'CANCELED', value: string): string {
   return status === 'CANCELED' ? '—' : formatMoney(value);
+}
+
+/** One printed line of a Buyurtmalar ro'yxati row's To'lov cell. `none` is the single dash or `0` of a row with no legs. */
+export type OrderPayLine = { key: 'cash' | 'card' | 'debt' | 'none'; label: string; amount: string };
+
+/**
+ * The To'lov cell of a Buyurtmalar ro'yxati row: only the legs that are not 0, in the order Naqd, Karta, Nasiya, each
+ * labelled; the figures are the row's own, read. A cancelled bill is one dash (not money); a closed bill with no
+ * leg at all is one `0`. The closed rows' Naqd/Karta/Nasiya lines add up to the totals strip's three figures.
+ */
+export function orderPayLines(row: { status: 'CLOSED' | 'CANCELED'; cash: string; card: string; debt: string }): OrderPayLine[] {
+  if (row.status === 'CANCELED') return [{ key: 'none', label: '', amount: orderMoneyText(row.status, row.cash) }];
+  const legs: Array<{ key: 'cash' | 'card' | 'debt'; label: string; value: string }> = [
+    { key: 'cash', label: 'Naqd', value: row.cash },
+    { key: 'card', label: 'Karta', value: row.card },
+    { key: 'debt', label: 'Nasiya', value: row.debt },
+  ];
+  const lines = legs.filter((l) => Number(l.value) !== 0).map((l) => ({ key: l.key, label: l.label, amount: formatMoney(l.value) }));
+  return lines.length > 0 ? lines : [{ key: 'none', label: '', amount: orderMoneyText(row.status, '0') }];
+}
+
+/** `Chegirma: 5 000` under Ovqat jami, only when there is a discount: a closed bill with a discount of 0 shows nothing. */
+export function orderDiscountText(row: { status: 'CLOSED' | 'CANCELED'; discount: string }): string | null {
+  return row.status === 'CANCELED' || Number(row.discount) === 0 ? null : `Chegirma: ${formatMoney(row.discount)}`;
 }
