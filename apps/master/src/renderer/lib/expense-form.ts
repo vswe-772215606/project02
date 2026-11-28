@@ -96,3 +96,35 @@ export function undoChoice(item: UndoItem, today: string): { allowed: false } | 
 export function isKeldiPayment(item: { isKeldi: boolean }): boolean {
   return item.isKeldi;
 }
+
+export const EXPENSE_HINTS = {
+  food: 'Kassadan chiqadi, foydadan ikkinchi marta ayrilmaydi',
+  card: 'Karta: kassadan chiqmaydi, foydani kamaytiradi',
+  repayable: "Avans, zalog, vaqtinchalik qarz — keyinroq qaytgan avans yoki yo'qotish belgilanadi.",
+} as const;
+
+export type ExpenseFormRowId = 'day' | 'amount' | 'reason' | 'note' | 'kind' | 'method' | 'repayable';
+
+/**
+ * Which rows the create form shows, top to bottom, and the one-line hint under each (null = none).
+ * The hint appears only for the non-default choice. When the day is a past one, `correction` is
+ * true: the date input and the owner notice are drawn outside the scrolling rows, directly above
+ * the footer, so they are always in view next to the save button.
+ */
+export function expenseFormLayout(f: {
+  kind: ExpenseKind;
+  method: 'CASH' | 'CARD';
+  day: ExpenseDay;
+  repayable: boolean;
+}): { rows: Array<{ id: ExpenseFormRowId; hint: string | null }>; correction: boolean } {
+  const rows: Array<{ id: ExpenseFormRowId; hint: string | null }> = [
+    { id: 'day', hint: null },
+    { id: 'amount', hint: null },
+    { id: 'reason', hint: null },
+    { id: 'note', hint: null },
+    { id: 'kind', hint: f.kind === 'FOOD_PURCHASE' ? EXPENSE_HINTS.food : null },
+    { id: 'method', hint: f.method === 'CARD' ? EXPENSE_HINTS.card : null },
+  ];
+  if (f.kind === 'OPERATING') rows.push({ id: 'repayable', hint: f.repayable ? EXPENSE_HINTS.repayable : null });
+  return { rows, correction: f.day.type === 'past' };
+}

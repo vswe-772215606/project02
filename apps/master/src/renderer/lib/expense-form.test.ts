@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildExpenseBody,
   correctionNotice,
+  expenseFormLayout,
+  EXPENSE_HINTS,
   formatDayKey,
   isKeldiPayment,
   latestCorrectableDay,
@@ -141,5 +143,51 @@ describe('isKeldiPayment', () => {
   it('a Mahsulot xaridi typed "Keldi: Somsa" is not a Keldi unless the server says so', () => {
     expect(isKeldiPayment({ isKeldi: false, isFoodPurchase: true, reason: 'Keldi: Somsa' } as { isKeldi: boolean })).toBe(false);
     expect(isKeldiPayment({ isKeldi: true, isFoodPurchase: true, reason: 'Somsa (nom o\'zgargan)' } as { isKeldi: boolean })).toBe(true);
+  });
+});
+
+describe('expenseFormLayout: which rows and hints show', () => {
+  const base = { kind: 'OPERATING' as const, method: 'CASH' as const, day: { type: 'today' as const }, repayable: false };
+  const ids = (l: ReturnType<typeof expenseFormLayout>) => l.rows.map((r) => r.id);
+  const hints = (l: ReturnType<typeof expenseFormLayout>) => l.rows.filter((r) => r.hint).map((r) => [r.id, r.hint]);
+
+  it('the day choice is the first row, above Summa, in every combination', () => {
+    for (const kind of ['OPERATING', 'FOOD_PURCHASE'] as const)
+      for (const method of ['CASH', 'CARD'] as const)
+        for (const day of [{ type: 'today' as const }, { type: 'past' as const, day: null }])
+          expect(ids(expenseFormLayout({ ...base, kind, method, day }))[0]).toBe('day');
+  });
+  it('the default (Bugun, Xarajat, Naqd) is seven rows and no hint', () => {
+    const l = expenseFormLayout(base);
+    expect(ids(l)).toEqual(['day', 'amount', 'reason', 'note', 'kind', 'method', 'repayable']);
+    expect(hints(l)).toEqual([]);
+    expect(l.correction).toBe(false);
+  });
+  it('Mahsulot xaridi: one hint line under Turi and no Qaytariladi row', () => {
+    const l = expenseFormLayout({ ...base, kind: 'FOOD_PURCHASE' });
+    expect(ids(l)).toEqual(['day', 'amount', 'reason', 'note', 'kind', 'method']);
+    expect(hints(l)).toEqual([['kind', 'Kassadan chiqadi, foydadan ikkinchi marta ayrilmaydi']]);
+  });
+  it('Karta: one hint line under Tolov', () => {
+    expect(hints(expenseFormLayout({ ...base, method: 'CARD' }))).toEqual([['method', EXPENSE_HINTS.card]]);
+  });
+  it('the Qaytariladi explanation shows only once it is ticked', () => {
+    expect(hints(expenseFormLayout({ ...base, repayable: true }))).toEqual([['repayable', EXPENSE_HINTS.repayable]]);
+  });
+  it("O'tgan kun moves the date and the notice out of the rows, above the footer", () => {
+    const l = expenseFormLayout({ ...base, day: { type: 'past', day: '2026-09-30' } });
+    expect(l.correction).toBe(true);
+    expect(ids(l)).toEqual(['day', 'amount', 'reason', 'note', 'kind', 'method', 'repayable']);
+    expect(ids(l)).not.toContain('date');
+  });
+  it("O'tgan kun + Mahsulot xaridi + Karta: six rows, two hints, correction block shown", () => {
+    const l = expenseFormLayout({ kind: 'FOOD_PURCHASE', method: 'CARD', day: { type: 'past', day: null }, repayable: true });
+    expect(ids(l)).toEqual(['day', 'amount', 'reason', 'note', 'kind', 'method']);
+    expect(hints(l).map((h) => h[0])).toEqual(['kind', 'method']);
+    expect(l.correction).toBe(true);
+  });
+  it('every hint is one short line (at most 52 characters for the kind, 48 for the rest)', () => {
+    expect(EXPENSE_HINTS.food.length).toBeLessThanOrEqual(52);
+    expect(EXPENSE_HINTS.card.length).toBeLessThanOrEqual(48);
   });
 });

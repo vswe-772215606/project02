@@ -20,20 +20,26 @@ import type { ExpensePaymentMethod } from '@/lib/expense-tile';
 import {
   buildExpenseBody,
   correctionNotice,
+  expenseFormLayout,
   latestCorrectableDay,
+  type ExpenseFormRowId,
   pickedDay,
   type ExpenseDay,
   type ExpenseKind,
 } from '@/lib/expense-form';
 import { tradingDayKey } from '@/lib/trading-day';
 
-const KIND_HINT: Record<ExpenseKind, string> = {
-  OPERATING: "Foydadan ayriladi: gaz, ijara, ta'mir.",
-  FOOD_PURCHASE:
-    "Bozordan olingan oziq-ovqat. Kassadan chiqadi, lekin foydadan ikkinchi marta ayrilmaydi: taomning tan narxi orqali hisoblanadi.",
-};
+/** Every row of the form is one 48 px line with its label beside it, so the default state fits without scrolling. */
+function FieldRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[120px_1fr] items-center gap-3">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+    </div>
+  );
+}
 
-/** A label beside its two-button choice, so each extra choice costs one row, not two. */
+/** A label beside its two-button choice. */
 function ChoiceRow({
   label,
   labelId,
@@ -44,7 +50,7 @@ function ChoiceRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[84px_1fr] items-center gap-3">
+    <div className="grid grid-cols-[120px_1fr] items-center gap-3">
       <Label id={labelId}>{label}</Label>
       <div role="group" aria-labelledby={labelId}>
         <Seam direction="row" columns="1fr 1fr">
@@ -53,6 +59,11 @@ function ChoiceRow({
       </div>
     </div>
   );
+}
+
+/** One 13 px line, only for the non-default choice. */
+function Hint({ children }: { children: React.ReactNode }) {
+  return <p className="text-[13px] text-muted-foreground">{children}</p>;
 }
 
 export function ExpenseCreateDialog({
@@ -132,113 +143,101 @@ export function ExpenseCreateDialog({
     mutation.mutate({ body: built.body, correctionDay: built.correctionDay });
   };
 
+  const layout = expenseFormLayout({ kind, method, day, repayable });
+
+  const choice = <T extends string>(current: T, value: T, set: (v: T) => void, text: React.ReactNode) => (
+    <Button type="button" aria-pressed={current === value} variant={current === value ? 'default' : 'secondary'} onClick={() => set(value)}>
+      {text}
+    </Button>
+  );
+
+  const renderRow = (id: ExpenseFormRowId): React.ReactNode => {
+    switch (id) {
+      case 'day':
+        return (
+          <ChoiceRow label="Qaysi kun" labelId={dayLabelId}>
+            <Button type="button" aria-pressed={!isPast} variant={!isPast ? 'default' : 'secondary'} onClick={() => setDay({ type: 'today' })}>
+              Bugun
+            </Button>
+            <Button type="button" aria-pressed={isPast} variant={isPast ? 'default' : 'secondary'} onClick={() => setDay({ type: 'past', day: chosenDay })}>
+              O&apos;tgan kun
+            </Button>
+          </ChoiceRow>
+        );
+      case 'amount':
+        return (
+          <FieldRow label="Summa (UZS)" htmlFor="expense-amount">
+            <Input id="expense-amount" type="number" min="1" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus className="tabular-nums" />
+          </FieldRow>
+        );
+      case 'reason':
+        return (
+          <FieldRow label="Sabab / Maqsad" htmlFor="expense-reason">
+            <Input id="expense-reason" placeholder="Masalan: Aziza opaga avans, Gaz balloni" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </FieldRow>
+        );
+      case 'note':
+        return (
+          <FieldRow label="Izoh (ixtiyoriy)" htmlFor="expense-note">
+            <Input id="expense-note" placeholder="..." value={note} onChange={(e) => setNote(e.target.value)} />
+          </FieldRow>
+        );
+      case 'kind':
+        return (
+          <ChoiceRow label="Turi" labelId={kindLabelId}>
+            {choice<ExpenseKind>(kind, 'OPERATING', setKind, 'Xarajat')}
+            {choice<ExpenseKind>(kind, 'FOOD_PURCHASE', setKind, 'Mahsulot xaridi')}
+          </ChoiceRow>
+        );
+      case 'method':
+        return (
+          <ChoiceRow label="To'lov" labelId={methodLabelId}>
+            {choice<ExpensePaymentMethod>(method, 'CASH', setMethod, 'Naqd')}
+            {choice<ExpensePaymentMethod>(method, 'CARD', setMethod, 'Karta')}
+          </ChoiceRow>
+        );
+      case 'repayable':
+        return (
+          <label className="flex h-control cursor-pointer items-center gap-3 bg-field px-3">
+            <Checkbox id="expense-repayable" checked={repayable} onCheckedChange={(v) => setRepayable(v === true)} />
+            <span className="text-sm font-medium">Qaytariladi</span>
+          </label>
+        );
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-md">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Yangi chiqim</DialogTitle>
           <DialogDescription>Kassadan chiqqan pulni yozing.</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-amount">Summa (UZS)</Label>
-              <Input
-                id="expense-amount"
-                type="number"
-                min="1"
-                placeholder="0"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                autoFocus
-                className="tabular-nums"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-reason">Sabab / Maqsad</Label>
-              <Input
-                id="expense-reason"
-                placeholder="Masalan: Aziza opaga avans, Gaz balloni"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-note">Izoh (ixtiyoriy)</Label>
-              <Input
-                id="expense-note"
-                placeholder="..."
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </div>
-
-            <ChoiceRow label="Turi" labelId={kindLabelId}>
-              <Button type="button" aria-pressed={kind === 'OPERATING'} variant={kind === 'OPERATING' ? 'default' : 'secondary'} onClick={() => setKind('OPERATING')}>
-                Xarajat
-              </Button>
-              <Button type="button" aria-pressed={kind === 'FOOD_PURCHASE'} variant={kind === 'FOOD_PURCHASE' ? 'default' : 'secondary'} onClick={() => setKind('FOOD_PURCHASE')}>
-                Mahsulot xaridi
-              </Button>
-            </ChoiceRow>
-            <p className="bg-field px-pad py-2 text-[13px] text-muted-foreground">{KIND_HINT[kind]}</p>
-
-            <ChoiceRow label="To'lov" labelId={methodLabelId}>
-              <Button type="button" aria-pressed={method === 'CASH'} variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
-                Naqd
-              </Button>
-              <Button type="button" aria-pressed={method === 'CARD'} variant={method === 'CARD' ? 'default' : 'secondary'} onClick={() => setMethod('CARD')}>
-                Karta
-              </Button>
-            </ChoiceRow>
-            <p className="text-[13px] text-muted-foreground">
-              Karta bilan to&apos;langan chiqim kassadan chiqmaydi, lekin foydani kamaytiradi.
-            </p>
-
-            <ChoiceRow label="Qaysi kun" labelId={dayLabelId}>
-              <Button type="button" aria-pressed={!isPast} variant={!isPast ? 'default' : 'secondary'} onClick={() => setDay({ type: 'today' })}>
-                Bugun
-              </Button>
-              <Button type="button" aria-pressed={isPast} variant={isPast ? 'default' : 'secondary'} onClick={() => setDay({ type: 'past', day: chosenDay })}>
-                O&apos;tgan kun
-              </Button>
-            </ChoiceRow>
-
-            {isPast ? (
-              <>
-                <Input
-                  type="date"
-                  value={chosenDay ?? ''}
-                  max={latestCorrectableDay(today)}
-                  onChange={(e) => setDay({ type: 'past', day: e.target.value || null })}
-                  aria-label="Tuzatiladigan kun"
-                />
-                <Field tone="owed" className="text-[13px]" role="note">
-                  {correctionNotice(chosenDay)}
-                </Field>
-              </>
-            ) : null}
-
-            {kind === 'OPERATING' ? (
-              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-warning/30 bg-warning/5 px-3 py-2">
-                <Checkbox
-                  id="expense-repayable"
-                  checked={repayable}
-                  onCheckedChange={(v) => setRepayable(v === true)}
-                  className="mt-0.5"
-                />
-                <div className="space-y-0.5">
-                  <div className="text-sm font-medium">Qaytariladi</div>
-                  <p className="text-xs text-muted-foreground">
-                    Avans, zalog, vaqtinchalik qarz — keyinroq qaytgan avans yoki yo&apos;qotish belgilanadi.
-                  </p>
-                </div>
-              </label>
-            ) : null}
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+            {layout.rows.map((row) => (
+              <div key={row.id} className="space-y-1">
+                {renderRow(row.id)}
+                {row.hint ? <Hint>{row.hint}</Hint> : null}
+              </div>
+            ))}
           </div>
+
+          {layout.correction ? (
+            <div className="space-y-2">
+              <Input
+                type="date"
+                value={chosenDay ?? ''}
+                max={latestCorrectableDay(today)}
+                onChange={(e) => setDay({ type: 'past', day: e.target.value || null })}
+                aria-label="Tuzatiladigan kun"
+              />
+              <Field tone="owed" className="text-[13px]" role="note">
+                {correctionNotice(chosenDay)}
+              </Field>
+            </div>
+          ) : null}
 
           {error && (
             <Alert variant="destructive">
