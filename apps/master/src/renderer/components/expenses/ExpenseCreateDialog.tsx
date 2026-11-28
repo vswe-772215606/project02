@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { expensesApi } from '@/api/expenses';
@@ -30,6 +30,7 @@ export function ExpenseCreateDialog({
   onCreated?: () => void;
 }) {
   const queryClient = useQueryClient();
+  const methodLabelId = useId();
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
@@ -106,8 +107,8 @@ export function ExpenseCreateDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label id="expense-method-label">To&apos;lov</Label>
-            <div role="group" aria-labelledby="expense-method-label">
+            <Label id={methodLabelId}>To&apos;lov</Label>
+            <div role="group" aria-labelledby={methodLabelId}>
               <Seam direction="row" columns="1fr 1fr">
                 <Button type="button" aria-pressed={method === 'CASH'} variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
                   Naqd
