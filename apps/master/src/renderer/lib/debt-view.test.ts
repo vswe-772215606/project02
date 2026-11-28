@@ -129,8 +129,13 @@ describe('debtLedgerSubLines (Hisobot, under the Hisobdan chiqarildi badge)', ()
   it('the day the rest was paid: kun oxirida 0', () => {
     expect(row({ writtenOffAmount: '0', writtenOffAtWriteOff: '100000' })).toEqual(["hisobdan chiqarilgan: 100 000 so'm", "kun oxirida: 0 so'm"]);
   });
-  it('the same trading day, 40 000 paid after the write-off: 100 000 and 60 000, no zarar hozir', () => {
-    expect(row({ writtenOffAmount: '60000', writtenOffAtWriteOff: '100000' }).join('|')).not.toContain('zarar hozir');
+  it('the write-off day, 40 000 paid the same day: zarar hozir, not also kun oxirida when they are equal', () => {
+    expect(row({ writtenOffAmount: '60000', writtenOffAtWriteOff: '100000', lossNow: '60000' })).toEqual(["hisobdan chiqarilgan: 100 000 so'm", "zarar hozir: 60 000 so'm"]);
+  });
+  it('the write-off day, paid more later: kun oxirida and zarar hozir differ, so both show', () => {
+    expect(row({ writtenOffAmount: '60000', writtenOffAtWriteOff: '100000', lossNow: '30000' })).toEqual([
+      "hisobdan chiqarilgan: 100 000 so'm", "kun oxirida: 60 000 so'm", "zarar hozir: 30 000 so'm",
+    ]);
   });
   it('a debt not written off has no lines', () => {
     expect(debtLedgerSubLines({ status: 'PARTIAL', writtenOffAmount: '0' })).toEqual([]);

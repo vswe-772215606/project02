@@ -306,4 +306,9 @@ describe('debtTable', () => {
   it('a written-off debt prints the labelled pair under the table', () => {
     expect(t.notes).toEqual(["Karim aka: hisobdan chiqarilgan: 100 000 so'm · kun oxirida: 60 000 so'm"]);
   });
+
+  it('on the write-off day with the same figure for the day end and the loss now, only zarar hozir is printed', () => {
+    const same = debtTable(rows.map((r) => (r.status === 'WRITTEN_OFF' ? { ...r, lossNow: '60000' } : r)), ledgerDebt);
+    expect(same.notes).toEqual(["Karim aka: hisobdan chiqarilgan: 100 000 so'm · zarar hozir: 60 000 so'm"]);
+  });
 });

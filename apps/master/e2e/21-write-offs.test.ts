@@ -245,8 +245,7 @@ describe('Payment on an older write-off', () => {
   });
 
   it("[D24] the written-off debt stays out of Qarz qoldig'i, and Qarzlar' open balances still add up to it", async () => {
-    const list = await w.admin.call('GET', '/api/debts');
-    const rows: any[] = Array.isArray(list.body) ? list.body : list.body.items ?? list.body.data ?? [];
+    const rows: any[] = (await w.admin.get('/api/debts')).items;
     expect(rows.length).toBeGreaterThan(0);
     const open = rows.filter((d) => d.status === 'OPEN' || d.status === 'PARTIAL').reduce((sum, d) => sum + n(d.remainingAmount), 0);
     expect(n((await ledger(P)).debt.outstandingAsOfEod)).toBe(open);
@@ -305,14 +304,14 @@ describe('Payment on an older write-off', () => {
 
     const report = await env.svc.reports.daily(env.svc.time.tradingDayStart(Q));
     const hisobot = report.debtLedger.find((d: any) => d.debtId === debt.id);
-    expect(hisobot).toMatchObject({ status: 'WRITTEN_OFF', writtenOffAtWriteOff: '100000', writtenOffAmount: '60000' });
+    // The loss now (60 000) is sent on the write-off day although it equals the day-end figure, so Hisobot shows `zarar hozir`.
+    expect(hisobot).toMatchObject({ status: 'WRITTEN_OFF', writtenOffAtWriteOff: '100000', writtenOffAmount: '60000', lossNow: '60000' });
 
     const finance = await w.admin.get(`/api/finance/daily?date=${Q}`);
     const kunlik = finance.writeOffs.find((l: any) => l.id === debt.id);
     expect(kunlik).toMatchObject({ amount: '60000', writtenOffAmount: '100000' });
 
-    const qarzlar = (await w.admin.call('GET', '/api/debts')).body;
-    const item = (Array.isArray(qarzlar) ? qarzlar : qarzlar.items ?? qarzlar.data).find((d: any) => d.id === debt.id);
+    const item = (await w.admin.get('/api/debts')).items.find((d: any) => d.id === debt.id);
     expect(item).toMatchObject({ writtenOffAmount: '100000', lossNow: '60000' });
   });
 });

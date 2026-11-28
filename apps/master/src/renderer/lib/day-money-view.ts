@@ -1,6 +1,6 @@
 import type { DayMoney } from '@/api/reports';
 import type { FinanceDaily, WriteOffRow } from '@/api/finance';
-import { writtenOffSubLine } from './debt-view';
+import { lossNowLine, writtenOffSubLine } from './debt-view';
 import { formatMoney } from './format';
 
 /**
@@ -142,8 +142,10 @@ export function xarajatSection(data: {
   const writeOffRows = data.writeOffs.map((w) => {
     const label = w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz';
     const held = writtenOffSubLine(w.writtenOffAmount);
-    // The amount is the loss as it stands (what money.xarajat counts); `held` says what was written off.
-    return { key: `${w.kind}-${w.id}`, label, name: w.name, amount: w.amount, title: held ? `${label} · ${w.name}` : label, sub: held ?? w.name };
+    // The amount is the loss as it stands (what money.xarajat counts); `held` says what was written off, and when the two
+    // differ (the server sends `writtenOffAmount` only then) the sub-line names the amount's figure too.
+    const sub = held ? `${held} · ${lossNowLine(w.amount)}` : w.name;
+    return { key: `${w.kind}-${w.id}`, label, name: w.name, amount: w.amount, title: held ? `${label} · ${w.name}` : label, sub };
   });
   return { rows, writeOffRows, total: data.money.xarajat, count: rows.length + writeOffRows.length, avansRows, avansTotal: data.avansTotal };
 }

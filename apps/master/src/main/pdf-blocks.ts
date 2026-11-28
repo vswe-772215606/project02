@@ -266,7 +266,9 @@ export function debtTable(rows: PdfDebtRow[], ledgerDebt: { repaidTodayAmount: s
       .filter((d) => d.status === 'WRITTEN_OFF')
       .map((d) => {
         const parts = [`hisobdan chiqarilgan: ${som(d.writtenOffAtWriteOff ?? d.writtenOffAmount)}`];
-        if (d.writtenOffAtWriteOff !== undefined) parts.push(`kun oxirida: ${som(d.writtenOffAmount)}`);
+        // Same words as Hisobot's screen: when the loss now is the day's end figure, only `zarar hozir` says it.
+        const sameAsLoss = d.lossNow !== undefined && Number(d.lossNow) === Number(d.writtenOffAmount);
+        if (d.writtenOffAtWriteOff !== undefined && !sameAsLoss) parts.push(`kun oxirida: ${som(d.writtenOffAmount)}`);
         if (d.lossNow !== undefined) parts.push(`zarar hozir: ${som(d.lossNow)}`);
         return `${d.debtorName}: ${parts.join(' · ')}`;
       }),

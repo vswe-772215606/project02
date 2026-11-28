@@ -67,7 +67,8 @@ export function writtenOffAsOf(debt: DebtRows, asOf: Date): Prisma.Decimal {
  * paid by then — is `writtenOff`, so original = totalRepaid + writtenOff on every
  * day. On the write-off day the row also carries `lossNow`, the loss as it stands:
  * the debt's current `remainingAmount`, the figure `writeOffService.lossesForRange`
- * books as that day's Xarajat. It is null unless it differs from `writtenOff`.
+ * books as that day's Xarajat. It is sent whenever a payment has reduced it since the write-off (it differs
+ * from what the write-off took off), also when it equals the day's end `writtenOff`; null otherwise.
  */
 export function debtLedgerRow(
   debt: DebtRows & { remainingAmount: Prisma.Decimal },
@@ -96,7 +97,7 @@ export function debtLedgerRow(
       totalRepaid,
       remaining: zero(),
       writtenOff,
-      lossNow: writtenOffToday && !loss.eq(writtenOff) ? loss : null,
+      lossNow: writtenOffToday && !loss.eq(takenAtWriteOff) ? loss : null,
       writtenOffAtWriteOff: takenAtWriteOff.eq(writtenOff) ? null : takenAtWriteOff,
       status: 'WRITTEN_OFF',
     };

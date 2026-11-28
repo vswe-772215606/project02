@@ -99,7 +99,7 @@ describe('xarajatSection', () => {
 
   // 100 000 written off, 40 000 paid two weeks later: the row's amount stays the loss now (60 000, what money.xarajat
   // counts), and its sub-line says what was written off (writtenOffAmount, read from the payload).
-  it('a write-off partly paid later: the amount is the loss now, the sub-line the 100 000 written off', () => {
+  it('a write-off partly paid later: the amount is the loss now, the sub-line names both the 100 000 written off and the loss now', () => {
     const s = xarajatSection({
       money: { ...day, xarajat: '90000' },
       avansTotal: '0',
@@ -107,7 +107,7 @@ describe('xarajatSection', () => {
       writeOffs: [{ ...wo('NASIYA', 'd1', 'Karim aka', '60000'), writtenOffAmount: '100000' }],
     });
     expect(s.writeOffRows[0]).toMatchObject({ amount: '60000', title: 'Hisobdan chiqarilgan qarz · Karim aka' });
-    expect(s.writeOffRows[0]!.sub.replace(/\u00a0/g, ' ')).toBe("hisobdan chiqarilgan: 100 000 so'm");
+    expect(s.writeOffRows[0]!.sub.replace(/\u00a0/g, ' ')).toBe("hisobdan chiqarilgan: 100 000 so'm · zarar hozir: 60 000 so'm");
     expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(Number(s.total));
   });
 
