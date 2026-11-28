@@ -77,7 +77,7 @@ describe('Billing edge cases', () => {
     expect(o.totalAmount, `lines: ${JSON.stringify(o.lines.map((l: any) => [l.nameSnapshot, l.quantity, l.price]))}`).toBe(18000);
   });
 
-  it('[issue 38] Xizmat haqi cannot be waived: it is charged, printed, and the bill adds up', async () => {
+  it('[issue 38] the waiveServiceCharge field in a confirm body is ignored: a payment short of Xizmat haqi is refused (400) and the bill still closes with it charged and printed', async () => {
     const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 2]]); // 45 000 + 10 000
     await sendOrder(w.w1, id);
     const waived = await w.admin.call('POST', `/api/orders/${id}/confirm`, { waiveServiceCharge: true, payments: [{ method: 'CASH', amount: 45000 }] });
@@ -92,25 +92,31 @@ describe('Billing edge cases', () => {
 });
 
 describe('Older data (before the 22.06.2026 fix)', () => {
-  it('[issue 25] on a day holding a correction of an earlier day, Chiqimlar "Jami chiqim" is the cash that left the till', async () => {
+  it('[issue 25] an old cross-day REVERSAL row on a later day counts 0: the ledger Chiqim, the row and the expense list totals agree', async () => {
     // D1: a 100 000 purchase. The old "delete purchase" flow later wrote its REVERSAL stamped D2.
-    // That code path is gone; the rows it wrote are still in older databases.
+    // That code path is gone (the API refuses to create such a row); the rows it wrote are still in older databases.
     setClock(at(`${D1}T12:00`));
     const original = await w.admin.post('/api/expenses', { amount: 100000, reason: 'Xarid', occurredAt: at(`${D1}T12:00`).toISOString() });
     setClock(at(`${D2}T10:00`));
     await w.relogin();
     await env.prisma.expense.update({ where: { id: original.id }, data: { status: 'REVERSED' } });
-    await env.prisma.expense.create({
+    const reversal = await env.prisma.expense.create({
       data: {
         categoryId: 'seed-cat-operational', amount: 100000, reason: 'REVERSAL: Xarid', occurredAt: at(`${D2}T10:00`),
         status: 'REVERSAL', reversedExpenseId: original.id, createdById: 'seed-admin',
       },
     });
     await w.admin.post('/api/expenses', { amount: 30000, reason: 'Gaz', occurredAt: at(`${D2}T11:00`).toISOString() });
-    const page = await w.admin.get(`/api/expenses?date=${D2}`);
-    const pageTotal = page.items.reduce((s: number, e: any) => s + n(e.signedAmount), 0);
-    const admin = await w.admin.get(`/api/finance/daily?date=${D2}`);
-    expect(pageTotal, `Chiqimlar "Jami chiqim — bugun kassadan ketgan": ${pageTotal}; Kunlik moliya "Ketgan": ${admin.outflow.totalOut}`).toBe(n(admin.outflow.totalOut));
+    const list = await w.admin.get(`/api/expenses?date=${D2}`);
+    const daily = await w.admin.get(`/api/finance/daily?date=${D2}`);
+    expect({
+      ledgerChiqim: daily.money.chiqim.jami,
+      reversalCounted: list.rowCounted[reversal.id],
+      xarajatAgrees: daily.money.xarajat === list.totals.operating,
+      rowsCounted: list.items.reduce((s: number, e: any) => s + n(list.rowCounted[e.id]), 0),
+      listCashOut: n(list.totals.cashOut),
+      listNaqd: n(list.totals.cashOutNaqd),
+    }).toEqual({ ledgerChiqim: '30000', reversalCounted: '0', xarajatAgrees: true, rowsCounted: 30000, listCashOut: 30000, listNaqd: 30000 });
   });
 });
 
