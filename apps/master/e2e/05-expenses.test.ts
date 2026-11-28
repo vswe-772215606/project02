@@ -553,6 +553,9 @@ describe('Keldi flag and the kind/category pair (review fixes)', () => {
     const b = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Gaz', categoryId: 'seed-cat-operational' });
     const c = await w.admin.call('POST', '/api/expenses', { amount: 7000, reason: 'Piyoz', kind: 'FOOD_PURCHASE', categoryId: 'seed-cat-ingredients' });
     expect([a.status, b.status, c.status]).toEqual([201, 201, 201]);
+  });
+});
+
 // A client cannot choose the day a return lands on: ExpenseReturn.receivedAt decides which trading day gets the naqd
 // Kirim, so the server stamps the moment of the request (a past day is only changed through the correction rule).
 describe('An avans return is booked now', () => {
