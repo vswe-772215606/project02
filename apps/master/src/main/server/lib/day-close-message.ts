@@ -10,6 +10,8 @@ export const UNCLOSED_HEADER = '<b>Kun yopilmadi</b> — kassa sanalmadi';
 export const LATE_CHANGE_HEADER = "<b>Kun yopilgandan keyin o'zgardi</b>";
 /** First line of the 05:00 update: it is a second full report and says it replaces the first. */
 export const REPLACED_HEADER = "<b>Yangilangan hisobot — avvalgisi o'rniga</b>";
+/** First line of a close's FIRST report when it goes after its day ended with money after the count (K5). */
+export const LATE_SENT_HEADER = '<b>Kun yopilgan — hisobot kechikib yuborildi</b>';
 
 export type CloseBlock = {
   closedAt: string; // "23:10", Tashkent wall clock

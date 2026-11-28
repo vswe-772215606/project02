@@ -235,4 +235,37 @@ describe("The owner's day report (D21)", () => {
     expect(msgs).toHaveLength(1);
     expect(msgs[0]).toContain('Tuzatishlar: 2 ta\nShundan egasiga yetib bormagan: 1 ta');
   });
+  // K5: the close report fails at the count and goes at 05:00 with a bill paid after the count. It is
+  // the first report the owner gets, so it says it is late and what came after the count.
+  it('[K5] a close report sent after its day ended says what came after the count', async () => {
+    setClock(at('2026-10-06T20:00'));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'CASH', amount: 45000 }] });
+    setClock(at('2026-10-06T23:00'));
+    await w.relogin();
+    const refuse = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('FAILED');
+    // Ertalab kassada 52 000 + 45 000 = 97 000.
+    const r = await closeDay({ counted: 97000, carryOver: 47000, expectedSeen: 97000 });
+    refuse.mockRestore();
+    expect([r.status, r.body.close?.day, r.body.report]).toEqual([201, '2026-10-06', 'FAILED']);
+    setClock(at('2026-10-06T23:30'));
+    await sale(w, w.w2, [[w.items.somsa, 1]], { payments: [{ method: 'CASH', amount: 8000 }] });
+
+    const msgs = await run('2026-10-07T05:01');
+    expect(msgs).toHaveLength(1);
+    const text = msgs[0]!;
+    expect(text.startsWith('<b>Kun yopilgan — hisobot kechikib yuborildi</b>')).toBe(true);
+    expect(text).not.toContain("avvalgisi o'rniga");
+    // The day (05:00-05:00): both bills, 45 000 + 8 000 = 53 000 naqd.
+    expect(text).toContain('Yopilgan buyurtmalar: <b>2</b> ta');
+    expect(text).toContain("Kirim: <b>53 000</b> so'm");
+    const after = text.slice(text.indexOf('Sanoqdan keyin'), text.indexOf('Kun yopildi'));
+    expect(after).toContain('Sanoqdan keyin (23:00 dan 05:00 gacha)');
+    expect(after).toContain("Kirim naqd: <b>8 000</b> so'm");
+    expect(after).toContain('Yopilgan buyurtmalar: <b>1</b> ta');
+    expect(text).toContain("Kutilgan: <b>97 000</b> so'm"); // the count's window is unchanged
+    const row = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: '2026-10-06' } });
+    expect(!!row.reportSentAt).toBe(true);
+    expect(await run('2026-10-07T05:02')).toEqual([]);
+  });
 });

@@ -371,6 +371,20 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     expect(marker()).toEqual([]);
   });
 
+  it('K5: a close report first sent after its day ended, with money after the count, says so and shows the after-count block', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-21');
+    m.findByDay.mockResolvedValue(close({ day: '2026-11-22' }));
+    m.ledger = busyDay;
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-23T00:01:00Z'));
+    const text = m.sendMessage.mock.calls[0]![0];
+    expect(text.startsWith('<b>Kun yopilgan — hisobot kechikib yuborildi</b>\n\nSavdo kuni: 22.11 05:00 — 23.11 05:00\nDAY REPORT\n\n<b>Sanoqdan keyin (23:00 dan 05:00 gacha)</b>\n')).toBe(true);
+    expect(text).toContain("  Kirim naqd: <b>30 000</b> so'm");
+    expect(m.markReportSent).toHaveBeenCalledTimes(1);
+    expect(metadata()).toEqual([{ date: '2026-11-22', kind: 'closed', channel: 'telegram' }]);
+    expect(marker()).toEqual(['2026-11-22']);
+  });
+
   it('a close already reported sends the late update only when money moved after the count', async () => {
     m.settings.set('daily_report_last_sent_date', '2026-11-16');
     m.findByDay.mockResolvedValue(close({ day: '2026-11-17', reportSentAt: new Date() }));
