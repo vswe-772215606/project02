@@ -53,10 +53,6 @@ export const expenseRepo = {
   },
 
   /**
-   * ACTIVE → REVERSED as one conditional statement, so two undos at the same
-   * moment reverse it once. False when it was no longer ACTIVE.
-   */
-  /**
    * Rows booked at or after `closedAt` (the writer's own server stamp, taken inside its transaction)
    * whose moment lies inside the window [windowStart, closedAt): money back-dated into a count that
    * was being made. Takes `tx`: it runs inside the close's own transaction.
@@ -70,9 +66,16 @@ export const expenseRepo = {
     });
   },
 
+  /**
+   * ACTIVE → REVERSED as one conditional statement, so two undos at the same moment reverse it
+   * once. An avans that money came back on, or that was written off, is never claimed: the
+   * condition is in the same statement, so a return or a write-off that commits first wins.
+   * (Only a repayable row can carry a return or `writtenOffAt`, so for any other row the two
+   * extra conditions always hold.) False when nothing matched.
+   */
   async markReversedIfActive(id: string, tx: Tx): Promise<boolean> {
     const result = await tx.expense.updateMany({
-      where: { id, status: ExpenseStatus.ACTIVE },
+      where: { id, status: ExpenseStatus.ACTIVE, writtenOffAt: null, returns: { none: {} } },
       data: { status: ExpenseStatus.REVERSED },
     });
     return result.count === 1;

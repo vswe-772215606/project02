@@ -72,6 +72,10 @@ export const Errors = {
     new AppError('EXPENSE_ALREADY_WRITTEN_OFF', 409, 'Bu avans allaqachon hisobdan chiqarilgan'),
   AvansReversed: () =>
     new AppError('AVANS_REVERSED', 409, 'Bu avans bekor qilingan'),
+  AvansHasReturns: () =>
+    new AppError('AVANS_HAS_RETURNS', 409, "Bu avansdan pul qaytgan. Avval qaytgan pulni hisobga oling — avansni bekor qilib bo'lmaydi."),
+  AvansWrittenOff: () =>
+    new AppError('AVANS_WRITTEN_OFF', 409, "Bu avans yo'qotish deb yozilgan — bekor qilib bo'lmaydi."),
   PastDayNeedsCorrection: () =>
     new AppError('PAST_DAY_NEEDS_CORRECTION', 409, "Bu kun yopilgan. Uni tuzatish uchun \"O'tgan kun\"ni tanlang"),
   FutureDay: () =>

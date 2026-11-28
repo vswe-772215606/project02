@@ -666,6 +666,10 @@ export const expenseService = {
       if (original.reversals.length > 0) {
         throw Errors.ExpenseAlreadyReversed();
       }
+      // An avans money came back on, or that was written off, stays: undoing it would leave the
+      // returns as Kirim with no avans behind them and drop the write-off day's loss unrecorded.
+      if (original.repayable && original.writtenOffAt) throw Errors.AvansWrittenOff();
+      if (original.repayable && original.returns.length > 0) throw Errors.AvansHasReturns();
       // The undo takes the original's moment, so it is a correction whenever the original's moment
       // is counted: a past day, or today before today's count (the same rule as create).
       const day = tradingDayOf(original.occurredAt);
@@ -678,6 +682,11 @@ export const expenseService = {
         // Claim the expense first: the checks above ran outside the transaction, so another
         // undo may have got here before us. Only one of two simultaneous undos changes the row.
         if (!(await expenseRepo.markReversedIfActive(original.id, tx))) {
+          // Why the claim failed, read inside this transaction: a return or a write-off may have
+          // committed after the checks above.
+          const fresh = await expenseRepo.findById(original.id, tx);
+          if (fresh?.status === ExpenseStatus.ACTIVE && fresh.writtenOffAt) throw Errors.AvansWrittenOff();
+          if (fresh?.status === ExpenseStatus.ACTIVE && fresh.returns.length > 0) throw Errors.AvansHasReturns();
           throw Errors.ExpenseAlreadyReversed();
         }
 
