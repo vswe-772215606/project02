@@ -167,33 +167,50 @@ export type PdfOrderRow = {
   at: string; orderNumber: string; tableName: string | null; waiterName: string; status: string;
   gross: string; net: string; cash: string; card: string; debt: string;
 };
-export type OrdersTable = { headers: string[]; rows: DishCell[][]; footer: string[] };
+export type OrdersTable = { subtitle: string; headers: string[]; rows: DishCell[][]; footer: string[] };
 
-const ORDER_STATUS: Record<string, string> = { CLOSED: 'Yopilgan', CANCELED: 'Bekor' };
+/** Order and debt status words, the one place they are spelled (pdf-report.ts reads them too). */
+export const STATUS_LABEL_UZ: Record<string, string> = {
+  CLOSED: 'Yopilgan',
+  CANCELED: 'Bekor',
+  OPEN: 'Ochiq',
+  PARTIAL: 'Qisman',
+  PAID: 'Yopilgan',
+};
 
 /**
- * The orders register (C2). Every bill of the day is listed, the cancelled ones too, but only the
- * CLOSED bills are money: the footer totals the closed rows, so a cancelled bill never lands in
- * `Ovqat jami` or `Chegirmadan keyin`. The bill's debt column is its nasiya leg: `Nasiya`, as on screen.
+ * The orders register (C2). Every bill of the day is listed, but only the CLOSED bills are money: a
+ * cancelled row prints `—` in its money cells, and the footer is the ledger's figures READ, not added up:
+ * Ovqat jami `sales.gross`, Chegirmadan keyin `money.sotuv`, Naqd/Karta `cashflow.orderCash/orderCard`,
+ * Nasiya `sales.debtSales`. The bill's debt column is its nasiya leg: `Nasiya`, as on screen.
  */
-export function ordersTable(orders: PdfOrderRow[]): OrdersTable {
+export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sales' | 'cashflow' | 'money'>): OrdersTable {
   const closed = orders.filter((o) => o.status === 'CLOSED');
-  const total = (pick: (o: PdfOrderRow) => string) => formatUZS(String(closed.reduce((s, o) => s + Number(pick(o)), 0)));
+  const money = (value: string, cancelled: boolean, extra?: Partial<Exclude<DishCell, string>>): DishCell =>
+    cancelled ? { text: '—', tone: 'muted' } : extra ? { text: formatUZS(value), ...extra } : formatUZS(value);
   return {
+    subtitle: 'Jami — faqat yopilgan buyurtmalar',
     headers: ['Vaqti', '#', 'Stol', 'Ofitsiant', 'Holat', ...PDF_TEXT.ordersMoney, 'Naqd', 'Karta', 'Nasiya'],
-    rows: orders.map((o): DishCell[] => [
-      formatDayMonthTimeUZ(new Date(o.at)),
-      o.orderNumber,
-      o.tableName ?? 'Olib ketish',
-      o.waiterName,
-      ORDER_STATUS[o.status] ?? o.status,
-      formatUZS(o.gross),
-      { text: formatUZS(o.net), bold: true },
-      formatUZS(o.cash),
-      formatUZS(o.card),
-      Number(o.debt) > 0 ? { text: formatUZS(o.debt), tone: 'warn' } : formatUZS(o.debt),
-    ]),
-    footer: ['JAMI', `${closed.length} ta`, '', '', '', total((o) => o.gross), total((o) => o.net), total((o) => o.cash), total((o) => o.card), total((o) => o.debt)],
+    rows: orders.map((o): DishCell[] => {
+      const cx = o.status === 'CANCELED';
+      return [
+        formatDayMonthTimeUZ(new Date(o.at)),
+        o.orderNumber,
+        o.tableName ?? 'Olib ketish',
+        o.waiterName,
+        STATUS_LABEL_UZ[o.status] ?? o.status,
+        money(o.gross, cx),
+        money(o.net, cx, { bold: true }),
+        money(o.cash, cx),
+        money(o.card, cx),
+        money(o.debt, cx, Number(o.debt) > 0 ? { tone: 'warn' } : undefined),
+      ];
+    }),
+    footer: [
+      'JAMI', `${closed.length} ta`, '', '', '',
+      formatUZS(ledger.sales.gross), formatUZS(ledger.money.sotuv),
+      formatUZS(ledger.cashflow.orderCash), formatUZS(ledger.cashflow.orderCard), formatUZS(ledger.sales.debtSales),
+    ],
   };
 }
 
