@@ -1,4 +1,5 @@
 import { auditRoutes } from './fixtures/audit';
+import { dayCloseRoutes } from './fixtures/day-close';
 import { debtsRoutes } from './fixtures/debts';
 import { expensesRoutes } from './fixtures/expenses';
 import { financeRoutes } from './fixtures/finance';
@@ -28,6 +29,8 @@ const ROUTES: RouteHandler[] = [
   stockRoutes,
   menuRoutes,
   tablesRoutes,
+  // Before financeRoutes and expensesRoutes: it watches their writes (a payout, an expense) to move the close preview.
+  dayCloseRoutes,
   financeRoutes,
   expensesRoutes,
   debtsRoutes,

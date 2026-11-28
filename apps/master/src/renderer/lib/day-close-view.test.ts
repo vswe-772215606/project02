@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { closeHeadLine, closeInputError, closeView, closedByLine, farqText, reportLine } from './day-close-view';
+
+const base = { opening: 200000, typedOpening: null, movement: 70000, counted: 250000, countedTyped: true, carryOver: 100000 };
+
+describe('closeView', () => {
+  it('a shortage', () => {
+    expect(closeView(base)).toEqual({ expected: 270000, diff: -20000, diffWord: 'Kam', tone: 'owed', handedOver: 150000, shortage: true, error: null, canClose: true });
+  });
+  it('a first close takes the typed Ertalab kassada', () => {
+    expect(closeView({ ...base, opening: null, typedOpening: 200000 }).expected).toBe(270000);
+  });
+  it("Farq 0 is To'g'ri", () => {
+    expect(closeView({ ...base, counted: 270000 })).toMatchObject({ diff: 0, diffWord: "To'g'ri", tone: 'settled', shortage: false });
+  });
+  it('a surplus is Ortiqcha', () => {
+    expect(closeView({ ...base, counted: 280000 })).toMatchObject({ diff: 10000, diffWord: 'Ortiqcha', tone: 'live' });
+  });
+  it('nothing typed yet cannot close', () => {
+    expect(closeView({ ...base, counted: 0, countedTyped: false })).toMatchObject({ canClose: false, error: null });
+  });
+  it('leaving more than was counted cannot close', () => {
+    expect(closeView({ ...base, carryOver: 260000 })).toMatchObject({
+      canClose: false, error: "Ertaga qoladigan pul sanalgan puldan ko'p bo'lishi mumkin emas",
+    });
+  });
+  it('0 counted, once typed, is a count', () => {
+    expect(closeView({ ...base, counted: 0, carryOver: 0 })).toMatchObject({ diff: -270000, canClose: true, handedOver: 0 });
+  });
+  it('a first close with no Ertalab kassada typed cannot close and says why', () => {
+    expect(closeView({ ...base, opening: null, typedOpening: null })).toMatchObject({
+      expected: null, diff: null, canClose: false, error: "Birinchi yopish: ertalab kassada bo'lgan pulni kiriting",
+    });
+  });
+  it('Kutilgan may be below zero', () => {
+    expect(closeView({ ...base, movement: -300000, counted: 0, carryOver: 0 })).toMatchObject({ expected: -100000, diff: 100000, tone: 'live' });
+  });
+});
+
+describe('closeInputError (the server\'s words)', () => {
+  it('mirrors the three refusals', () => {
+    expect(closeInputError({ counted: 1, carryOver: 0, firstClose: true })).toBe("Birinchi yopish: ertalab kassada bo'lgan pulni kiriting");
+    expect(closeInputError({ counted: 1, carryOver: 0, opening: 5, firstClose: false })).toBe('Ertalab kassada oldingi yopishdan olinadi');
+    expect(closeInputError({ counted: 1, carryOver: 2, firstClose: false })).toBe("Ertaga qoladigan pul sanalgan puldan ko'p bo'lishi mumkin emas");
+    expect(closeInputError({ counted: 2, carryOver: 2, firstClose: false })).toBeNull();
+  });
+});
+
+describe('how a saved close reads', () => {
+  it('Farq with its word', () => {
+    expect(farqText(-20000)).toBe('-20\u00a0000 · Kam');
+    expect(farqText(0)).toBe("0 · To'g'ri");
+    expect(farqText(10000)).toBe('+10\u00a0000 · Ortiqcha');
+  });
+  it('the head line', () => {
+    expect(closeHeadLine('2026-09-29', false)).toBe('29.09.2026 · oldingi sanoqdan beri');
+    expect(closeHeadLine('2026-09-29', true)).toBe('29.09.2026 · kun boshidan');
+  });
+  it('the report line: the record wins, OFF only when the close just said so', () => {
+    expect(reportLine('2026-09-29T18:10:00Z')).toBe('Hisobot egasiga yuborildi');
+    expect(reportLine(null, 'OFF')).toBe("Hisobot yuborilmaydi: Telegram sozlanmagan yoki o'chirilgan");
+    expect(reportLine(null, 'BOT_OFF')).toBe('Hisobot hali yuborilmadi — 05:00 dan keyin qayta yuboriladi');
+    expect(reportLine(null)).toBe('Hisobot hali yuborilmadi — 05:00 dan keyin qayta yuboriladi');
+  });
+  it('who and when', () => {
+    expect(closedByLine('x', 'Admin', () => '29.09.2026 23:10')).toBe('23:10 · Admin');
+  });
+});
