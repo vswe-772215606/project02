@@ -16,7 +16,7 @@ import { ExpenseReturnDialog, type ReturnTarget } from '@/components/expenses/Ex
 import { ExpenseWriteOffDialog, type WriteOffTarget } from '@/components/expenses/ExpenseWriteOffDialog';
 import { formatMoney } from '@/lib/format';
 import { chiqimTile } from '@/lib/expense-tile';
-import { chiqimTile as ledgerChiqimTile } from '@/lib/chiqim-tile';
+import { dayTileValue, expenseEmptyText } from '@/lib/chiqim-tile';
 import { financeApi } from '@/api/finance';
 import { PayoutRows } from '@/components/expenses/PayoutRows';
 import { tradingDayKey } from '@/lib/trading-day';
@@ -61,7 +61,7 @@ export function ExpensesPage() {
   });
 
   // The day's Chiqim is the ledger's (payouts included); same key as Kunlik moliya, so the cache is shared.
-  const { data: daily } = useQuery({
+  const { data: daily, isError: dailyFailed } = useQuery({
     queryKey: ['finance', 'daily', date],
     queryFn: () => financeApi.daily(date),
     enabled: !isSearching,
@@ -70,8 +70,10 @@ export function ExpensesPage() {
   const items: ExpenseItem[] = isSearching ? (searchData?.items ?? []) : (data?.items ?? []);
   const listLoading = isSearching ? searchLoading : isLoading;
 
-  // Search mode only: the sums of whatever rows the search returned. The day's
-  // Chiqim figure is the server's `totals.cashOut`, never a sum of rows (D17).
+  // The sums of the rows on screen (the day's list or the search results): they feed the search's
+  // Chiqim tile and the Qaytishi kutilayotgan avans / Bekor qilingan tiles. The day's Chiqim tile is
+  // the ledger's `money.chiqim` from /api/finance/daily (payouts included, D16/D17), never a sum of rows;
+  // the expense list's own `totals.cashOut` is expense entries only.
   const totals = useMemo(() => {
     let net = 0;
     let reversal = 0;
@@ -87,8 +89,9 @@ export function ExpensesPage() {
   }, [items]);
 
   const searchTile = chiqimTile({ searching: isSearching, totals: data?.totals, rowsNet: totals.net });
-  const dayTile = daily ? ledgerChiqimTile(daily.ledger.money) : null;
-  const chiqim = isSearching ? searchTile : { amount: dayTile?.value ?? 0, note: dayTile?.note ?? '' };
+  const dayTile = dayTileValue({ ledger: daily?.ledger, isError: dailyFailed });
+  const chiqim = isSearching ? { value: formatMoney(searchTile.amount), note: searchTile.note } : dayTile;
+  const payoutCount = isSearching ? 0 : (daily?.ledger.lines.waiterPayouts.length ?? 0);
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
 
@@ -122,7 +125,7 @@ export function ExpensesPage() {
             />
           ) : (
             <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">
-              {items.length > 0 ? 'Tafsilotlar uchun chiqimni tanlang' : "Bugun chiqimlar yo'q"}
+              {items.length > 0 ? 'Tafsilotlar uchun chiqimni tanlang' : (expenseEmptyText({ isLoading: listLoading, searching: isSearching, payoutCount }) ?? '')}
             </div>
           )
         }
@@ -131,7 +134,7 @@ export function ExpensesPage() {
           <Seam direction="row" columns="1fr 1fr 1fr" className="shrink-0">
             <MoneyField
               label="Chiqim"
-              value={!isSearching && !dayTile ? 'Yuklanmoqda…' : formatMoney(chiqim.amount)}
+              value={chiqim.value}
               note={chiqim.note}
             />
             <MoneyField
@@ -155,8 +158,9 @@ export function ExpensesPage() {
             selectedId={selectedId}
             onSelect={(item) => setSelectedId(item.id)}
             isLoading={listLoading}
+            payoutCount={payoutCount}
           />
-          {!isSearching ? <PayoutRows payouts={daily?.ledger.lines.waiterPayouts ?? []} /> : null}
+          {!isSearching && daily ? <PayoutRows ledger={daily.ledger} /> : null}
         </Seam>
       </Screen>
 

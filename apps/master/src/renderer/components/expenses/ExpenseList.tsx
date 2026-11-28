@@ -3,6 +3,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import type { ExpenseItem, ExpenseRepayStatus } from '@/api/expenses';
+import { expenseEmptyText } from '@/lib/chiqim-tile';
 
 const COLUMNS = '1fr 120px 130px';
 
@@ -41,6 +42,7 @@ export function ExpenseList({
   selectedId,
   onSelect,
   isLoading,
+  payoutCount = 0,
 }: {
   items: ExpenseItem[];
   search: string;
@@ -50,7 +52,10 @@ export function ExpenseList({
   selectedId: string | null;
   onSelect: (item: ExpenseItem) => void;
   isLoading: boolean;
+  /** The day's payout rows listed below; with any, an empty expense list is not "no Chiqim". */
+  payoutCount?: number;
 }) {
+  const emptyText = expenseEmptyText({ isLoading, searching: search.trim() !== '' || openRepayableOnly, payoutCount });
   return (
     <Seam className="content-start">
       <Seam direction="row" columns="1fr auto" className="shrink-0">
@@ -76,13 +81,7 @@ export function ExpenseList({
       </RowHeader>
 
       {items.length === 0 ? (
-        <div className="bg-field px-pad py-3 text-[13px] text-muted-foreground">
-          {isLoading
-            ? 'Yuklanmoqda…'
-            : search.trim() || openRepayableOnly
-              ? 'Hech narsa topilmadi'
-              : "Bugun chiqimlar yo'q"}
-        </div>
+        emptyText ? <div className="bg-field px-pad py-3 text-[13px] text-muted-foreground">{emptyText}</div> : null
       ) : (
         items.map((item) => {
           const chip = statusChip(item);
