@@ -138,6 +138,14 @@ const expensesReversal = sum(operatingExpensesReversals.map((e) => e.amount));
 const expensesSameDayReversal = expensesReversal;
 const operatingExpenseNet = expensesGross - expensesReversal;
 const pendingRepayable = 200000; // x-10, still fully outstanding
+// One avans written off today: a loss of today (money rules D14), booked in Xarajat. No cash moves today
+// (the avans left the till when it was given), so Chiqim, Kassa and cashOut do not change.
+const writeOffs: FinanceDaily['writeOffs'] = [
+  { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
+];
+const writeOffLoss = sum(writeOffs.map((w) => w.amount));
+// Xarajat as the ledger counts it: the expense rows plus the day's write-off losses.
+const xarajatToday = operatingExpenseNet + writeOffLoss;
 
 const purchasesTotal = 100000; // matches stock.ts's se-13 restock — today's only ingredient buy
 const purchasesCount = 1;
@@ -176,8 +184,8 @@ function moneyWords(p: {
   };
 }
 const todayMoney = moneyWords({
-  sotuv: netSales, xizmat: serviceCharge, tanNarx: mealSalesTotal.cogs, xarajat: operatingExpenseNet,
-  foyda: netSales - mealSalesTotal.cogs - operatingExpenseNet,
+  sotuv: netSales, xizmat: serviceCharge, tanNarx: mealSalesTotal.cogs, xarajat: xarajatToday,
+  foyda: netSales - mealSalesTotal.cogs - xarajatToday,
   kirimNaqd: orderCash + debtRepaidCash + expenseReturns, kirimKarta: orderCard + debtRepaidCard,
   chiqimNaqd: cashOutNaqd, chiqimKarta: cashOutKarta,
 });
@@ -356,7 +364,7 @@ export function buildDailyLedger(date: string): DailyLedger {
       expenseReversal: String(expensesReversal),
       expenseSameDayReversal: String(expensesSameDayReversal),
       expenseNet: String(operatingExpenseNet),
-      operatingExpense: String(operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
       pendingRepayable: String(pendingRepayable),
       ingredientPurchases: String(purchasesTotal),
       ingredientPurchasesCount: purchasesCount,
@@ -364,8 +372,8 @@ export function buildDailyLedger(date: string): DailyLedger {
     pnl: {
       revenue: String(netSales),
       cogs: String(mealSalesTotal.cogs),
-      operatingExpense: String(operatingExpenseNet),
-      profit: String(netSales - mealSalesTotal.cogs - operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
+      profit: String(netSales - mealSalesTotal.cogs - xarajatToday),
     },
     debt: {
       openedTodayCount: closedToday.filter((o) => o.debt).length,
@@ -417,6 +425,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
     mealSalesTotal: { qty: 0, revenue: '0', cogs: '0', profit: '0' },
     operatingExpenses: [],
     operatingExpensesTotal: { count: 0, gross: String(d.operating), operating: String(d.operating) },
+    writeOffs: [],
     ingredientPurchases: [],
     ingredientPurchasesTotal: { count: 0, amount: '0' },
     debtToday: {
@@ -458,7 +467,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       expensesReversal: String(expensesReversal),
       expensesSameDayReversal: String(expensesSameDayReversal),
       expensesNet: String(operatingExpenseNet),
-      operatingExpense: String(operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
       pendingRepayable: String(pendingRepayable),
       cashOut: String(cashOut),
       totalOut: String(totalOut),
@@ -518,8 +527,9 @@ function buildFinanceDaily(date: string): FinanceDaily {
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),
-      operating: String(operatingExpenseNet),
+      operating: String(xarajatToday), // the ledger's operating figure: the expense rows' contribution plus the write-off loss
     },
+    writeOffs,
     ingredientPurchases: [
       { id: 'x-5', occurredAt: hoursAgo(3), ingredientName: 'Patir non', quantityBuyUnit: '40', buyUnit: 'dona', totalCostUzs: '100000', supplierNote: 'Tandirdan yangi' },
     ],
@@ -534,8 +544,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
     pnl: {
       revenue: String(netSales),
       cogs: String(mealSalesTotal.cogs),
-      operatingExpense: String(operatingExpenseNet),
-      profit: String(netSales - mealSalesTotal.cogs - operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
+      profit: String(netSales - mealSalesTotal.cogs - xarajatToday),
     },
     ledger: buildDailyLedger(date),
   };
@@ -564,6 +574,8 @@ export const dayFacts = {
   expensesReversal,
   expensesSameDayReversal,
   operatingExpenseNet,
+  xarajatToday,
+  writeOffLoss,
   pendingRepayable,
   purchasesTotal,
   purchasesCount,

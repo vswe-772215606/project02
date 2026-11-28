@@ -56,7 +56,7 @@ function buildDailyReport(date: string): DailyReport {
   const ledger = buildDailyLedger(date);
   const billedTotal = f.netSales + f.serviceCharge;
   const paymentTotal = f.orderCash + f.orderCard + f.debtSalesToday;
-  const profit = f.netSales - f.mealSalesTotal.cogs - f.operatingExpenseNet;
+  const profit = f.netSales - f.mealSalesTotal.cogs - f.xarajatToday;
 
   const ordersCountByItem = new Map<string, number>();
   for (const o of f.closedToday) {

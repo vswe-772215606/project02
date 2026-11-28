@@ -1,4 +1,5 @@
 import type { DayMoney } from '@/api/reports';
+import type { WriteOffRow } from '@/api/finance';
 import { formatMoney } from './format';
 
 /**
@@ -47,5 +48,29 @@ export function drawerFigures(money: DayMoney, purchasesTotal: number | string) 
     chiqimSub: `Mahsulot xaridi ${formatMoney(purchasesTotal)} · boshqa ${formatMoney(other)}`,
     kartaKirim: formatMoney(money.kirim.karta),
     kartaChiqim: formatMoney(money.chiqim.karta),
+  };
+}
+
+export type XarajatWriteOffRow = { key: string; label: string; name: string; amount: string };
+
+/**
+ * Kunlik moliya's Xarajat section beyond the expense rows: one row per write-off loss of the day
+ * (it is Xarajat but no money moved) and the section total, which is the Xarajat tile's own
+ * figure `money.xarajat`. The rows come from the ledger's own write-off list; nothing is summed here.
+ */
+export function xarajatSection(data: {
+  money: DayMoney;
+  operatingExpensesTotal: { count: number };
+  writeOffs: WriteOffRow[];
+}): { writeOffRows: XarajatWriteOffRow[]; total: string; count: number } {
+  return {
+    writeOffRows: data.writeOffs.map((w) => ({
+      key: `${w.kind}-${w.id}`,
+      label: w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz',
+      name: w.name,
+      amount: w.amount,
+    })),
+    total: data.money.xarajat,
+    count: data.operatingExpensesTotal.count + data.writeOffs.length,
   };
 }

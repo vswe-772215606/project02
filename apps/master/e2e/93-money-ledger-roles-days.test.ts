@@ -607,6 +607,23 @@ describe('Drift, continued: a reprint and a write-off', () => {
     expect.soft({ moneyXarajat, moneyFoyda }, 'the loss in the ledger words: Xarajat up, Foyda down').toEqual({ moneyXarajat: 100000, moneyFoyda: -100000 });
     expect.soft(others, 'no other field may move on a write-off').toEqual({});
   });
+
+  it("[F2] on the write-off day Kunlik moliya's Xarajat rows add up to money.xarajat (expense rows + the write-off row)", async () => {
+    const admin = await w.admin.get(`/api/finance/daily?date=${D}`);
+    const writeOffs: any[] = admin.writeOffs;
+    // The rows the section prints: every expense row that counts to Xarajat (a repayable avans does not until it is
+    // written off; an undo row subtracts), then one row per write-off loss.
+    const counted = (admin.operatingExpenses as any[]).filter((e) => !e.repayable);
+    const expenseRows = counted.reduce((s, e) => s + (e.status === 'REVERSAL' ? -n(e.amount) : n(e.amount)), 0);
+    const writeOffRows = writeOffs.reduce((s, r) => s + n(r.amount), 0);
+    expect({
+      rows: writeOffs.map((r) => [r.kind, r.name, n(r.amount)]),
+      expenseRows,
+      sum: expenseRows + writeOffRows,
+      sectionTotal: n(admin.operatingExpensesTotal.operating),
+      xarajat: n(admin.money.xarajat),
+    }).toEqual({ rows: [['NASIYA', 'Karim aka', 100000]], expenseRows: 30000, sum: 130000, sectionTotal: 130000, xarajat: 130000 });
+  });
 });
 
 // ═══ 3. Day boundaries (the trading day runs 05:00 to 05:00 Tashkent, money rules D11) ═════

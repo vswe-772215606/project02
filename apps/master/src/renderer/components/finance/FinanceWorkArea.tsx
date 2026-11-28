@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { Chip, Field, FieldLabel, MoneyField, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
 import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
-import { financeTiles } from '@/lib/day-money-view';
+import { financeTiles, xarajatSection } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
 
 type MealRowDisplay =
@@ -66,6 +66,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
   }
 
   const tiles = financeTiles(data.money, data.mealSalesTotal.qty);
+  const xarajat = xarajatSection(data);
 
   return (
     <Seam className="content-start">
@@ -168,7 +169,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
       ) : null}
 
       {/* ─── Chiqimlar ─────────────────────────────────────────────── */}
-      {data.operatingExpenses.length > 0 ? (
+      {data.operatingExpenses.length > 0 || xarajat.writeOffRows.length > 0 ? (
         <>
           <SectionHead title="Xarajat" />
           <RowHeader columns={EXPENSE_COLUMNS}>
@@ -200,11 +201,21 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
               </Row>
             );
           })}
+          {xarajat.writeOffRows.map((w) => (
+            <Row key={w.key} columns={EXPENSE_COLUMNS}>
+              <span className="min-w-0 truncate">
+                {w.label}
+                <RowSub>{w.name}</RowSub>
+              </span>
+              <span />
+              <RowMoney>{formatMoney(w.amount)}</RowMoney>
+            </Row>
+          ))}
           <Row columns={EXPENSE_COLUMNS}>
             <span className="col-span-2 text-[13px] font-semibold uppercase tracking-[0.06em]">
-              Xarajat ({data.operatingExpensesTotal.count} ta)
+              Xarajat ({xarajat.count} ta)
             </span>
-            <RowMoney>{formatMoney(data.operatingExpensesTotal.operating)}</RowMoney>
+            <RowMoney>{formatMoney(xarajat.total)}</RowMoney>
           </Row>
           {Number(data.operatingExpensesTotal.gross) !== Number(data.operatingExpensesTotal.operating) ? (
             <div className="bg-field px-pad py-1.5 text-[13px] text-muted-foreground">

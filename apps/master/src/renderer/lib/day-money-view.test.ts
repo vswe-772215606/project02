@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { bugunFigures, drawerFigures, financeTiles, signedKassa } from './day-money-view';
+import { bugunFigures, drawerFigures, financeTiles, signedKassa, xarajatSection } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -53,5 +53,35 @@ describe('drawerFigures', () => {
     expect(f.kassa).toBe(`-40${NB}000`);
     expect(f.kartaKirim).toBe(`50${NB}000`);
     expect(f.kartaChiqim).toBe('0');
+  });
+});
+
+describe('xarajatSection', () => {
+  // The walkthrough's write-off day: Gaz 30 000 (an expense row) and Karim aka's nasiya 100 000 written off.
+  // Xarajat 30 000 + 100 000 = 130 000, the tile's figure.
+  const wo = (kind: 'AVANS' | 'NASIYA', id: string, name: string, amount: string) =>
+    ({ kind, id, name, reason: 'Topilmadi', amount, writtenOffAt: '2026-10-01T08:00:00.000Z', writtenOffByName: 'Admin' });
+  const writeOffDay = { ...day, xarajat: '130000' };
+
+  it('lists each write-off as its own row with its label and name, and totals to money.xarajat', () => {
+    const s = xarajatSection({
+      money: writeOffDay,
+      operatingExpensesTotal: { count: 1 },
+      writeOffs: [wo('NASIYA', 'd1', 'Karim aka', '100000')],
+    });
+    expect(s.writeOffRows).toEqual([
+      { key: 'NASIYA-d1', label: 'Hisobdan chiqarilgan qarz', name: 'Karim aka', amount: '100000' },
+    ]);
+    expect(s.total).toBe('130000');
+    expect(s.count).toBe(2);
+    // the rows shown add up to the total shown: 30 000 expense + 100 000 write-off
+    expect(30000 + Number(s.writeOffRows[0]!.amount)).toBe(Number(s.total));
+  });
+
+  it('an avans write-off reads Hisobdan chiqarilgan avans; a day without one has no extra rows', () => {
+    expect(xarajatSection({ money: day, operatingExpensesTotal: { count: 3 }, writeOffs: [wo('AVANS', 'a1', 'Oshpazga avans', '60000')] }).writeOffRows[0]!.label)
+      .toBe('Hisobdan chiqarilgan avans');
+    const quiet = xarajatSection({ money: day, operatingExpensesTotal: { count: 3 }, writeOffs: [] });
+    expect(quiet).toEqual({ writeOffRows: [], total: '40000', count: 3 });
   });
 });

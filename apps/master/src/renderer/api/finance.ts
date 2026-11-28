@@ -3,6 +3,18 @@ import type { DailyLedger, DayMoney } from './reports';
 
 export type { DailyLedger, DayMoney };
 
+/** A nasiya or an avans written off on the day: a loss of that day (money rules D14). */
+export type WriteOffRow = {
+  kind: 'NASIYA' | 'AVANS';
+  id: string;
+  /** The debtor, or what the avans was for. */
+  name: string;
+  reason: string;
+  amount: string;
+  writtenOffAt: string;
+  writtenOffByName: string | null;
+};
+
 export type FinanceDaily = {
   date: string;
   /** The day in the ledger's words (money rules §3.9). Every figure on Bugun and Kunlik moliya is read from here. */
@@ -115,6 +127,12 @@ export type FinanceDaily = {
     gross: string;
     operating: string;
   };
+  /**
+   * The day's write-off losses, one row each: the same rows (and amounts) the ledger counts into
+   * `money.xarajat` (write-off.service lossesForRange). `operating` of the expense rows plus these
+   * amounts is Xarajat.
+   */
+  writeOffs: WriteOffRow[];
   ingredientPurchases: Array<{
     id: string;
     occurredAt: string;
