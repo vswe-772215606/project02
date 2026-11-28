@@ -94,15 +94,31 @@ describe('The trading day ends at 05:00 (D11)', () => {
     const row = month.daily.find((r: any) => r.date === EVE);
     const period = await w.owner.get(`/api/reports/summary?from=${EVE}&to=${EVE}`);
     const periodNext = await w.owner.get(`/api/reports/summary?from=${NEXT}&to=${NEXT}`);
+    const nextDaily = await w.owner.get(`/api/reports/daily?date=${NEXT}`);
+    const nextAdmin = await w.admin.get(`/api/finance/daily?date=${NEXT}`);
+    const nextRow = (await w.owner.get(`/api/reports/monthly?month=${NEXT.slice(0, 7)}`)).daily.find((r: any) => r.date === NEXT);
+    // Kassa is the cash alone (D9): evening Naqd sales 110 000 - Gaz 15 000 = 95 000 (the Karta 21 000 is not in the drawer);
+    // next day Naqd 53 000 - 0 = 53 000. Foyda is the profit figure: 41 000 and 24 000.
+    expect({
+      foyda: [daily.ledger.money.foyda, admin.money.foyda, row.money.foyda, period.money.foyda].map(n),
+      kassa: [daily.ledger.money.kassa, admin.drawer.movement, row.money.kassa, period.money.kassa].map(n),
+      nextFoyda: [nextDaily.ledger.money.foyda, nextAdmin.money.foyda, nextRow.money.foyda, periodNext.money.foyda].map(n),
+      nextKassa: [nextDaily.ledger.money.kassa, nextAdmin.drawer.movement, nextRow.money.kassa, periodNext.money.kassa].map(n),
+    }).toEqual({
+      foyda: [41000, 41000, 41000, 41000],
+      kassa: [95000, 95000, 95000, 95000],
+      nextFoyda: [24000, 24000, 24000, 24000],
+      nextKassa: [53000, 53000, 53000, 53000],
+    });
+    // The older profit and card-inclusive figures the surfaces still return, each on its own meaning.
     expect({
       ownerProfit: n(daily.results.salesBasedProfit), adminProfit: n(admin.pnl.profit),
       monthProfit: n(row.pnl.profit), periodProfit: n(period.pnl.profit), nextPeriodProfit: n(periodNext.pnl.profit),
-      ownerDrawer: n(daily.results.cashflowBasedNet), adminDrawer: n(admin.drawer.movement),
-      monthDrawer: n(row.results.cashflowBasedNet), periodDrawer: n(period.cash.farq),
+      // Card-inclusive drawer movement (ledger core: all money in 131 000 - Gaz 15 000 = 116 000), not Kassa.
+      ownerMovement: n(daily.results.cashflowBasedNet), monthMovement: n(row.results.cashflowBasedNet), periodFarq: n(period.cash.farq),
     }).toEqual({
       ownerProfit: 41000, adminProfit: 41000, monthProfit: 41000, periodProfit: 41000, nextPeriodProfit: 24000,
-      // Kunlik moliya's Kassa is the cash alone (D9): Naqd sales 110 000 - Gaz 15 000 = 95 000; the Karta 21 000 is not in the drawer (was 116 000).
-      ownerDrawer: 116000, adminDrawer: 95000, monthDrawer: 116000, periodDrawer: 116000,
+      ownerMovement: 116000, monthMovement: 116000, periodFarq: 116000,
     });
   });
 

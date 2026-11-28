@@ -92,6 +92,7 @@ const H_ADMIN: Record<string, number> = {
   'drawer.movement': 175000, 'drawer.outstandingDebts': 140000,
   // The dish table: food only (issue 10) — 20 portions = 7 + 10 + 1 + 2, 425 000 so'm, Tan narxi 217 000.
   'mealSalesTotal.qty': 20, 'mealSalesTotal.revenue': 425000, 'mealSalesTotal.cogs': 217000, 'mealSalesTotal.profit': 208000,
+  'serviceLine.qty': 1, 'serviceLine.amount': 5000, // the Xizmat haqi row, outside the dish table
   'mealSales.length': 4, 'mealSalesByCategory.length': 2, // Taomlar, Choy va non; Xizmat haqi is its own line (serviceLine), not a dish
   'operatingExpensesTotal.count': 3, 'operatingExpensesTotal.gross': 50000, 'operatingExpensesTotal.operating': 30000, // E1, E3, E3's reversal
   'ingredientPurchasesTotal.count': 0, 'ingredientPurchasesTotal.amount': 0,
