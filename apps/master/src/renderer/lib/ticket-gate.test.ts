@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { balanceLine, confirmBlocker } from './ticket-gate';
+import { balanceLine, confirmBlocker, nextAmountSlot } from './ticket-gate';
 
 describe('confirmBlocker', () => {
   it('lets a plain bill through', () => {
@@ -30,5 +30,28 @@ describe('balanceLine', () => {
   });
   it('is null when the legs balance', () => {
     expect(balanceLine(100000, 100000)).toBeNull();
+  });
+});
+
+describe('nextAmountSlot (Enter moves on)', () => {
+  const cashCard = [{ method: 'CASH', amount: 60000 }, { method: 'CARD', amount: 40000 }];
+  it('goes Chegirma, Naqd, Olindi, Karta, then nowhere (TASDIQLASH)', () => {
+    expect(nextAmountSlot({ kind: 'discount' }, cashCard)).toEqual({ kind: 'payment', index: 0 });
+    expect(nextAmountSlot({ kind: 'payment', index: 0 }, cashCard)).toEqual({ kind: 'received' });
+    expect(nextAmountSlot({ kind: 'received' }, cashCard)).toEqual({ kind: 'payment', index: 1 });
+    expect(nextAmountSlot({ kind: 'payment', index: 1 }, cashCard)).toBeNull();
+  });
+  it('has no Olindi row for a Naqd leg of 0, nor for a card leg', () => {
+    const noCash = [{ method: 'CASH', amount: 0 }, { method: 'CARD', amount: 100000 }];
+    expect(nextAmountSlot({ kind: 'payment', index: 0 }, noCash)).toEqual({ kind: 'payment', index: 1 });
+  });
+  it('a single Naqd leg ends at Olindi', () => {
+    const one = [{ method: 'CASH', amount: 100000 }];
+    expect(nextAmountSlot({ kind: 'payment', index: 0 }, one)).toEqual({ kind: 'received' });
+    expect(nextAmountSlot({ kind: 'received' }, one)).toBeNull();
+  });
+  it('a slot that left the ticket has no next', () => {
+    expect(nextAmountSlot({ kind: 'payment', index: 3 }, cashCard)).toBeNull();
+    expect(nextAmountSlot({ kind: 'received' }, [{ method: 'CARD', amount: 5 }])).toBeNull();
   });
 });

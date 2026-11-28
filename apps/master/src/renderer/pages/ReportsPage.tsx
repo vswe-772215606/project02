@@ -268,7 +268,7 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
               {report.pnl.expensesByCategory.map((row) => (
                 <div key={row.categoryId} className="flex items-baseline justify-between gap-3">
                   <span className="text-[14px]">{row.categoryName}</span>
-                  <span className="text-[15px] font-semibold tabular-nums">{formatMoney(row.amount)}</span>
+                  <span className="text-[17px] font-semibold tabular-nums">{formatMoney(row.amount)}</span>
                 </div>
               ))}
             </div>
@@ -287,7 +287,7 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
             ) : (
               <div key={r.label} className="flex items-baseline justify-between text-[14px]">
                 <span className={cn(r.tone === 'muted' && 'text-muted-foreground')}>{r.label}</span>
-                <span className={cn('tabular-nums', r.emphasis === 'subtotal' && 'font-semibold', r.tone === 'muted' && 'text-muted-foreground')}>
+                <span className={cn('text-[17px] tabular-nums', r.emphasis === 'subtotal' && 'font-semibold', r.tone === 'muted' && 'text-muted-foreground')}>
                   {rowValue(r)}
                 </span>
               </div>

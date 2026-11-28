@@ -44,7 +44,7 @@ export function CashflowSection({ report }: { report: DailyReport }) {
         </FieldLabel>
         <div className={cn('text-lg font-semibold tabular-nums', toneClass(v.kassa.tone))}>{v.kassa.value}</div>
       </div>
-      <div className="mt-1 bg-field-raised px-4 py-2 text-[13px] tabular-nums text-muted-foreground">{v.karta}</div>
+      <div className="mt-1 bg-field-raised px-4 py-2 text-[17px] tabular-nums text-muted-foreground">{v.karta}</div>
     </Section>
   );
 }

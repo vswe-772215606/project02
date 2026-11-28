@@ -82,7 +82,7 @@ export function ExpenseWriteOffDialog({
 
         <Alert>
           <AlertTriangle className="h-4 w-4 text-warning" />
-          <AlertDescription className="text-xs">
+          <AlertDescription className="text-[13px]">
             Yo&apos;qotish deb belgilangach, bu summa haqiqiy chiqimga aylanadi va foyda hisobiga ta&apos;sir qiladi.
           </AlertDescription>
         </Alert>

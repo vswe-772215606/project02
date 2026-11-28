@@ -4,6 +4,7 @@ import type { ServiceChargeMatrix } from '@/api/finance';
 import { Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/format';
+import { tradingDayKey } from '@/lib/trading-day';
 import { cn } from '@/lib/utils';
 
 const UZ_WEEKDAY_SHORT = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'] as const;
@@ -11,13 +12,6 @@ const UZ_MONTH_SHORT = [
   'Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn',
   'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek',
 ] as const;
-
-function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${dd}`;
-}
 
 /** Same zero-as-dash convention as the summary table. Grouping delegates to the shared formatter. */
 function fmtMoney(value: string | number): string {
@@ -50,7 +44,8 @@ export function DailyMatrix({
 }) {
   const [expanded, setExpanded] = useState(false);
 
-  const todayIso = isoDate(new Date());
+  // Today is the trading day (05:00-05:00 Tashkent), not the calendar date: at 02:00 it is still yesterday's column.
+  const todayIso = tradingDayKey();
   const dayHeaders = (matrix?.dayLabels ?? []).map((d) => ({
     ...d,
     weekdayLabel: UZ_WEEKDAY_SHORT[d.weekday] ?? '',

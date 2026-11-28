@@ -1,5 +1,5 @@
 import { Row, RowMoney, RowSub, Seam } from '@/components/blocks';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatTime } from '@/lib/format';
 import type { Order } from '@/api/orders';
 
 const COLUMNS = '1fr 132px';
@@ -10,7 +10,7 @@ function placeOf(order: Order): string {
 }
 
 function timeOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+  return formatTime(iso);
 }
 
 /**

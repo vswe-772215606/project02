@@ -24,3 +24,20 @@ export function balanceLine(due: number, paid: number): { label: 'Yetmayapti' | 
   if (paid > due) return { label: 'Ortiqcha', amount: paid - due };
   return null;
 }
+
+export type AmountSlot = { kind: 'discount' } | { kind: 'payment'; index: number } | { kind: 'received' };
+
+/**
+ * The amount field after `current` when Enter is pressed in one, in the order the rows stand on the ticket: Chegirma,
+ * then each leg, a Naqd leg with money followed by its Olindi row. Null after the last one (the caller then moves focus
+ * to TASDIQLASH), or when `current` is no longer on the ticket (its leg was removed).
+ */
+export function nextAmountSlot(current: AmountSlot, legs: ReadonlyArray<{ method: string; amount: number }>): AmountSlot | null {
+  const order: AmountSlot[] = [{ kind: 'discount' }];
+  legs.forEach((leg, index) => {
+    order.push({ kind: 'payment', index });
+    if (leg.method === 'CASH' && leg.amount > 0) order.push({ kind: 'received' });
+  });
+  const at = order.findIndex((slot) => slot.kind === current.kind && (slot.kind !== 'payment' || (current.kind === 'payment' && slot.index === current.index)));
+  return at === -1 ? null : (order[at + 1] ?? null);
+}

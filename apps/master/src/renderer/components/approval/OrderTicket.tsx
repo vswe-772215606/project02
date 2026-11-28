@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { Panel } from '@/components/layout/Screen';
@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { cashChange } from '@/lib/cash-change';
-import { balanceLine, confirmBlocker } from '@/lib/ticket-gate';
+import { balanceLine, confirmBlocker, nextAmountSlot, type AmountSlot } from '@/lib/ticket-gate';
 import { debtsApi } from '@/api/debts';
 import type { ConfirmBody, Order, PaymentMethod } from '@/api/orders';
 import { addLeg as addLegTo, fitLegsToDue, removeLeg as removeLegFrom, setLegAmount, toPayments, type Leg } from '@/lib/payment-legs';
@@ -116,6 +116,8 @@ export function OrderTicket({
   const [typingNewDebtor, setTypingNewDebtor] = useState(false);
   /** On-screen pad, opt-in — see the toggle below the amount field. */
   const [showPad, setShowPad] = useState(false);
+  /** TASDIQLASH: where focus lands after Enter in the last amount field. */
+  const confirmRef = useRef<HTMLButtonElement>(null);
 
   // Both bases come from the LINES, not from the snapshot columns. On a SENT
   // order every snapshot is still null, so `subtotalSnapshot ?? totalAmount`
@@ -251,6 +253,23 @@ export function OrderTicket({
     setEditing(null);
   };
 
+  // Enter in an amount field (or in the reason): the editor would unmount under the cursor and focus would fall to the
+  // page, so move it on, to the next amount field in ticket order and from the last one to TASDIQLASH. Never submits.
+  const advanceFrom = (from: 'discount' | 'payment' | 'received') => {
+    if (editing?.kind === 'discount' && discount > 0 && discountReason.trim() === '') {
+      setEditing({ kind: 'reason' });
+      return;
+    }
+    const slot: AmountSlot = editing?.kind === 'payment' ? { kind: 'payment', index: editing.index } : from === 'received' ? { kind: 'received' } : { kind: 'discount' };
+    const next = nextAmountSlot(slot, legs);
+    if (next) {
+      setEditing(next);
+      return;
+    }
+    setEditing(null);
+    confirmRef.current?.focus();
+  };
+
   const submit = () => {
     const name = debtorName.trim();
     onConfirm({
@@ -290,7 +309,7 @@ export function OrderTicket({
             <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">To'lanadi</span>
             <span className="text-[22px] font-semibold tabular-nums">{formatMoney(due)}</span>
           </div>
-          <Button size="action" className="w-full" disabled={!balanced || blocker !== null || submitting} onClick={submit}>
+          <Button ref={confirmRef} size="action" className="w-full" disabled={!balanced || blocker !== null || submitting} onClick={submit}>
             {submitting ? 'Saqlanmoqda…' : 'TASDIQLASH'}
           </Button>
         </Seam>
@@ -308,7 +327,7 @@ export function OrderTicket({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
-                  setEditing(null);
+                  advanceFrom('discount');
                 }
               }}
               placeholder="Masalan: doimiy mijoz"
@@ -397,7 +416,7 @@ export function OrderTicket({
           <AmountField
             value={editingValue}
             onChange={setEditingValue}
-            onDone={finishEditing}
+            onDone={() => advanceFrom(editing.kind === 'discount' || editing.kind === 'received' ? editing.kind : 'payment')}
             label={editingLabel}
             showKeypad={showPad}
           />
@@ -426,7 +445,7 @@ export function OrderTicket({
           >
             {showPad ? 'Raqam panelini yashirish' : 'Raqam paneli'}
           </Button>
-          <Button variant="outline" className="w-full shrink-0" onClick={finishEditing}>
+          <Button variant="outline" className="w-full shrink-0" onClick={() => finishEditing()}>
             Tayyor
           </Button>
         </div>
