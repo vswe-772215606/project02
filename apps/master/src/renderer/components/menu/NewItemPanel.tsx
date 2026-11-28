@@ -4,6 +4,7 @@ import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { costPriceError } from '@/lib/menu-form';
 import { parseSom } from '@/lib/som-input';
 import { PickerStrip } from './PickerStrip';
 import type { Category, CreateItemPayload } from '@/api/menu';
@@ -56,10 +57,14 @@ export function NewItemPanel({
       return;
     }
 
+    const costError = costPriceError('FOOD', costPrice);
+    if (costError) return setFormError(costError);
+
     onSave({
       ...base,
       mode,
-      costPrice: costPrice.trim() ? Number(costPrice) : null,
+      // text, not a number: the server takes a fractional tan narx only as text
+      costPrice: String(Number(costPrice.replace(/[\s\u00a0]/g, ''))),
       initialCount: mode === 'COUNTED' && initialCount.trim() ? Number(initialCount) : null,
     });
   };
@@ -121,7 +126,7 @@ export function NewItemPanel({
             </Field>
             {mode !== 'SERVICE' ? (
               <Field>
-                <FieldLabel>Tan narx (ixtiyoriy)</FieldLabel>
+                <FieldLabel>Tan narx</FieldLabel>
                 <Input
                   type="number"
                   numeric
