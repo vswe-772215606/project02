@@ -117,6 +117,11 @@ describe('Older data (before the 22.06.2026 fix)', () => {
       listCashOut: n(list.totals.cashOut),
       listNaqd: n(list.totals.cashOutNaqd),
     }).toEqual({ ledgerChiqim: '30000', reversalCounted: '0', xarajatAgrees: true, rowsCounted: 30000, listCashOut: 30000, listNaqd: 30000 });
+    // Hand-pinned Xarajat (the agreement above compares one function with itself): the P&L figure is the day's
+    // expense rows net of reversals, and the old cross-day REVERSAL row is not an avans, so it is netted in full:
+    // Gaz 30 000 - REVERSAL 100 000 = -70 000. With Sotuv 0, Foyda = 0 - (-70 000) = 70 000.
+    expect({ xarajat: daily.money.xarajat, sotuv: daily.money.sotuv, foyda: daily.money.foyda })
+      .toEqual({ xarajat: '-70000', sotuv: '0', foyda: '70000' });
   });
 });
 

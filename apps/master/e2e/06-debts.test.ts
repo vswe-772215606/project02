@@ -112,6 +112,8 @@ describe('Nasiya', () => {
       totalRepaid: String(sum('totalRepaid')),
       remaining: String(sum('remainingAmount')),
     });
+    // The tile's total is the same figure as the day ledger's Qarz qoldig'i, not just the sum of its own rows.
+    expect(n(report.debtLedgerTotals.remaining)).toBe(n((await ledger(D2)).debt.outstandingAsOfEod));
   });
 
   it('control: the written-off debt leaves Qarz qoldig\'i (rebuilt from debts and repayment rows)', async () => {

@@ -785,11 +785,14 @@ describe('7. Sanoq (count correction) — Osh, on D3; writes no money', () => {
     const cat = (await w.admin.get('/api/menu/categories'))[0].id as string;
     const dish = (await w.admin.post('/api/menu/items', { categoryId: cat, name: 'Sanoq ushlangan', price: 10000, mode: 'COUNTED', costPrice: 1000, initialCount: 20 })).id as string;
     const held = await openOrder(w.w1, w.nextTable(), [[dish, 5]]);
-    const r = await w.admin.call('POST', `/api/stock/${dish}/count`, { countedQty: 8 });
-    expect(r.status, err(r)).toBe(201);
-    const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'STOCK_COUNT_SET', entityId: dish }, orderBy: { createdAt: 'desc' } }); // the menu-create row comes first
-    expect(audit.metadata).toEqual({ itemName: 'Sanoq ushlangan', countBefore: 15, countAfter: 8, note: null, heldByOpenOrders: 5 });
-    await w.w1.post(`/api/orders/${held}/cancel`, { reason: 'Sinov tugadi' });
+    try {
+      const r = await w.admin.call('POST', `/api/stock/${dish}/count`, { countedQty: 8 });
+      expect(r.status, err(r)).toBe(201);
+      const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'STOCK_COUNT_SET', entityId: dish }, orderBy: { createdAt: 'desc' } }); // the menu-create row comes first
+      expect(audit.metadata).toEqual({ itemName: 'Sanoq ushlangan', countBefore: 15, countAfter: 8, note: null, heldByOpenOrders: 5 });
+    } finally {
+      await w.w1.post(`/api/orders/${held}/cancel`, { reason: 'Sinov tugadi' });
+    }
   });
 });
 
