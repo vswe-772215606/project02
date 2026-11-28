@@ -1,5 +1,7 @@
 import { settingRepo } from '../repositories/setting.repo';
 import { auditService } from './audit.service';
+import { Errors } from '../lib/errors';
+import { isTradingDayKey, tradingDayOf } from '../lib/time';
 
 const cache = new Map<string, string>();
 
@@ -49,6 +51,8 @@ export const settingsService = {
       'alert_discount_threshold',
       'alert_expense_threshold',
       'alert_low_stock_enabled',
+      // The day Qoldiq counts from: moving it changes what every waiter is owed.
+      'waiter_pay_since',
     ].includes(key)) {
       return role === 'OWNER';
     }
@@ -75,6 +79,10 @@ export const settingsService = {
   },
 
   async set(key: string, value: string, actorUserId: string): Promise<void> {
+    if (key === 'waiter_pay_since') {
+      if (!isTradingDayKey(value)) throw Errors.Validation(`Sana noto'g'ri: ${value}`);
+      if (value > tradingDayOf()) throw Errors.Validation("Boshlanish kuni kelajakda bo'lishi mumkin emas");
+    }
     await settingRepo.upsert(key, value);
     cache.set(key, value);
     await auditService.log({

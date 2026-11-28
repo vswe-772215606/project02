@@ -280,6 +280,67 @@ describe('waiter_pay_since that cannot be read', () => {
   });
 });
 
+describe('the owner moves the start of Qoldiq (waiter_pay_since)', () => {
+  const setting = (who: 'owner' | 'admin', value: string) =>
+    w[who].call('PATCH', '/api/settings', { key: 'waiter_pay_since', value });
+  afterAll(async () => {
+    await env.prisma.setting.update({ where: { key: 'waiter_pay_since' }, data: { value: '2026-09-01' } });
+    await env.svc.settings.loadAll();
+  });
+
+  it('OWNER reads it and sets it; the change is audited and Qoldiq follows the new start', async () => {
+    await clock('2026-10-31T20:00');
+    expect((await w.owner.get('/api/settings')).waiter_pay_since).toBe('2026-09-01');
+    const before = n((await month('2026-10')).by.Aziz.owed);
+
+    const r = await setting('owner', '2026-10-05');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ key: 'waiter_pay_since', value: '2026-10-05' });
+    const viaApi = await month('2026-10');
+    expect(viaApi.r.since).toBe('2026-10-05');
+    const audit = await env.prisma.auditLog.findFirst({
+      where: { action: 'SETTINGS_CHANGED', entityId: 'waiter_pay_since' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(audit?.metadata).toMatchObject({ key: 'waiter_pay_since', value: '2026-10-05' });
+
+    // The same start stored straight in the table gives the same Qoldiq: the API changed the rule's input, nothing else.
+    await env.prisma.setting.update({ where: { key: 'waiter_pay_since' }, data: { value: '2026-10-05' } });
+    await env.svc.settings.loadAll();
+    const direct = await month('2026-10');
+    expect(figures(viaApi.by.Aziz)).toEqual(figures(direct.by.Aziz));
+    expect(figures(viaApi.r.totals)).toEqual(figures(direct.r.totals));
+    // Aziz's 10 000 of 1 Oct is before the new start, so his Qoldiq is lower than from 1 Sep.
+    expect(n(viaApi.by.Aziz.owed)).not.toBe(before);
+  });
+
+  it('ADMIN cannot change it (403); it stays as it was', async () => {
+    await clock('2026-10-31T20:00');
+    const r = await setting('admin', '2026-10-01');
+    expect(r.status).toBe(403);
+    expect((await month('2026-10')).r.since).toBe('2026-10-05');
+  });
+
+  it.each([['a future trading day', '2026-11-01'], ['an impossible date', '2026-02-30'], ['not a date', 'kecha'], ['empty', '']])(
+    '%s is refused with 400 and nothing changes',
+    async (_name, value) => {
+      await clock('2026-10-31T20:00');
+      const audits = await env.prisma.auditLog.count({ where: { action: 'SETTINGS_CHANGED', entityId: 'waiter_pay_since' } });
+      const r = await setting('owner', value);
+      expect(r.status).toBe(400);
+      expect(r.body.error.code).toBe('VALIDATION');
+      expect((await month('2026-10')).r.since).toBe('2026-10-05');
+      expect(await env.prisma.auditLog.count({ where: { action: 'SETTINGS_CHANGED', entityId: 'waiter_pay_since' } })).toBe(audits);
+    },
+  );
+
+  it("today's trading day is allowed (at 02:00 that is still the evening before)", async () => {
+    await clock('2026-11-01T02:00'); // trading day 2026-10-31
+    expect((await setting('owner', '2026-11-01')).status).toBe(400);
+    expect((await setting('owner', '2026-10-31')).status).toBe(200);
+  });
+});
+
 describe("Chiqimlar' Chiqim (D17)", () => {
   it("[D17] on a payout day Chiqimlar's Chiqim is the ledger's Chiqim", async () => {
     // 2026-11-02: an ordinary 12 000 naqd expense and a 5 000 payout to Aziz. Chiqim = 12 000 + 5 000 = 17 000.

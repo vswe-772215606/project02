@@ -17,9 +17,12 @@ CREATE INDEX "WaiterPayout_waiterId_paidAt_idx" ON "WaiterPayout"("waiterId", "p
 -- CreateIndex
 CREATE INDEX "WaiterPayout_paidAt_idx" ON "WaiterPayout"("paidAt");
 
--- Qoldiq counts from the first day of the month this build first runs in;
--- months before it are taken as paid (open question 1). A trading day ends at
--- 05:00 Tashkent (UTC+5), so the trading date is the UTC date. updatedAt is
--- written as epoch milliseconds, the way Prisma stores DateTime on SQLite.
+-- Qoldiq counts from the trading day this build is first installed on: Xizmat
+-- haqi earned before it was paid out under the old version and is taken as
+-- paid. The owner can move the day in Sozlamalar. date('now') is the UTC date;
+-- a trading day starts at 05:00 Tashkent (UTC+5) = 00:00 UTC, so the UTC date
+-- is exactly the Tashkent trading date. OR IGNORE: a value already stored is
+-- never overwritten. updatedAt is written as epoch milliseconds, the way Prisma
+-- stores DateTime on SQLite.
 INSERT OR IGNORE INTO "Setting" ("key", "value", "updatedAt")
-VALUES ('waiter_pay_since', strftime('%Y-%m-01', 'now'), CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+VALUES ('waiter_pay_since', date('now'), CAST(strftime('%s', 'now') AS INTEGER) * 1000);
