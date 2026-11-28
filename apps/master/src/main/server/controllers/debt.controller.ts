@@ -11,10 +11,11 @@ const debtListQuery = z.object({
   date: localDaySchema.optional(),
 });
 
+// No `paidAt`: a payment is booked when it is recorded. A client-sent time could move money into
+// a past day without a correction, or into the future past a same-day write-off (C5).
 const repaymentSchema = z.object({
   amount: somAmount,
   method: z.enum([PaymentMethod.CASH, PaymentMethod.CARD]),
-  paidAt: z.string().datetime().optional(),
   note: z.string().optional(),
 });
 
@@ -50,7 +51,7 @@ export const debtController = {
         debtId: req.params.id,
         amount: body.amount,
         method: body.method,
-        paidAt: body.paidAt ? new Date(body.paidAt) : new Date(),
+        paidAt: new Date(),
         note: body.note,
         actorUserId: req.user!.id,
       }));

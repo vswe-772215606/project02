@@ -260,4 +260,28 @@ describe('Nasiya', () => {
     }
     expect(wrong, lines.join('\n')).toBe(0);
   });
+
+  it('[C5] a payment is booked now: a client-sent paidAt, future or back-dated, is ignored', async () => {
+    setClock(at(`${D2}T15:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'DEBT', amount: 45000 }], debt: { debtorName: 'Vaqt aka' } });
+    const vaqt = await debtByName('Vaqt aka');
+    const d1Before = n((await ledger(D1)).cashflow.realCashIn);
+    const pay = (amount: number, paidAt: string) => w.admin.call('POST', `/api/debts/${vaqt.id}/repayments`, { amount, method: 'CASH', paidAt });
+    const rows = async () => env.prisma.debtRepayment.findMany({ where: { debtId: vaqt.id }, orderBy: { paidAt: 'asc' } });
+
+    // Back-dated to D1: booked at the test clock (D2), D1's money in does not move.
+    setClock(at(`${D2}T15:10`));
+    expect((await pay(5000, at(`${D1}T12:00`).toISOString())).status).toBe(201);
+    expect((await rows()).map((r) => r.paidAt.toISOString())).toEqual([at(`${D2}T15:10`).toISOString()]);
+    expect(n((await ledger(D1)).cashflow.realCashIn)).toBe(d1Before);
+
+    // Written off, then paid the same day with a paidAt three days ahead: accepted and booked now.
+    setClock(at(`${D2}T15:20`));
+    expect((await w.admin.call('POST', `/api/debts/${vaqt.id}/write-off`, { reason: 'Topilmadi' })).status).toBe(200);
+    setClock(at(`${D2}T15:30`));
+    const future = await pay(10000, at('2026-10-02T12:00').toISOString());
+    expect([future.status, future.body?.error?.code ?? null]).toEqual([201, null]);
+    expect((await rows()).map((r) => r.paidAt.toISOString())).toEqual([at(`${D2}T15:10`).toISOString(), at(`${D2}T15:30`).toISOString()]);
+  });
 });

@@ -162,7 +162,7 @@ export const debtsRoutes: RouteHandler = (path, method, body) => {
           id: `rp-${Date.now()}`,
           amount: String(amount),
           method: method2,
-          paidAt: typeof body.paidAt === 'string' && body.paidAt ? body.paidAt : nowIso,
+          paidAt: nowIso, // booked now, as the server does (C5)
           note: typeof body.note === 'string' && body.note ? body.note : null,
           receivedById: 'u-owner',
           receivedByName: 'Dilshod Yusupov',

@@ -66,7 +66,7 @@ export const debtsApi = {
     return api.get<{ items: DebtListItem[] }>(`/api/debts${qs ? `?${qs}` : ''}`);
   },
   getById: (id: string) => api.get<DebtDetail>(`/api/debts/${id}`),
-  repay: (id: string, data: { amount: number; method: 'CASH' | 'CARD'; paidAt?: string; note?: string }) =>
+  repay: (id: string, data: { amount: number; method: 'CASH' | 'CARD'; note?: string }) =>
     api.post<DebtDetail>(`/api/debts/${id}/repayments`, data),
   writeOff: (id: string, reason: string) => api.post<DebtDetail>(`/api/debts/${id}/write-off`, { reason }),
 };
