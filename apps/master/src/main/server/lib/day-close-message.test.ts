@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeBlockLines, countChangeLines, LATE_CHANGE_HEADER, UNCLOSED_HEADER } from './day-close-message';
+import { closeBlockLines, countChangeLines, afterCountLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from './day-close-message';
 
 /*
  * Hand-worked day: 200 000 in the till in the morning, 110 000 naqd in, 40 000
@@ -72,6 +72,7 @@ describe('closeBlockLines', () => {
   });
 
   it('the two headers', () => {
+    expect(REPLACED_HEADER).toBe("<b>Yangilangan hisobot — avvalgisi o'rniga</b>");
     expect(UNCLOSED_HEADER).toBe('<b>Kun yopilmadi</b> — kassa sanalmadi');
     expect(LATE_CHANGE_HEADER).toBe("<b>Kun yopilgandan keyin o'zgardi</b>");
   });
@@ -86,6 +87,18 @@ describe('countChangeLines', () => {
       "Sanaldi: <b>151 000</b> → <b>150 000</b> so'm",
       "Farq: <b>0</b> → <b>-1 000</b> so'm",
       "Ertaga qoladi: <b>51 000</b> → <b>50 000</b> so'm",
+    ]);
+  });
+});
+
+describe('afterCountLines', () => {
+  it('names the window after the count and prints the ledger figures as given', () => {
+    expect(afterCountLines({ from: '23:10', kirimNaqd: '8000', kirimKarta: '12500', chiqimNaqd: '3000', closedCount: 2 })).toEqual([
+      '<b>Sanoqdan keyin (23:10 dan 05:00 gacha)</b>',
+      "  Kirim naqd: <b>8 000</b> so'm",
+      "  Kirim karta: <b>12 500</b> so'm",
+      "  Chiqim naqd: <b>3 000</b> so'm",
+      '  Yopilgan buyurtmalar: <b>2</b> ta',
     ]);
   });
 });

@@ -200,8 +200,8 @@ describe('sendMonthlyTelegramSummary: the month is marked sent only when Telegra
 describe('runOwnerDayReports: the marker moves only when a day duty is done (D21)', () => {
   // Each test owns its days: the retry window is module state, like the master process.
   const marker = () => m.upsert.mock.calls.filter((c) => c[0] === 'daily_report_last_sent_date').map((c) => c[1]);
-  const busyDay = { sales: { closedCount: 1 }, money: { kirim: { jami: '45000' }, chiqim: { jami: '0' } } };
-  const quietDay = { sales: { closedCount: 0 }, money: { kirim: { jami: '0' }, chiqim: { jami: '0' } } };
+  const busyDay = { sales: { closedCount: 1 }, money: { kirim: { naqd: '30000', karta: '15000', jami: '45000' }, chiqim: { naqd: '2000', karta: '0', jami: '2000' } } };
+  const quietDay = { sales: { closedCount: 0 }, money: { kirim: { naqd: '0', karta: '0', jami: '0' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } };
   afterEach(() => {
     vi.useRealTimers();
     m.ledger = quietDay;
@@ -271,7 +271,11 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     m.ledger = busyDay;
     m.sendMessage.mockResolvedValue('SENT');
     await financeReportService.runOwnerDayReports(new Date('2026-11-20T00:01:00Z'));
-    expect(m.sendMessage.mock.calls[0]![0].startsWith("<b>Kun yopilgandan keyin o'zgardi</b>")).toBe(true);
+    const text = m.sendMessage.mock.calls[0]![0];
+    expect(text.startsWith("<b>Yangilangan hisobot — avvalgisi o'rniga</b>\n<b>Kun yopilgandan keyin o'zgardi</b>\n\nSavdo kuni: 19.11 05:00 — 20.11 05:00\nDAY REPORT\n\n<b>Sanoqdan keyin (23:00 dan 05:00 gacha)</b>\n")).toBe(true);
+    // Read from the ledger payload of [closedAt, day end): naqd 30 000, karta 15 000, naqd Chiqim 2 000, one bill.
+    expect(text).toContain("  Kirim naqd: <b>30 000</b> so'm\n  Kirim karta: <b>15 000</b> so'm\n  Chiqim naqd: <b>2 000</b> so'm\n  Yopilgan buyurtmalar: <b>1</b> ta");
+    expect(text.indexOf('Sanoqdan keyin')).toBeLessThan(text.indexOf('Kun yopildi</b>'));
     expect(m.markReportSent).not.toHaveBeenCalled();
     expect(metadata()).toEqual([{ date: '2026-11-19', kind: 'late', channel: 'telegram' }]);
   });

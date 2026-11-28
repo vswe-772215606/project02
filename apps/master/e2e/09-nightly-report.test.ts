@@ -137,8 +137,21 @@ describe("The owner's day report (D21)", () => {
     await sale(w, w.w2, [[w.items.somsa, 1]], { payments: [{ method: 'CASH', amount: 8000 }] });
     const msgs = await run('2026-10-02T05:01');
     expect(msgs).toHaveLength(1);
-    expect(msgs[0]!.startsWith("<b>Kun yopilgandan keyin o'zgardi</b>")).toBe(true);
-    expect(msgs[0]).toContain("Kutilgan: <b>191 000</b> so'm"); // the count's window is unchanged
+    const text = msgs[0]!;
+    // The 05:00 message is a second full report and says it replaces the first.
+    expect(text.startsWith("<b>Yangilangan hisobot — avvalgisi o'rniga</b>\n<b>Kun yopilgandan keyin o'zgardi</b>")).toBe(true);
+    // Day 01.10 (05:00-05:00): the 20:00 bill (osh 45 000) and the 23:30 bill (somsa 8 000), both naqd.
+    // Yopilgan buyurtmalar 2; Kirim = 45 000 + 8 000 = 53 000.
+    expect(text).toContain('Yopilgan buyurtmalar: <b>2</b> ta');
+    expect(text).toContain("Kirim: <b>53 000</b> so'm");
+    // After the 23:00 count only the late bill: naqd 8 000, karta 0, naqd Chiqim 0, 1 bill.
+    const after = text.slice(text.indexOf('Sanoqdan keyin'), text.indexOf('Kun yopildi'));
+    expect(after).toContain('Sanoqdan keyin (23:00 dan 05:00 gacha)');
+    expect(after).toContain("Kirim naqd: <b>8 000</b> so'm");
+    expect(after).toContain("Kirim karta: <b>0</b> so'm");
+    expect(after).toContain("Chiqim naqd: <b>0</b> so'm");
+    expect(after).toContain('Yopilgan buyurtmalar: <b>1</b> ta');
+    expect(text).toContain("Kutilgan: <b>191 000</b> so'm"); // the count's window is unchanged
   });
 
   it('[D21] a day with no bill and no money gets no report', async () => {

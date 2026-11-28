@@ -8,6 +8,8 @@ import { formatUZS } from './format';
 
 export const UNCLOSED_HEADER = '<b>Kun yopilmadi</b> — kassa sanalmadi';
 export const LATE_CHANGE_HEADER = "<b>Kun yopilgandan keyin o'zgardi</b>";
+/** First line of the 05:00 update: it is a second full report and says it replaces the first. */
+export const REPLACED_HEADER = "<b>Yangilangan hisobot — avvalgisi o'rniga</b>";
 
 export type CloseBlock = {
   closedAt: string; // "23:10", Tashkent wall clock
@@ -46,6 +48,27 @@ export function closeBlockLines(b: CloseBlock): string[] {
   if (b.unpaidService !== 0) lines.push(`  Ofitsiantlar qoldig'i: ${som(b.unpaidService)}`);
   if (b.expectedAtClose !== null) lines.push(`  Tuzatilgan: sanoqdagi Kutilgan ${som(b.expectedAtClose)} edi`);
   return lines;
+}
+
+/** The money after the count, as the ledger reports it for [closedAt, day end). Nothing is added up here. */
+export type AfterCountBlock = {
+  from: string; // "23:10", Tashkent wall clock of the count
+  kirimNaqd: string;
+  kirimKarta: string;
+  chiqimNaqd: string;
+  closedCount: number;
+};
+
+const money = (v: string) => `<b>${formatUZS(Number(v))}</b> so'm`;
+
+export function afterCountLines(b: AfterCountBlock): string[] {
+  return [
+    `<b>Sanoqdan keyin (${escapeHtml(b.from)} dan 05:00 gacha)</b>`,
+    `  Kirim naqd: ${money(b.kirimNaqd)}`,
+    `  Kirim karta: ${money(b.kirimKarta)}`,
+    `  Chiqim naqd: ${money(b.chiqimNaqd)}`,
+    `  Yopilgan buyurtmalar: <b>${b.closedCount}</b> ta`,
+  ];
 }
 
 /** The figures a correction of a close can move: what was typed and what follows from it. */

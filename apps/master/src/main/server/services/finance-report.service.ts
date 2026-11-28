@@ -1,6 +1,6 @@
 import { UserRole } from '@prisma/client';
 import { reportDaysDue } from '../lib/day-close';
-import { closeBlockLines, LATE_CHANGE_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
+import { afterCountLines, closeBlockLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
 import { formatDateTimeUZ, formatDayMonthTimeUZ } from '../lib/format';
 import { createSerialRunner } from '../lib/serial-runner';
 import { within } from '../lib/within';
@@ -95,9 +95,8 @@ async function closeBlockText(c: DayCloseRow): Promise<string> {
   }).join('\n');
 }
 
-async function closeReportText(c: DayCloseRow, header?: string): Promise<string> {
-  const parts = [await dayReportText(c.day), '', await closeBlockText(c)];
-  return (header ? [header, '', ...parts] : parts).join('\n');
+async function closeReportText(c: DayCloseRow): Promise<string> {
+  return [await dayReportText(c.day), '', await closeBlockText(c)].join('\n');
 }
 
 /** Sends a close's report and stamps it sent only when Telegram accepted it. Call inside `serial`. */
@@ -109,6 +108,21 @@ async function sendCloseReportNow(c: DayCloseRow, logBotOff: boolean): Promise<D
 }
 
 type Ledger = Awaited<ReturnType<typeof reportsService.ledgerForRange>>;
+
+/**
+ * The 05:00 update of a day already reported: it is a second full report, so it says so,
+ * then the day, then what moved after the count (read from the ledger of [closedAt, day end)), then the close.
+ */
+async function lateReportText(c: DayCloseRow, after: Ledger): Promise<string> {
+  const block = afterCountLines({
+    from: formatDateTimeUZ(c.closedAt).slice(11),
+    kirimNaqd: after.money.kirim.naqd,
+    kirimKarta: after.money.kirim.karta,
+    chiqimNaqd: after.money.chiqim.naqd,
+    closedCount: after.sales.closedCount,
+  });
+  return [REPLACED_HEADER, LATE_CHANGE_HEADER, '', await dayReportText(c.day), '', ...block, '', await closeBlockText(c)].join('\n');
+}
 
 /** A closed bill, or any money in or out: the ledger has something to tell the owner. */
 function ledgerMoved(l: Ledger): boolean {
@@ -130,9 +144,10 @@ async function dayDuty(day: string): Promise<DeliveryResult | 'NONE'> {
   let kind: ReportKind;
   let text: string;
   if (c) {
-    if (!ledgerMoved(await reportsService.ledgerForRange(c.closedAt, tradingDayRange(day).end, day))) return 'NONE';
+    const after = await reportsService.ledgerForRange(c.closedAt, tradingDayRange(day).end, day);
+    if (!ledgerMoved(after)) return 'NONE';
     kind = 'late';
-    text = await closeReportText(c, LATE_CHANGE_HEADER);
+    text = await lateReportText(c, after);
   } else {
     if (!ledgerMoved(await reportsService.dailyLedger(day))) return 'NONE';
     kind = 'unclosed';
