@@ -11,7 +11,7 @@ const DAY: WorkbookSummary = {
       { categoryName: 'Taomlar', qty: 8, revenue: '160000', cogs: '70000', profit: '90000' },
       { categoryName: 'Choy va non', qty: 5, revenue: '11000', cogs: '3000', profit: '8000' },
     ],
-    totals: { qty: 13, revenue: '171000', cogs: '73000' },
+    totals: { qty: 13, revenue: '171000', cogs: '73000', profit: '98000' },
   },
   pnl: { expensesByCategory: [{ categoryName: 'Operatsion', amount: '40000' }], grossRevenue: '171000', discount: '6000' },
   chiqimByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }],
@@ -49,6 +49,41 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     const wb = await buildSummaryWorkbook(DAY);
     const head = wb.getWorksheet('Sotuv')!.getRow(1).values as unknown[];
     expect(head.slice(1)).toEqual(['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama (chegirmagacha)']);
+  });
+
+  // Hand-computed: Taomlar cost 70 000.5 (shown 70 001), profit 160 000 - 70 000.5 = 89 999.5 -> 90 000; Choy 8 000.
+  // Total cost 73 000.5 -> 73 001; total Ustama 171 000 - 73 000.5 = 97 999.5 -> 98 000 (the server's own rounding).
+  // Subtracting the printed columns would give 171 000 - 73 001 = 97 999, one so'm off.
+  it("the Sotuv JAMI row is the server's totals, Ustama read from incomes.totals.profit", async () => {
+    const tie: WorkbookSummary = {
+      ...DAY,
+      incomes: {
+        byMenuCategory: [
+          { categoryName: 'Taomlar', qty: 8, revenue: '160000', cogs: '70001', profit: '90000' },
+          { categoryName: 'Choy va non', qty: 5, revenue: '11000', cogs: '3000', profit: '8000' },
+        ],
+        totals: { qty: 13, revenue: '171000', cogs: '73001', profit: '98000' },
+      },
+    };
+    const ws = (await buildSummaryWorkbook(tie)).getWorksheet('Sotuv')!;
+    const rows = [2, 3, 4].map((i) => ws.getRow(i).values as unknown[]);
+    expect(rows.map((r) => r.slice(1))).toEqual([
+      ['Taomlar', 8, 160000, 70001, 90000],
+      ['Choy va non', 5, 11000, 3000, 8000],
+      ['JAMI', 13, 171000, 73001, 98000],
+    ]);
+    expect(ws.getRow(4).getCell(5).numFmt).toBe(SOM_NUM_FMT);
+    // It can differ from Ovqat jami - Tan narx by rounding, and the cell says so.
+    expect(String((ws.getRow(4).getCell(5).note as { texts?: Array<{ text: string }> } | string))).toMatch(/yaxlit/i);
+  });
+
+  it('Sotuv hand-computed day: category rows and JAMI', async () => {
+    const ws = (await buildSummaryWorkbook(DAY)).getWorksheet('Sotuv')!;
+    expect([2, 3, 4].map((i) => (ws.getRow(i).values as unknown[]).slice(1))).toEqual([
+      ['Taomlar', 8, 160000, 70000, 90000],
+      ['Choy va non', 5, 11000, 3000, 8000],
+      ['JAMI', 13, 171000, 73000, 98000],
+    ]);
   });
 
   it('no money cell anywhere is formatted with a comma', async () => {
