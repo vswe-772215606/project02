@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, farqText, followToday, reportLine } from './day-close-view';
+import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, correctionBody, farqText, followToday, reportLine } from './day-close-view';
 
 const base = { opening: 200000, typedOpening: null, movement: 70000, counted: 250000, countedTyped: true, carryOver: 100000 };
 
@@ -85,5 +85,16 @@ describe('followToday (Kunlik moliya across 05:00)', () => {
   });
   it('nothing moves while the day is the same', () => {
     expect(followToday({ picked: '2026-11-28', lastToday: '2026-11-28', today: '2026-11-28' })).toBe('2026-11-28');
+  });
+});
+
+describe('correctionBody (K7: what Sanoqni tuzatish sends)', () => {
+  it('a first close sends the retyped Ertalab kassada', () => {
+    expect(correctionBody({ counted: 250000, carryOver: 100000, firstClose: true, typedOpening: 180000 }))
+      .toEqual({ counted: 250000, carryOver: 100000, opening: 180000 });
+  });
+  it('a later close never sends one (it is the previous Ertaga qoladi)', () => {
+    expect(correctionBody({ counted: 250000, carryOver: 100000, firstClose: false, typedOpening: 180000 }))
+      .toEqual({ counted: 250000, carryOver: 100000 });
   });
 });

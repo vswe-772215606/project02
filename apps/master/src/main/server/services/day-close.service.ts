@@ -50,6 +50,8 @@ export type DayCloseDto = {
   unpaidServiceAtClose: string;
   reportSentAt: string | null;
   isLatest: boolean;
+  /** The first close ever (no previous close): its Ertalab kassada was typed and may be corrected. */
+  firstClose: boolean;
 };
 
 /** The one place that knows which ledger fields are the drawer (P3's `money`; P6's payouts are inside chiqim.naqd). */
@@ -280,6 +282,7 @@ export const dayCloseService = {
       unpaidServiceAtClose: String(Number(c.unpaidServiceAtClose)),
       reportSentAt: c.reportSentAt ? c.reportSentAt.toISOString() : null,
       isLatest: !(await dayCloseRepo.hasNext(c.id)),
+      firstClose: c.previousCloseId === null,
     };
   },
 

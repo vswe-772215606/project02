@@ -15,6 +15,7 @@ import { dayKey, daysAgo, errorJson, json, splitPath, type RouteHandler } from '
  *   2 days ago             closed with a shortage, report not yet sent, not the latest
  *   3 days ago             closed with unpaid waiter Qoldiq 35 000
  *   4 days ago             no close: the Kassa panel with the "Kun yopilmadi" chip
+ * With ?dayClose=first, the close made here is a first close: Sanoqni tuzatish offers its Ertalab kassada.
  * `?report=off` makes a close made here answer that the report is switched off.
  * A close made here is kept until the page reloads; an expense or a waiter payout entered meanwhile moves the preview.
  */
@@ -86,7 +87,7 @@ const closes = new Map<string, Stored>(
 
 const latestDay = () => [...closes.keys()].sort().at(-1) ?? null;
 const toDto = (c: Stored): DayCloseDto => {
-  const { firstClose: _firstClose, countCorrected, ...rest } = c;
+  const { countCorrected, ...rest } = c;
   return { ...rest, ...figures(c), countCorrected: countCorrected ?? false, isLatest: c.day === latestDay() };
 };
 

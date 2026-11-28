@@ -8,7 +8,7 @@ import { AmountField, Field, FieldLabel, Row, RowMoney, Seam } from '@/component
 import { ExpenseCreateDialog } from '@/components/expenses/ExpenseCreateDialog';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { Button } from '@/components/ui/button';
-import { closeHeadLine, closesDayLine, closeView, farqText } from '@/lib/day-close-view';
+import { closeHeadLine, closesDayLine, closeView, correctionBody, farqText } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDate, formatMoney } from '@/lib/format';
 
@@ -45,12 +45,14 @@ export function DayClosePanel({
   const queryClient = useQueryClient();
   const isCorrection = correcting !== undefined;
   const firstClose = !isCorrection && preview?.firstClose === true;
+  // Correcting the first close ever: its Ertalab kassada was typed, so it is offered again (K7).
+  const correctingFirst = correcting?.firstClose === true;
 
   const [counted, setCounted] = useState(correcting ? Number(correcting.counted) : 0);
   const [countedTyped, setCountedTyped] = useState(isCorrection);
   const [carryOver, setCarryOver] = useState(correcting ? Number(correcting.carryOver) : 0);
-  const [typedOpening, setTypedOpening] = useState(0);
-  const [openingTyped, setOpeningTyped] = useState(false);
+  const [typedOpening, setTypedOpening] = useState(correctingFirst ? Number(correcting.opening) : 0);
+  const [openingTyped, setOpeningTyped] = useState(correctingFirst);
   const [active, setActive] = useState<ActiveField>(firstClose ? 'opening' : 'counted');
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [payingWaiter, setPayingWaiter] = useState<string | null>(null);
@@ -66,7 +68,13 @@ export function DayClosePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  const opening = correcting ? Number(correcting.opening) : preview?.opening != null ? Number(preview.opening) : null;
+  const opening = correcting
+    ? correctingFirst
+      ? null
+      : Number(correcting.opening)
+    : preview?.opening != null
+      ? Number(preview.opening)
+      : null;
   const movement = correcting
     ? Number(correcting.cashIn) - Number(correcting.cashOut)
     : preview
@@ -84,7 +92,7 @@ export function DayClosePanel({
   const mutation = useMutation({
     mutationFn: async (): Promise<{ id: string; report?: DayCloseReport }> => {
       if (correcting) {
-        const { close } = await dayCloseApi.correct(correcting.id, { counted, carryOver });
+        const { close } = await dayCloseApi.correct(correcting.id, correctionBody({ counted, carryOver, firstClose: correctingFirst, typedOpening }));
         return { id: close.id };
       }
       const { close, report } = await dayCloseApi.close({

@@ -611,6 +611,8 @@ describe('A morning count after a night nobody counted', () => {
     const c = await Promise.all([E1, E2, E3].map(closeOf));
     // 4 bills × 50 000 in: 50 000 + 100 000 + 50 000; the 10 000 Gaz out only in E3's window.
     expect(c.map((x) => [n(x.cashIn), n(x.cashOut)])).toEqual([[50000, 0], [100000, 0], [50000, 10000]]);
+    // K7: only the first close ever has a typed Ertalab kassada that a correction may retype.
+    expect(c.map((x) => x.firstClose)).toEqual([true, false, false]);
   });
 
   it('[K1] a morning count when the previous day IS closed is today\'s close, as before', async () => {

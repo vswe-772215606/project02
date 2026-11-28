@@ -122,6 +122,17 @@ export function followToday(p: { picked: string; lastToday: string; today: strin
   return p.picked === p.lastToday ? p.today : p.picked;
 }
 
+/** What Sanoqni tuzatish sends: Ertalab kassada only on the first close ever, where it was typed (K7). */
+export function correctionBody(p: { counted: number; carryOver: number; firstClose: boolean; typedOpening: number }): {
+  counted: number;
+  carryOver: number;
+  opening?: number;
+} {
+  return p.firstClose
+    ? { counted: p.counted, carryOver: p.carryOver, opening: p.typedOpening }
+    : { counted: p.counted, carryOver: p.carryOver };
+}
+
 /** The server's answer to a close, as far as the owner's report goes (`PENDING` is a report still going out). */
 export type ReportOutcome = 'SENT' | 'BOT_OFF' | 'FAILED' | 'OFF' | 'PENDING';
 

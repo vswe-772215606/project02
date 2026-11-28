@@ -57,6 +57,8 @@ export type DayCloseDto = {
   reportSentAt: string | null;
   /** Only the latest close can be corrected. */
   isLatest: boolean;
+  /** The first close ever: its Ertalab kassada was typed, so a correction may retype it. */
+  firstClose: boolean;
 };
 
 /** The owner's report outcome of a close. */
