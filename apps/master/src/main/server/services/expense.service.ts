@@ -303,9 +303,9 @@ export const expenseService = {
       return created;
     });
 
-    // Owner alert (post-commit, fire-and-forget). Only manual expenses go
-    // through here; ingredient purchases create their expense via
-    // purchaseService and are intentionally excluded from this alert.
+    // Owner alert (post-commit, fire-and-forget) for a manual expense. A paid Keldi
+    // raises the same alert from stock.service.ts; purchaseService expenses are not
+    // alerted here.
     void alertService.largeExpense({
       reason: input.reason.trim(),
       amount: amount.toNumber(),
@@ -476,7 +476,11 @@ export const expenseService = {
       }
 
       const result = await getPrisma().$transaction(async (tx) => {
-        await expenseRepo.updateStatus(original.id, ExpenseStatus.REVERSED, tx);
+        // Claim the expense first: the checks above ran outside the transaction, so another
+        // undo may have got here before us. Only one of two simultaneous undos changes the row.
+        if (!(await expenseRepo.markReversedIfActive(original.id, tx))) {
+          throw Errors.ExpenseAlreadyReversed();
+        }
 
         const reversal = await expenseRepo.create({
           category: { connect: { id: original.categoryId } },

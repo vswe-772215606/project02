@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Chiqimlar, avans and Keldi payments across two days (F15–F20, C16–C25).
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { at, boot, buildWorld, capturePrints, itemState, n, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
@@ -113,6 +113,44 @@ describe('Day 1', () => {
     await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
     // 5 + 10 − 12 = 3 on the shelf; 10 delivered, only 3 can come back off: 0, not 3 − 10 = −7
     expect(await itemState(env, dish)).toEqual({ stock: 0, cost: 1000 });
+  });
+
+  const newDish = async (name: string, initialCount: number, costPrice: number) => {
+    const cat = (await w.admin.get('/api/menu/categories'))[0].id as string;
+    return (await w.admin.post('/api/menu/items', { categoryId: cat, name, price: 10000, mode: 'COUNTED', costPrice, initialCount })).id as string;
+  };
+
+  it('[review] two undo requests at the same moment: the cash and the portions come back once', async () => {
+    setClock(at(`${D1}T13:20`));
+    const { expenseRepo } = await import('../src/main/server/repositories/expense.repo');
+    const original = expenseRepo.findById.bind(expenseRepo);
+    const dish = await newDish('Poyga taom', 20, 1000);
+    const cashBefore = n((await ledger(D1)).cashflow.cashOut);
+    const entry = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 60000, setCostFromPaid: true }); // 30, tan narx 6 000
+    // Both requests read the expense (outside any transaction: one SQLite connection) before either writes.
+    let readers = 0;
+    let open!: () => void;
+    const bothRead = new Promise<void>((resolve) => { open = resolve; });
+    const spy = vi.spyOn(expenseRepo, 'findById').mockImplementation(async (id: string, tx?: any) => {
+      const row = await original(id, tx);
+      if (!tx && id === entry.expenseId && readers < 2) { readers += 1; if (readers === 2) open(); await bothRead; }
+      return row;
+    });
+    let answers;
+    try {
+      const undo = () => w.admin.call('POST', `/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+      answers = await Promise.all([undo(), undo()]);
+    } finally {
+      spy.mockRestore();
+    }
+    const reversals = await env.prisma.expense.count({ where: { reversedExpenseId: entry.expenseId, status: 'REVERSAL' } });
+    // 20 + 10 = 30; one undo takes 10 back: 20 (a second one would give 10). Cash out is back to where it was.
+    expect({
+      outcomes: answers.map((a) => (a.status < 300 ? 'ok' : `${a.status} ${a.body?.error?.code}`)).sort(),
+      reversals,
+      item: await itemState(env, dish),
+      cashOutChange: n((await ledger(D1)).cashflow.cashOut) - cashBefore,
+    }).toEqual({ outcomes: ['409 EXPENSE_ALREADY_REVERSED', 'ok'], reversals: 1, item: { stock: 20, cost: 1000 }, cashOutChange: 0 });
   });
 
   it('[issue 30] undoing an open avans (API only) leaves the profit-side Chiqim at 0, not negative', async () => {
