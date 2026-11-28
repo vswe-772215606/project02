@@ -15,6 +15,12 @@ describe('formatDayCorrection', () => {
       .toContain("Foyda: 80 000 → -220 000 so'm");
   });
 
+  it('shows the "after" figure as unknown when it could not be read', () => {
+    expect(formatDayCorrection({ ...base, before: { profit: '30000' }, after: null })).toBe(
+      "<b>O'tgan kun tuzatildi</b>\nKun: 30.09.2026\nNima: Chiqim qo'shildi: Gaz — 30 000 so'm\nKim: Admin\nFoyda: 30 000 → noma'lum",
+    );
+  });
+
   it('escapes what the operator typed, because the message is sent as HTML', () => {
     const text = formatDayCorrection({ ...base, what: 'Gaz <balon> & suv', actorName: 'A<b>', before: { profit: '0' }, after: { profit: '0' } });
     expect(text).toContain('Nima: Gaz &lt;balon&gt; &amp; suv');
