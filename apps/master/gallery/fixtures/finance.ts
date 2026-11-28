@@ -1,9 +1,9 @@
-import type { FinanceDaily, ServiceChargeMatrix } from '@/api/finance';
+import type { FinanceDaily, ServiceChargeMatrix, WaiterPayMonth, WaiterPayout } from '@/api/finance';
 import type { DailyLedger } from '@/api/reports';
 import { categoryName, items } from './menu';
 import { orders } from './orders';
 import { todayStats } from './users';
-import { dayKey, hoursAgo, json, pseudoRange, splitPath, sum, type RouteHandler } from './util';
+import { dayKey, errorJson, hoursAgo, json, pseudoRange, splitPath, sum, type RouteHandler } from './util';
 
 function parseDayKey(key: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
@@ -570,7 +570,66 @@ function buildServiceChargeMatrix(from: string, to: string): ServiceChargeMatrix
   return { from, to, days, dayLabels, waiters, dayTotals, grandTotal: String(grandTotal) };
 }
 
-export const financeRoutes: RouteHandler = (path, method) => {
+// ─── Maoshlar — each waiter's month and the payouts that feed Berilgan ────
+const PAY_SINCE = `${dayKey().slice(0, 7)}-01`;
+const PAYERS = [
+  // earnedMonth: this month's Xizmat haqi; earnedSince: all of it since PAY_SINCE (the Qoldiq base).
+  { waiterId: 'u-waiter-botir', waiterName: 'Botir Nazarov', isActive: true, orders: 24, earnedMonth: 480000, earnedSince: 480000 },
+  { waiterId: 'u-waiter-aziza', waiterName: 'Aziza Karimova', isActive: true, orders: 18, earnedMonth: 360000, earnedSince: 360000 },
+  // Paid more than earned: Ortiqcha berilgan.
+  { waiterId: 'u-waiter-sardor', waiterName: 'Sardor Tishabayev', isActive: true, orders: 3, earnedMonth: 60000, earnedSince: 60000 },
+  // No longer works here, still owed something.
+  { waiterId: 'u-waiter-nodira', waiterName: 'Nodira Ergasheva', isActive: false, orders: 5, earnedMonth: 100000, earnedSince: 100000 },
+] as const;
+
+const payout = (id: string, waiterId: string, waiterName: string, amount: number, note: string | null, hoursBack: number): WaiterPayout => ({
+  id, waiterId, waiterName, amount: String(amount), note, paidAt: hoursAgo(hoursBack),
+  createdById: 'u-admin', createdByName: 'Kamola Rashidova',
+});
+
+let payouts: WaiterPayout[] = [
+  payout('wp-1', 'u-waiter-botir', 'Botir Nazarov', 50000, 'Avans', 200),
+  payout('wp-2', 'u-waiter-botir', 'Botir Nazarov', 40000, null, 170),
+  payout('wp-3', 'u-waiter-botir', 'Botir Nazarov', 30000, "Hafta so'ngi", 120),
+  payout('wp-4', 'u-waiter-botir', 'Botir Nazarov', -10000, 'Xato berilgan, qaytardi', 100),
+  payout('wp-5', 'u-waiter-botir', 'Botir Nazarov', 60000, null, 48),
+  payout('wp-6', 'u-waiter-botir', 'Botir Nazarov', 20000, 'Taksi uchun', 6),
+  payout('wp-7', 'u-waiter-aziza', 'Aziza Karimova', 100000, null, 72),
+  payout('wp-8', 'u-waiter-sardor', 'Sardor Tishabayev', 80000, 'Avans', 30),
+];
+
+function buildWaiterPay(month: string): WaiterPayMonth {
+  const current = dayKey().slice(0, 7);
+  const waiters = PAYERS.map((w) => {
+    const mine = payouts.filter((p) => p.waiterId === w.waiterId);
+    const paidAll = sum(mine.map((p) => p.amount));
+    const inMonth = month === current ? mine : [];
+    const earned = month === current ? w.earnedMonth : 0;
+    return {
+      waiterId: w.waiterId,
+      waiterName: w.waiterName,
+      isActive: w.isActive,
+      orderCount: month === current ? w.orders : 0,
+      earned: String(earned),
+      paid: String(sum(inMonth.map((p) => p.amount))),
+      owed: String(w.earnedSince - paidAll),
+      payouts: inMonth,
+    };
+  }).filter((w) => w.isActive || month === current);
+  return {
+    month,
+    since: PAY_SINCE,
+    waiters,
+    totals: {
+      orderCount: waiters.reduce((s, w) => s + w.orderCount, 0),
+      earned: String(sum(waiters.map((w) => w.earned))),
+      paid: String(sum(waiters.map((w) => w.paid))),
+      owed: String(sum(waiters.map((w) => w.owed))),
+    },
+  };
+}
+
+export const financeRoutes: RouteHandler = (path, method, body) => {
   const { base, query } = splitPath(path);
 
   if (method === 'GET' && base === '/api/finance/daily') {
@@ -582,6 +641,24 @@ export const financeRoutes: RouteHandler = (path, method) => {
     const from = query.get('from') || `${dayKey(30).slice(0, 7)}-01`;
     const to = query.get('to') || dayKey();
     return json(buildServiceChargeMatrix(from, to));
+  }
+
+  if (method === 'GET' && base === '/api/finance/waiter-pay') {
+    return json(buildWaiterPay(query.get('month') || dayKey().slice(0, 7)));
+  }
+
+  if (method === 'POST' && base === '/api/finance/waiter-payouts') {
+    const who = PAYERS.find((w) => w.waiterId === body.waiterId);
+    if (!who) return errorJson('NOT_FOUND', 'Ofitsiant topilmadi', 404);
+    const amount = Number(body.amount);
+    if (!Number.isInteger(amount) || amount === 0) return errorJson('VALIDATION', "Summa 0 bo'lmasligi kerak");
+    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
+    const row: WaiterPayout = {
+      id: `wp-${Date.now()}`, waiterId: who.waiterId, waiterName: who.waiterName, amount: String(amount), note,
+      paidAt: new Date().toISOString(), createdById: 'u-admin', createdByName: 'Kamola Rashidova',
+    };
+    payouts = [row, ...payouts];
+    return json(row, 201);
   }
 
   return null;

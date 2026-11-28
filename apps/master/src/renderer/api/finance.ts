@@ -161,6 +161,35 @@ export type ServiceChargeMatrix = {
   grandTotal: string;
 };
 
+export type WaiterPayout = {
+  id: string;
+  waiterId: string;
+  waiterName: string;
+  /** Signed so'm: negative is cash taken back. */
+  amount: string;
+  note: string | null;
+  paidAt: string;
+  createdById: string;
+  createdByName: string;
+};
+
+/** Each waiter's month (money rules D25): Ishlagan, Berilgan, and Qoldiq (all time since `since`). */
+export type WaiterPayMonth = {
+  month: string;
+  since: string;
+  waiters: Array<{
+    waiterId: string;
+    waiterName: string;
+    isActive: boolean;
+    orderCount: number;
+    earned: string;
+    paid: string;
+    owed: string;
+    payouts: WaiterPayout[];
+  }>;
+  totals: { orderCount: number; earned: string; paid: string; owed: string };
+};
+
 export const financeApi = {
   daily: (date?: string) =>
     api.get<FinanceDaily>(`/api/finance/daily${date ? `?date=${date}` : ''}`),
@@ -172,4 +201,8 @@ export const financeApi = {
     const qs = q.toString();
     return api.get<ServiceChargeMatrix>(`/api/finance/service-charge${qs ? '?' + qs : ''}`);
   },
+  waiterPay: (month?: string) => api.get<WaiterPayMonth>(`/api/finance/waiter-pay${month ? `?month=${month}` : ''}`),
+  /** `amount` is signed so'm: negative takes cash back. */
+  recordPayout: (body: { waiterId: string; amount: number; note?: string }) =>
+    api.post<WaiterPayout>('/api/finance/waiter-payouts', body),
 };

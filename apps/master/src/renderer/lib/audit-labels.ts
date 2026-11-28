@@ -32,6 +32,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   EXPENSE_REVERSED: 'Chiqim bekor qilindi',
   EXPENSE_RETURN_RECEIVED: 'Chiqim qaytarildi (qisman/to‘liq)',
   EXPENSE_WRITTEN_OFF: 'Chiqim hisobdan chiqarildi',
+  WAITER_PAYOUT_RECORDED: 'Ofitsiantga maosh berildi',
 
   // Qarz
   DEBT_CREATED: 'Qarz ochildi',
@@ -92,7 +93,7 @@ export const AUDIT_GROUPS: Array<{ label: string; values: string[] }> = [
   {
     label: 'Chiqim va qarz',
     values: [
-      'EXPENSE_CREATED', 'EXPENSE_REVERSED', 'EXPENSE_RETURN_RECEIVED', 'EXPENSE_WRITTEN_OFF',
+      'EXPENSE_CREATED', 'EXPENSE_REVERSED', 'EXPENSE_RETURN_RECEIVED', 'EXPENSE_WRITTEN_OFF', 'WAITER_PAYOUT_RECORDED',
       'DEBT_CREATED', 'DEBT_PAYMENT_RECORDED', 'DEBT_CLOSED', 'DEBT_WRITTEN_OFF',
     ],
   },
