@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STALE_DRAFT_REASON, staleDraftCutoff } from './stale-draft';
+import { isAutoCanceled, STALE_DRAFT_REASON, staleDraftCutoff } from './stale-draft';
 
 describe('stale drafts', () => {
   it('names the 12 hours in the reason the cleanup writes', () => {
@@ -8,5 +8,12 @@ describe('stale drafts', () => {
 
   it('cuts off drafts created more than 12 hours before now', () => {
     expect(staleDraftCutoff(new Date('2026-10-02T12:00:00.000Z')).toISOString()).toBe('2026-10-02T00:00:00.000Z');
+  });
+
+  it('knows a cancel the cleanup made, whatever its hours said', () => {
+    expect([STALE_DRAFT_REASON, 'Avtomatik bekor qilindi: 24 soat yuborilmadi'].map(isAutoCanceled)).toEqual([true, true]);
+  });
+  it('does not mistake a person\'s cancel, or none, for it', () => {
+    expect(['Mehmon ketdi', '', null, undefined].map(isAutoCanceled)).toEqual([false, false, false, false]);
   });
 });

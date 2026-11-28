@@ -4,6 +4,7 @@ import { writeOffService, type WriteOffLoss } from './write-off.service';
 import { expenseContribution } from '../lib/expense-contribution';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { getPrisma } from '../lib/prisma';
+import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { debtRepo } from '../repositories/debt.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import {
@@ -276,7 +277,7 @@ export const reportsService = {
         orderBy: { closedAt: 'asc' },
       }),
       prisma.order.findMany({
-        where: { status: 'CANCELED', canceledAt: { gte: dayStart, lt: dayEnd } },
+        where: { status: 'CANCELED', canceledAt: { gte: dayStart, lt: dayEnd }, AND: [NOT_AUTO_CANCELED] },
         include: reportOrderInclude,
         orderBy: { canceledAt: 'asc' },
       }),
@@ -445,7 +446,7 @@ export const reportsService = {
         include: { payments: true, waiter: { select: { id: true, fullName: true } } },
       }),
       prisma.order.findMany({
-        where: { status: OrderStatus.CANCELED, canceledAt: { gte: monthStartUtc, lt: monthEnd } },
+        where: { status: OrderStatus.CANCELED, canceledAt: { gte: monthStartUtc, lt: monthEnd }, AND: [NOT_AUTO_CANCELED] },
         select: { id: true, canceledAt: true, cancelReason: true, waiterId: true },
       }),
       prisma.orderLine.findMany({
@@ -1131,7 +1132,7 @@ export const reportsService = {
         orderBy: { closedAt: 'asc' },
       }),
       prisma.order.findMany({
-        where: { status: OrderStatus.CANCELED, canceledAt: { gte: dayStart, lt: dayEnd } },
+        where: { status: OrderStatus.CANCELED, canceledAt: { gte: dayStart, lt: dayEnd }, AND: [NOT_AUTO_CANCELED] },
         include: reportOrderInclude,
         orderBy: { canceledAt: 'asc' },
       }),

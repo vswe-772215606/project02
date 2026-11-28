@@ -1,5 +1,6 @@
 import { OrderStatus, Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
+import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 
 type Tx = Prisma.TransactionClient;
 
@@ -106,7 +107,7 @@ export const orderRepo = {
 
   async listByStatus(status: OrderStatus, tx?: Tx) {
     return (tx ?? getPrisma()).order.findMany({
-      where: { status },
+      where: status === OrderStatus.CANCELED ? { status, AND: [NOT_AUTO_CANCELED] } : { status },
       include: LIST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
@@ -148,7 +149,7 @@ export const orderRepo = {
             : { createdAt: stampedAt };
 
     return (tx ?? getPrisma()).order.findMany({
-      where: { status, ...bucket },
+      where: status === OrderStatus.CANCELED ? { status, ...bucket, AND: [NOT_AUTO_CANCELED] } : { status, ...bucket },
       include: LIST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });

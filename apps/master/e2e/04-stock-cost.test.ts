@@ -205,6 +205,41 @@ describe('Stock and food cost', () => {
   });
 });
 
+describe('Cleanup cancels are not cancelled orders (D27)', () => {
+  beforeAll(async () => {
+    await w.relogin();
+  });
+
+  it('[D27] drafts the cleanup cancels are not counted as cancelled orders, and stay in Amallar tarixi', async () => {
+    const drafts = [
+      await openOrder(w.w2, w.nextTable(), [[w.items.somsa, 1]]),
+      await openOrder(w.w2, w.nextTable(), [[w.items.somsa, 1]]),
+    ];
+    setClock(new Date(Date.now() + 13 * 60 * 60 * 1000));
+    await w.relogin();
+    // P2 replaces this with env.svc.time.tradingDayOf() (Assumes; Task 16 Step 5).
+    const day = env.svc.time.localDayKey();
+    const counts = async () => ({
+      waiter: (await w.w2.get(`/api/me/today-stats?date=${day}`)).ordersCanceled,
+      dayReport: (await env.svc.reports.dailyLedger(day)).sales.canceledCount,
+    });
+    const before = await counts();
+    await env.svc.scheduler.runDraftCleanup();
+    const byHand = await openOrder(w.w2, w.nextTable(), [[w.items.somsa, 1]]);
+    await w.w2.post(`/api/orders/${byHand}/cancel`, { reason: 'Mehmon ketdi' });
+    const after = await counts();
+    const listed = (await w.admin.get(`/api/orders?status=CANCELED&date=${day}`)).map((o: any) => o.id);
+    const audited = await env.prisma.auditLog.count({ where: { action: 'ORDER_CANCELED', entityId: { in: drafts } } });
+    expect({
+      waiter: after.waiter - before.waiter,
+      dayReport: after.dayReport - before.dayReport,
+      listedByHand: listed.includes(byHand),
+      listedAutomatic: drafts.filter((d) => listed.includes(d)).length,
+      audited,
+    }).toEqual({ waiter: 1, dayReport: 1, listedByHand: true, listedAutomatic: 0, audited: 2 });
+  });
+});
+
 describe('A Sanoq, then a cancel (D26)', () => {
   beforeAll(async () => {
     await w.relogin(); // earlier tests moved the clock 26 hours

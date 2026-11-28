@@ -3,6 +3,7 @@ import { OrderStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { localDaySchema } from '../lib/local-day';
 import { getPrisma } from '../lib/prisma';
+import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { localDayKey, localDayRangeFor, parseLocalDay } from '../lib/time';
 
 const todayStatsQuery = z.object({
@@ -47,6 +48,7 @@ export const meController = {
             status: OrderStatus.CANCELED,
             canceledAt: { gte: dayStart, lt: dayEnd },
             waiterId: userId,
+            AND: [NOT_AUTO_CANCELED],
           },
         }),
       ]);
