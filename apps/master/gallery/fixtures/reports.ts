@@ -1,7 +1,7 @@
 import type { DailyReport, DayMoney, MonthlyDayRow, MonthlyReport, SummaryReport } from '@/api/reports';
 import { debts } from './debts';
 import { buildDailyLedger, dayFacts, isToday, moneyOfDay, syntheticDayNumbers } from './finance';
-import { dayKey, hoursAgo, json, splitPath, sum, type RouteHandler } from './util';
+import { dayKey, hoursAgo, json, splitPath, sum, tradingDayAt, type RouteHandler } from './util';
 
 const f = dayFacts;
 
@@ -117,10 +117,12 @@ function buildDailyReport(date: string): DailyReport {
       totalRepaid: String(totalRepaid),
       // A written-off debt has nothing outstanding; what its write-off still holds as of the day's end is shown beside
       // the status: original = totalRepaid + writtenOffAmount. debt-karim: written off 150 000, 40 000 paid an hour ago:
-      // the row shows hisobdan chiqarilgan 150 000 (writtenOffAtWriteOff) and kun oxirida 110 000; Qarzlar adds zarar hozir.
+      // the row shows hisobdan chiqarilgan 150 000 (writtenOffAtWriteOff) and zarar hozir 110 000 (the write-off day, equal to the day's end).
       remainingAmount: writtenOff ? '0' : String(d.originalAmount - d.repaidAmount),
       writtenOffAmount: writtenOff ? String(d.originalAmount - totalRepaid) : '0',
-      ...(writtenOff && d.originalAmount - d.repaidAmount !== d.originalAmount - totalRepaid
+      // On the write-off day the row carries lossNow whenever a payment has reduced it since the write-off (also when it
+      // equals the day's end figure), as the server sends it.
+      ...(writtenOff && d.writtenOffAt != null && d.writtenOffAt >= tradingDayAt(5, 0) && d.originalAmount - d.repaidAmount !== d.writtenOffAmount
         ? { lossNow: String(d.originalAmount - d.repaidAmount) }
         : {}),
       // What the write-off took off at the moment of the write-off (Qarzlar's figure), when the day's end holds less.

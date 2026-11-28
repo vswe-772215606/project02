@@ -54,6 +54,15 @@ export function daysAgo(days: number, hour = 12, minute = 0): string {
   return d.toISOString();
 }
 
+/**
+ * ISO timestamp at a fixed Tashkent clock time of today's trading day, which runs 05:00 to 05:00 (so `hour` is 5 to 28):
+ * the same instant whenever the preview is opened, and always inside today's trading day (`hoursAgo` drifts across 05:00).
+ */
+export function tradingDayAt(hour: number, minute = 0): string {
+  const start = Date.parse(`${tradingDayKey(new Date(NOW))}T05:00:00+05:00`);
+  return new Date(start + ((hour - 5) * 60 + minute) * 60_000).toISOString();
+}
+
 // Every date-scoped page computes its "today" via the real `tradingDayKey()`
 // (src/renderer/lib/trading-day.ts): the trading day runs 05:00 to 05:00
 // Tashkent whatever the host's timezone. This mock has to agree on what string

@@ -3,7 +3,7 @@ import type { DailyLedger, DayMoney } from '@/api/reports';
 import { categoryName, items } from './menu';
 import { orders } from './orders';
 import { todayStats } from './users';
-import { dayKey, errorJson, hoursAgo, json, pseudoRange, splitPath, sum, type RouteHandler } from './util';
+import { dayKey, errorJson, hoursAgo, json, pseudoRange, splitPath, sum, tradingDayAt, type RouteHandler } from './util';
 
 function parseDayKey(key: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
@@ -149,7 +149,7 @@ const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
 // Kassa and cashOut do not change. The same rows are the ledger's `lines.writeOffs` and the panel's `writeOffs`.
 const writeOffs: FinanceDaily['writeOffs'] = [
   { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
-  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(5), writtenOffByName: 'Kamola Rashidova' },
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: tradingDayAt(5, 30), writtenOffByName: 'Kamola Rashidova' },
 ];
 const writeOffLoss = sum(writeOffs.map((w) => w.amount));
 const debtWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
