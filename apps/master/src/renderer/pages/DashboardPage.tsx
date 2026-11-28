@@ -18,8 +18,9 @@ import { MoneyPanel } from '@/components/dashboard/MoneyPanel';
  * Bugun — the landing screen.
  *
  * A work queue, not a dashboard: what needs the admin right now (orders
- * awaiting confirm, dishes with no count), then what just happened. Sof
- * foyda never appears here — see MoneyPanel.
+ * awaiting confirm, dishes with no count), then what just happened. The money
+ * panel carries five figures — Sotuv, Kassa, Chiqim, Foyda, Nasiya qoldiq —
+ * all read from the day ledger's `money` (see MoneyPanel).
  */
 export function DashboardPage() {
   usePageTitle('Bugun');
@@ -46,8 +47,8 @@ export function DashboardPage() {
     refetchInterval: canSeeMoney ? 30000 : false,
   });
 
-  // DashboardPage previously fetched nothing but orders. Savdo / Kassada /
-  // Nasiya qoldiq / Chiqim need the daily ledger, so this adds the same
+  // DashboardPage previously fetched nothing but orders. Sotuv / Kassa /
+  // Chiqim / Foyda / Nasiya qoldiq need the daily ledger, so this adds the same
   // financeApi.daily query FinancePage already runs (existing endpoint,
   // same query key — no new backend surface).
   const today = tashkentDayKey();
