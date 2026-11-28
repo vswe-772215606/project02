@@ -5,7 +5,7 @@ import { expenseRepo } from '../repositories/expense.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { expenseService } from './expense.service';
 import { reportsService } from './reports.service';
-import { localDayKey, localDayRange } from '../lib/time';
+import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
 
 // Ingredient-purchase expenses live in this seeded category; they're shown in
 // the Xaridlar block, NOT counted as operating expenses — otherwise daily P&L
@@ -36,8 +36,8 @@ export const financeService = {
    * removing it without renderer changes would break the "Yakun" card.
    */
   async dailyForAdmin(date: Date) {
-    const localDay = localDayKey(date);
-    const { start: dayStart, end: dayEnd } = localDayRange(date);
+    const localDay = tradingDayOf(date);
+    const { start: dayStart, end: dayEnd } = tradingDayRangeAt(date);
     const prisma = getPrisma();
 
     // Canonical numbers — single source of truth.
@@ -320,7 +320,7 @@ export const financeService = {
     // We need a Tashkent-day-aligned half-open window for the query and
     // one slot per Tashkent calendar day for the column list.
     const from = input.from;
-    const end = localDayRange(input.to).end;
+    const end = tradingDayRangeAt(input.to).end;
 
     // Build the column list — one slot per Tashkent day in the range.
     const dayKeys: string[] = [];
@@ -332,7 +332,7 @@ export const financeService = {
       isMonthStart: boolean;
     }> = [];
     for (let cursor = from; cursor < end; cursor = new Date(cursor.getTime() + MS_PER_DAY)) {
-      const key = localDayKey(cursor);
+      const key = tradingDayOf(cursor);
       const [yyyy, mm, dd] = key.split('-');
       // Tashkent and any other TZ share the same calendar-day weekday, so
       // we can read weekday by parsing the key in UTC frame.
@@ -379,7 +379,7 @@ export const financeService = {
     for (const order of closedOrders) {
       if (!order.closedAt) continue;
       // Bucket by Tashkent calendar day of closedAt, not server-local.
-      const dayIdx = dayIndexByKey.get(localDayKey(order.closedAt));
+      const dayIdx = dayIndexByKey.get(tradingDayOf(order.closedAt));
       if (dayIdx === undefined) continue;
 
       const amount = order.serviceChargeSnapshot ?? new Prisma.Decimal(0);

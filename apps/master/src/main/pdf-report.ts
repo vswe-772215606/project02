@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ } from './server/lib/format';
-import { localDayKey } from './server/lib/time';
+import { tradingDayOf } from './server/lib/time';
 
 /**
  * Generate the daily finance report as a real PDF document (NOT a DOM
@@ -325,7 +325,7 @@ export async function generateDailyReportPdf(opts: {
   const { reportsService } = await import('./server/services/reports.service');
   const data = await reportsService.daily(opts.date);
 
-  const dateLabel = formatDayKeyLongUZ(localDayKey(opts.date));
+  const dateLabel = formatDayKeyLongUZ(tradingDayOf(opts.date));
   const generatedAt = fmtDateTimeShort(new Date());
 
   const doc = new PDFDocument({ size: 'A4', margin: PAGE_MARGIN, info: {

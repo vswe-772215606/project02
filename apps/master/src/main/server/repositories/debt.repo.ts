@@ -1,6 +1,6 @@
 import { DebtStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
-import { localDayRange } from '../lib/time';
+import { tradingDayRangeAt } from '../lib/time';
 
 type Tx = Prisma.TransactionClient;
 
@@ -54,7 +54,7 @@ export const debtRepo = {
   },
 
   async list(filters: { status?: DebtStatus; date?: Date }, tx?: Tx) {
-    const range = filters.date ? localDayRange(filters.date) : null;
+    const range = filters.date ? tradingDayRangeAt(filters.date) : null;
     return (tx ?? getPrisma()).debt.findMany({
       where: {
         status: filters.status,
@@ -94,7 +94,7 @@ export const debtRepo = {
   },
 
   async listRepaymentsForDate(date: Date, tx?: Tx) {
-    const { start, end } = localDayRange(date);
+    const { start, end } = tradingDayRangeAt(date);
     return (tx ?? getPrisma()).debtRepayment.findMany({
       where: {
         paidAt: {
@@ -134,7 +134,7 @@ export const debtRepo = {
   async sumOutstandingAsOf(date: Date, tx?: Tx) {
     const client = tx ?? getPrisma();
     // Half-open: "as of end-of-day D" === "events with timestamp < start of D+1".
-    const { end } = localDayRange(date);
+    const { end } = tradingDayRangeAt(date);
 
     // A debt written off before `end` is no longer outstanding — its principal
     // was recognized as a loss, not as a still-collectible receivable. Filter
@@ -193,7 +193,7 @@ export const debtRepo = {
   },
 
   async openedTodaySummary(date: Date, tx?: Tx) {
-    const { start, end } = localDayRange(date);
+    const { start, end } = tradingDayRangeAt(date);
     const [count, sum] = await Promise.all([
       (tx ?? getPrisma()).debt.count({
         where: {
@@ -223,7 +223,7 @@ export const debtRepo = {
   },
 
   async repaymentTotalsForDate(date: Date, tx?: Tx) {
-    const { start, end } = localDayRange(date);
+    const { start, end } = tradingDayRangeAt(date);
     const rows = await (tx ?? getPrisma()).debtRepayment.groupBy({
       by: ['method'],
       where: {

@@ -6,7 +6,7 @@ import { getPrisma } from '../lib/prisma';
 import { toPublicUser } from '../lib/public-user';
 import { userService } from '../services/user.service';
 import { localDaySchema } from '../lib/local-day';
-import { localDayKey, localDayRangeFor } from '../lib/time';
+import { tradingDayOf, tradingDayRange } from '../lib/time';
 
 const todayStatsQuery = z.object({
   date: localDaySchema.optional(),
@@ -81,8 +81,8 @@ export const usersController = {
   async todayStats(req: Request, res: Response, next: NextFunction) {
     try {
       const { date } = todayStatsQuery.parse(req.query);
-      const dayKey = date ?? localDayKey();
-      const { start: dayStart, end: dayEnd } = localDayRangeFor(dayKey);
+      const dayKey = date ?? tradingDayOf();
+      const { start: dayStart, end: dayEnd } = tradingDayRange(dayKey);
 
       const closedOrders = await getPrisma().order.findMany({
         where: {

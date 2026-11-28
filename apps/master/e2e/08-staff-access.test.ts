@@ -87,7 +87,7 @@ describe('Waiter pay and line edits', () => {
   it('control: Xodimlar maoshi adds up each waiter\'s Xizmat haqi', async () => {
     await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 55000 }] });
     await sale(w, w.w2, [[w.items.osh, 1], [w.items.xizmat, 4]], { payments: [{ method: 'CARD', amount: 65000 }] });
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const m = await w.admin.get(`/api/finance/service-charge?from=${day}&to=${day}`);
     const byName = Object.fromEntries(m.waiters.map((r: any) => [r.waiterName, n(r.total)]));
     expect(byName).toEqual({ Aziz: 10000, Bekzod: 20000 });
@@ -101,12 +101,12 @@ describe('Waiter pay and line edits', () => {
 
 describe('Who sees profit', () => {
   it('control: ADMIN cannot open the owner report', async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     expect((await w.admin.call('GET', `/api/reports/daily?date=${day}`)).status).toBe(403);
   });
 
   it('[issue 20] ADMIN does not receive profit in the admin daily view', async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const admin = await w.admin.get(`/api/finance/daily?date=${day}`);
     const leaked = {
       'pnl.profit': admin.pnl?.profit,
