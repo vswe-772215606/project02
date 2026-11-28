@@ -1,12 +1,15 @@
 import type { ExpenseItem } from '@/api/expenses';
-import { dayKey, errorJson, hoursAgo, json, splitPath, sum, uid, type RouteHandler } from './util';
+import { tradingDayKey } from '@/lib/trading-day';
+import { dayKey, daysAgo, errorJson, hoursAgo, json, splitPath, sum, uid, type RouteHandler } from './util';
 
 const CATEGORY = {
   ingredients: { id: 'seed-cat-ingredients', name: "Mahsulot xaridi" },
   operational: { id: 'seed-cat-operational', name: 'Operatsion' },
 };
 
-export let items: ExpenseItem[] = [
+type RawExpense = Omit<ExpenseItem, 'tradingDay' | 'isCorrection' | 'isFoodPurchase'> & { isCorrection?: boolean };
+
+const raw: RawExpense[] = [
   { id: 'x-101', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '200000', signedAmount: '200000', paymentMethod: 'CASH', reason: 'Oshpazga avans', note: 'Bozor uchun', occurredAt: hoursAgo(9), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: true, repayStatus: 'PENDING', remainingAmount: '200000', returnedTotal: '0', writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-owner', createdByName: 'Dilshod Yusupov', createdAt: hoursAgo(9) },
   { id: 'x-102', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '180000', signedAmount: '180000', paymentMethod: 'CASH', reason: "Elektr energiyasi to'lovi", note: null, occurredAt: hoursAgo(8), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: hoursAgo(8) },
   { id: 'x-103', categoryId: CATEGORY.ingredients.id, categoryName: CATEGORY.ingredients.name, amount: '350000', signedAmount: '350000', paymentMethod: 'CASH', reason: "Bozordan sabzavot va ko'katlar", note: 'Achchiq bozor', occurredAt: hoursAgo(10), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-owner', createdByName: 'Dilshod Yusupov', createdAt: hoursAgo(10) },
@@ -32,7 +35,23 @@ export let items: ExpenseItem[] = [
   { id: 'x-110', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '80000', signedAmount: '80000', paymentMethod: 'CASH', reason: 'Sobiq xodimga avans', note: null, occurredAt: hoursAgo(200), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: true, repayStatus: 'WRITTEN_OFF', remainingAmount: '0', returnedTotal: '0', writtenOffAt: hoursAgo(190), writtenOffReason: "Xodim ishdan bo'shadi, qaytarib bo'lmadi", writtenOffById: 'u-owner', writtenOffByName: 'Dilshod Yusupov', returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: hoursAgo(200) },
   { id: 'x-111', categoryId: CATEGORY.ingredients.id, categoryName: CATEGORY.ingredients.name, amount: '420000', signedAmount: '420000', paymentMethod: 'CASH', reason: "Go'sht va tovuq xaridi", note: 'Haftalik', occurredAt: hoursAgo(11), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-owner', createdByName: 'Dilshod Yusupov', createdAt: hoursAgo(11) },
   { id: 'x-112', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '60000', signedAmount: '60000', paymentMethod: 'CASH', reason: 'Tozalik vositalari', note: null, occurredAt: hoursAgo(2), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: hoursAgo(2) },
+  // Entered today for yesterday: a correction (the list marks it, the owner was told).
+  { id: 'x-113', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '60000', signedAmount: '60000', paymentMethod: 'CASH', reason: 'Gaz (kecha)', note: null, occurredAt: daysAgo(1, 12), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: hoursAgo(1), isCorrection: true },
+  // An ordinary entry of a past day (undo asks first and tells the owner), and a Keldi payment of a past day.
+  { id: 'x-114', categoryId: CATEGORY.operational.id, categoryName: CATEGORY.operational.name, amount: '35000', signedAmount: '35000', paymentMethod: 'CASH', reason: "Suv to'lovi", note: null, occurredAt: daysAgo(2, 12), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: daysAgo(2, 13) },
+  { id: 'x-115', categoryId: CATEGORY.ingredients.id, categoryName: CATEGORY.ingredients.name, amount: '240000', signedAmount: '240000', paymentMethod: 'CASH', reason: 'Keldi: Osh', note: null, occurredAt: daysAgo(2, 11), status: 'ACTIVE', reversedExpenseId: null, purchaseId: null, repayable: false, repayStatus: 'NOT_REPAYABLE', remainingAmount: null, returnedTotal: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null, writtenOffByName: null, returns: [], createdById: 'u-owner', createdByName: 'Dilshod Yusupov', createdAt: daysAgo(2, 11) },
 ];
+
+function withDerived(i: RawExpense): ExpenseItem {
+  return {
+    ...i,
+    tradingDay: tradingDayKey(new Date(i.occurredAt)),
+    isCorrection: i.isCorrection ?? false,
+    isFoodPurchase: i.categoryId === CATEGORY.ingredients.id,
+  };
+}
+
+export let items: ExpenseItem[] = raw.map(withDerived);
 
 function todayTotals(list: ExpenseItem[]) {
   const gross = sum(list.filter((i) => i.status !== 'REVERSAL').map((i) => i.amount));
@@ -82,17 +101,19 @@ export const expensesRoutes: RouteHandler = (path, method, body) => {
 
   if (method === 'POST' && base === '/api/expenses') {
     const now = new Date().toISOString();
-    const repayable = body.repayable === true;
+    const foodPurchase = body.kind === 'FOOD_PURCHASE';
+    const repayable = body.repayable === true && !foodPurchase;
+    const occurredAt = typeof body.occurredAt === 'string' ? body.occurredAt : now;
     const created: ExpenseItem = {
       id: uid('x'),
-      categoryId: typeof body.categoryId === 'string' ? body.categoryId : CATEGORY.operational.id,
-      categoryName: typeof body.categoryId === 'string' && body.categoryId === CATEGORY.ingredients.id ? CATEGORY.ingredients.name : CATEGORY.operational.name,
+      categoryId: foodPurchase ? CATEGORY.ingredients.id : CATEGORY.operational.id,
+      categoryName: foodPurchase ? CATEGORY.ingredients.name : CATEGORY.operational.name,
       amount: String(Number(body.amount ?? 0)),
       signedAmount: String(Number(body.amount ?? 0)),
       paymentMethod: body.paymentMethod === 'CARD' ? 'CARD' : 'CASH',
       reason: typeof body.reason === 'string' ? body.reason : '',
       note: typeof body.note === 'string' && body.note ? body.note : null,
-      occurredAt: typeof body.occurredAt === 'string' ? body.occurredAt : now,
+      occurredAt,
       status: 'ACTIVE',
       reversedExpenseId: null,
       purchaseId: null,
@@ -108,6 +129,9 @@ export const expensesRoutes: RouteHandler = (path, method, body) => {
       createdById: 'u-owner',
       createdByName: 'Dilshod Yusupov',
       createdAt: now,
+      tradingDay: tradingDayKey(new Date(occurredAt)),
+      isCorrection: body.correction === true && tradingDayKey(new Date(occurredAt)) < tradingDayKey(new Date(now)),
+      isFoodPurchase: foodPurchase,
     };
     items = [created, ...items];
     return json(created, 201);
@@ -129,7 +153,9 @@ export const expensesRoutes: RouteHandler = (path, method, body) => {
       reversedExpenseId: null,
       returns: [],
       createdAt: now,
-      occurredAt: now,
+      // An undo never moves money between days: it keeps the original's moment.
+      occurredAt: original.occurredAt,
+      isCorrection: body.correction === true && original.tradingDay < tradingDayKey(new Date(now)),
     };
     const updatedOriginal: ExpenseItem = { ...original, status: 'REVERSED', reversedExpenseId: reversal.id };
     items = [reversal, ...items.map((i) => (i.id === id ? updatedOriginal : i))];

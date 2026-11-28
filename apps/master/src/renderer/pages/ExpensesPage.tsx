@@ -167,8 +167,9 @@ export function ExpensesPage() {
       <ExpenseCreateDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        date={date}
-        onCreated={() => toast.success('Chiqim saqlandi')}
+        onCreated={(correctionDay) =>
+          toast.success(correctionDay ? 'Tuzatish saqlandi, egasiga xabar yuborildi' : 'Chiqim saqlandi')
+        }
       />
 
       <ExpenseReverseDialog

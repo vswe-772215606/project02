@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { ExpenseBody } from '@/lib/expense-form';
 
 export type ExpenseCategory = {
   id: string;
@@ -49,6 +50,11 @@ export type ExpenseItem = {
   createdById: string;
   createdByName: string;
   createdAt: string;
+  /** Trading day (05:00 cut-off) the money belongs to. */
+  tradingDay: string;
+  /** Entered or undone on a later trading day than the one it belongs to (a day correction). */
+  isCorrection: boolean;
+  isFoodPurchase: boolean;
 };
 
 export const expensesApi = {
@@ -66,17 +72,12 @@ export const expensesApi = {
     };
     byCategory: Array<{ categoryId: string; categoryName: string; amount: string }>;
   }>(`/api/expenses?date=${date}`),
-  create: (data: {
-    categoryId?: string;
-    amount: number;
-    reason: string;
-    note?: string;
-    occurredAt: string;
-    repayable?: boolean;
-    paymentMethod?: 'CASH' | 'CARD';
-  }) => api.post<ExpenseItem>('/api/expenses', data),
-  reverse: (id: string, note: string) =>
-    api.post<{ original: ExpenseItem; reversal: ExpenseItem }>(`/api/expenses/${id}/reverse`, { note }),
+  create: (data: ExpenseBody) => api.post<ExpenseItem>('/api/expenses', data),
+  reverse: (id: string, note: string, correction?: boolean) =>
+    api.post<{ original: ExpenseItem; reversal: ExpenseItem }>(
+      `/api/expenses/${id}/reverse`,
+      correction ? { note, correction: true } : { note },
+    ),
   recordReturn: (
     id: string,
     data: { amount: number; receivedAt?: string; note?: string },
