@@ -19,6 +19,11 @@ export function tradingMonthKey(at: Date = new Date()): string {
   return tradingDayKey(at).slice(0, 7);
 }
 
+/** True when `month` ("YYYY-MM") is the month the trading day containing `now` is in. */
+export function isCurrentTradingMonth(month: string, now: Date = new Date()): boolean {
+  return month === tradingMonthKey(now);
+}
+
 export function shiftDayKey(key: string, days: number): string {
   return new Date(Date.parse(`${key}T00:00:00.000Z`) + days * MS_PER_DAY).toISOString().slice(0, 10);
 }

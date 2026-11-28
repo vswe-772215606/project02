@@ -1,7 +1,7 @@
 import type { WaiterPayMonth } from '@/api/finance';
 import { Row, RowHeader, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { owedView } from '@/lib/waiter-pay-view';
+import { owedView, signedMoney } from '@/lib/waiter-pay-view';
 
 const COLUMNS = '1fr 140px 140px 170px';
 
@@ -55,7 +55,7 @@ export function WaiterPayTable({
             <RowMoney>{formatMoney(row.earned)}</RowMoney>
             <RowMoney>{formatMoney(row.paid)}</RowMoney>
             <span className="min-w-0">
-              <RowMoney className="block">{formatMoney(owed.over ? -owed.amount : owed.amount)}</RowMoney>
+              <RowMoney className="block">{signedMoney(owed.over ? -owed.amount : owed.amount)}</RowMoney>
               {owed.over ? <RowSub className="text-right">Ortiqcha berilgan</RowSub> : null}
             </span>
           </Row>
@@ -67,7 +67,7 @@ export function WaiterPayTable({
         <RowMoney>{formatMoney(data.totals.earned)}</RowMoney>
         <RowMoney>{formatMoney(data.totals.paid)}</RowMoney>
         <span className="min-w-0">
-          <RowMoney className="block">{formatMoney(totalOwed.over ? -totalOwed.amount : totalOwed.amount)}</RowMoney>
+          <RowMoney className="block">{signedMoney(totalOwed.over ? -totalOwed.amount : totalOwed.amount)}</RowMoney>
         </span>
       </Row>
     </Seam>

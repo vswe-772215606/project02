@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isSameTradingDay, nightNote, presetRange, shiftDayKey, tradingDayKey, tradingMonthKey } from './trading-day';
+import { isCurrentTradingMonth, isSameTradingDay, nightNote, presetRange, shiftDayKey, tradingDayKey, tradingMonthKey } from './trading-day';
 
 const at = (local: string): Date => new Date(`${local}:00+05:00`);
 
@@ -74,5 +74,19 @@ describe('nightNote', () => {
       null,
       null,
     ]);
+  });
+});
+
+describe('isCurrentTradingMonth', () => {
+  it('is true only for the month the trading day is in', () => {
+    const now = at('2026-10-15T12:00');
+    expect([isCurrentTradingMonth('2026-10', now), isCurrentTradingMonth('2026-09', now), isCurrentTradingMonth('2026-11', now), isCurrentTradingMonth('2025-10', now)])
+      .toEqual([true, false, false, false]);
+  });
+
+  it('follows the 05:00 start: before it, the last night still belongs to the earlier month', () => {
+    expect(isCurrentTradingMonth('2026-09', at('2026-10-01T02:00'))).toBe(true);
+    expect(isCurrentTradingMonth('2026-10', at('2026-10-01T02:00'))).toBe(false);
+    expect(isCurrentTradingMonth('2026-10', at('2026-10-01T05:00'))).toBe(true);
   });
 });

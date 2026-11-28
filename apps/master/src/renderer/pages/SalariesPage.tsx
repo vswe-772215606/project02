@@ -6,9 +6,8 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { Screen } from '@/components/layout/Screen';
 import { Field } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
-import { formatMoney } from '@/lib/format';
 import { tradingMonthKey } from '@/lib/trading-day';
-import { monthLabel, shiftMonth, sinceNote } from '@/lib/waiter-pay-view';
+import { monthLabel, shiftMonth, signedMoney, sinceNote } from '@/lib/waiter-pay-view';
 import { WaiterPayTable } from '@/components/salaries/WaiterPayTable';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { DailyMatrix } from '@/components/salaries/DailyMatrix';
@@ -52,7 +51,7 @@ export function SalariesPage() {
 
   const summary = (label: string, value: string) => (
     <span>
-      {label}: <span className="text-[17px] font-semibold tabular-nums text-foreground">{formatMoney(value)} so&apos;m</span>
+      {label}: <span className="text-[17px] font-semibold tabular-nums text-foreground">{signedMoney(Number(value))} so&apos;m</span>
     </span>
   );
 
@@ -75,7 +74,11 @@ export function SalariesPage() {
       }
       panel={
         selectedId ? (
-          <WaiterPayPanel key={selectedId} waiterId={selectedId} month={data?.month} onDone={() => {}} onClose={() => setSelectedId(null)} />
+          <WaiterPayPanel key={selectedId} waiterId={selectedId} month={data?.month}
+            onDone={() => {}}
+            onClose={() => setSelectedId(null)}
+            onGoToCurrentMonth={() => setMonth(null)}
+          />
         ) : (
           <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">
             Pul berish uchun ofitsiantni tanlang

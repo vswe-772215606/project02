@@ -8,7 +8,8 @@ import { Keypad, Row, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDateTime, formatMoney } from '@/lib/format';
-import { applyPayoutKey, monthLabel, owedView, payoutToast, signedPayout } from '@/lib/waiter-pay-view';
+import { isCurrentTradingMonth } from '@/lib/trading-day';
+import { applyPayoutKey, monthLabel, owedView, payoutToast, signedMoney, signedPayout } from '@/lib/waiter-pay-view';
 
 type Mode = 'give' | 'take-back';
 
@@ -29,17 +30,24 @@ function Tile({ label, value }: { label: string; value: string }) {
  * Cash leaves the till here, so the confirm button is off while the request is
  * in flight, and the lists refetch after it succeeds or fails. The amount has
  * no cap — an avans may exceed Qoldiq.
+ *
+ * A payout is always recorded today. With another month on screen its figures
+ * and history would not change, which invites a second tap and a second payout,
+ * so the form is replaced by a notice and a way to the current month.
  */
 export function WaiterPayPanel({
   waiterId,
   month,
   onDone,
   onClose,
+  onGoToCurrentMonth,
 }: {
   waiterId: string;
   month?: string;
   onDone: () => void;
   onClose: () => void;
+  /** Switches the page to the current month; offered when a past month is shown. */
+  onGoToCurrentMonth?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>('give');
@@ -54,6 +62,8 @@ export function WaiterPayPanel({
     queryFn: () => financeApi.waiterPay(month),
   });
   const row = data?.waiters.find((w) => w.waiterId === waiterId) ?? null;
+  const shownMonth = data?.month ?? month;
+  const payable = shownMonth === undefined || isCurrentTradingMonth(shownMonth);
 
   const mutation = useMutation({
     mutationFn: (body: { waiterId: string; amount: number; note?: string }) => financeApi.recordPayout(body),
@@ -77,7 +87,7 @@ export function WaiterPayPanel({
   });
 
   const submit = () => {
-    if (amount <= 0 || inFlight.current || mutation.isPending) return;
+    if (!payable || amount <= 0 || inFlight.current || mutation.isPending) return;
     inFlight.current = true;
     setError(null);
     mutation.mutate({ waiterId, amount: signedPayout(amount, mode), ...(note.trim() ? { note: note.trim() } : {}) });
@@ -121,16 +131,27 @@ export function WaiterPayPanel({
         </div>
       }
       foot={
-        <Seam>
-          {error ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{error}</div> : null}
-          <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
-            <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">{giving ? 'Beriladi' : 'Qaytariladi'}</span>
-            <span className="text-[22px] font-semibold tabular-nums">{formatMoney(amount)}</span>
-          </div>
-          <Button size="action" className="w-full" disabled={amount <= 0 || mutation.isPending} onClick={submit}>
-            {mutation.isPending ? 'Saqlanmoqda…' : giving ? 'PUL BERISH' : 'QAYTARIB OLISH'}
-          </Button>
-        </Seam>
+        payable ? (
+          <Seam>
+            {error ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{error}</div> : null}
+            <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
+              <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">{giving ? 'Beriladi' : 'Qaytariladi'}</span>
+              <span className="text-[22px] font-semibold tabular-nums">{formatMoney(amount)}</span>
+            </div>
+            <Button size="action" className="w-full" disabled={amount <= 0 || mutation.isPending} onClick={submit}>
+              {mutation.isPending ? 'Saqlanmoqda…' : giving ? 'PUL BERISH' : 'QAYTARIB OLISH'}
+            </Button>
+          </Seam>
+        ) : (
+          <Seam>
+            <div className="bg-field px-pad py-2.5 text-[14px] font-semibold">To&apos;lov faqat joriy oyda yoziladi</div>
+            {onGoToCurrentMonth ? (
+              <Button size="action" variant="secondary" className="w-full" onClick={onGoToCurrentMonth}>
+                Joriy oyga o&apos;tish
+              </Button>
+            ) : null}
+          </Seam>
+        )
       }
     >
       <Seam columns="1fr 1fr 1fr" className="shrink-0">
@@ -141,28 +162,33 @@ export function WaiterPayPanel({
 
       {/* Everything under the tiles scrolls; the foot never does. */}
       <div className="flex min-h-0 flex-1 flex-col gap-seam overflow-auto">
-        <Seam direction="row" columns="1fr 1fr" className="shrink-0">
-          <Button variant={giving ? 'default' : 'secondary'} onClick={() => setMode('give')}>
-            Berish
-          </Button>
-          <Button variant={!giving ? 'default' : 'secondary'} onClick={() => setMode('take-back')}>
-            Qaytarib olish
-          </Button>
-        </Seam>
-
-        {giving && owed.amount > 0 && !owed.over ? (
-          <Seam className="shrink-0">
-            <Button variant="secondary" className="w-full" onClick={() => setAmount(owed.amount)}>
-              Qoldiqni to&apos;liq berish: {formatMoney(owed.amount)}
+        {payable ? (
+          <>
+          <Seam direction="row" columns="1fr 1fr" className="shrink-0">
+            <Button variant={giving ? 'default' : 'secondary'} onClick={() => setMode('give')}>
+              Berish
+            </Button>
+            <Button variant={!giving ? 'default' : 'secondary'} onClick={() => setMode('take-back')}>
+              Qaytarib olish
             </Button>
           </Seam>
+
+          {giving && owed.amount > 0 && !owed.over ? (
+            <Seam className="shrink-0">
+              <Button variant="secondary" className="w-full" onClick={() => setAmount(owed.amount)}>
+                Qoldiqni to&apos;liq berish: {formatMoney(owed.amount)}
+              </Button>
+            </Seam>
+          ) : null}
+
+          <div className="shrink-0 bg-field px-pad py-2">
+            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Izoh (ixtiyoriy)" aria-label="Izoh" />
+          </div>
+
+          <Keypad onKey={(key) => setAmount((value) => applyPayoutKey(value, key))} className="w-full shrink-0 [&>*]:w-full" />
+
+          </>
         ) : null}
-
-        <div className="shrink-0 bg-field px-pad py-2">
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Izoh (ixtiyoriy)" aria-label="Izoh" />
-        </div>
-
-        <Keypad onKey={(key) => setAmount((value) => applyPayoutKey(value, key))} className="w-full shrink-0 [&>*]:w-full" />
 
         <Seam className="shrink-0 content-start">
           <div className="bg-field-raised px-pad py-1.5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
@@ -182,7 +208,7 @@ export function WaiterPayPanel({
                       {payout.note ? ` · ${payout.note}` : ''}
                     </RowSub>
                   </span>
-                  <RowMoney>{value < 0 ? `−${formatMoney(-value)}` : formatMoney(value)}</RowMoney>
+                  <RowMoney>{signedMoney(value)}</RowMoney>
                 </Row>
               );
             })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyPayoutKey, monthLabel, owedView, payoutToast, shiftMonth, signedPayout, sinceNote } from './waiter-pay-view';
+import { applyPayoutKey, monthLabel, owedView, payoutToast, shiftMonth, signedMoney, signedPayout, sinceNote } from './waiter-pay-view';
 
 describe('shiftMonth', () => {
   it('steps back and forward across a year', () => {
@@ -63,5 +63,14 @@ describe('applyPayoutKey', () => {
     expect(applyPayoutKey(999_999_999_999_999, '1')).toBe(999_999_999_999_999);
     expect(applyPayoutKey(9_999_999_999_999, '000')).toBe(9_999_999_999_999);
     expect(applyPayoutKey(99_999_999_999_999, '9')).toBe(999_999_999_999_999);
+  });
+});
+
+describe('signedMoney', () => {
+  const plain = (text: string) => text.replace(/\u00a0/g, ' ');
+  it('writes a negative with the real minus sign U+2212, a positive and zero without a sign', () => {
+    expect([signedMoney(-25000), signedMoney(25000), signedMoney(0)].map(plain)).toEqual(['\u221225 000', '25 000', '0']);
+    expect(signedMoney(-25000).startsWith('\u2212')).toBe(true);
+    expect(signedMoney(-25000)).not.toContain('-');
   });
 });

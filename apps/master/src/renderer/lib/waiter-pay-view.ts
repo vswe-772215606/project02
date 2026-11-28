@@ -36,6 +36,11 @@ export function signedPayout(amount: number, mode: 'give' | 'take-back'): number
   return mode === 'give' ? amount : -amount;
 }
 
+/** An amount for a Qoldiq or a payout: a negative one takes the real minus sign (U+2212), never a hyphen. */
+export function signedMoney(amount: number): string {
+  return amount < 0 ? `\u2212${formatMoney(-amount)}` : formatMoney(amount);
+}
+
 const spaced = (amount: number) => formatMoney(amount).replace(/ /g, ' ');
 
 export function payoutToast(waiterName: string, signed: number): string {
