@@ -51,6 +51,27 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(head.slice(1)).toEqual(['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama (chegirmagacha)']);
   });
 
+  // Two-day range 16-17 Nov: Gaz 15 000 Naqd on the 16th undone on the 17th (the cash left on the 16th, so
+  // the undo offsets nothing), an avans 50 000 Naqd, Servis 7 000 Karta undone the same day.
+  //   Chiqim = Naqd 15 000 + 50 000 + (7 000 - 7 000 on karta) = 65 000. Per category (same rule): Operatsion 65 000.
+  // The list's own sum is what the sheet must show under 'Chiqim turkumlari'.
+  it("range sheet: the 'Chiqim turkumlari' rows sum to Chiqim", async () => {
+    const range: WorkbookSummary = {
+      ...DAY,
+      from: '2026-11-16', to: '2026-11-17',
+      chiqimByCategory: [{ categoryName: 'Operatsion', amount: '55000' }, { categoryName: 'Avans', amount: '10000' }],
+      money: { ...DAY.money, chiqim: { naqd: '65000', karta: '0', jami: '65000' }, kassa: '65000' },
+    };
+    const rows = rowsOf((await buildSummaryWorkbook(range)).getWorksheet('Kirim va chiqim')!);
+    const labels = rows.map((r) => r.label);
+    const head = labels.indexOf('Chiqim turkumlari');
+    const naqd = labels.indexOf('Chiqim (naqd)');
+    expect(head).toBeGreaterThan(-1);
+    const listed = rows.slice(head + 1, naqd);
+    expect(listed.map((r) => [r.label, r.value])).toEqual([['Operatsion', 55000], ['Avans', 10000]]);
+    expect(listed.reduce((sum, r) => sum + (r.value as number), 0)).toBe(rows[labels.indexOf('Chiqim')]!.value);
+  });
+
   // Hand-computed: Taomlar cost 70 000.5 (shown 70 001), profit 160 000 - 70 000.5 = 89 999.5 -> 90 000; Choy 8 000.
   // Total cost 73 000.5 -> 73 001; total Ustama 171 000 - 73 000.5 = 97 999.5 -> 98 000 (the server's own rounding).
   // Subtracting the printed columns would give 171 000 - 73 001 = 97 999, one so'm off.

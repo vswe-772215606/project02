@@ -83,6 +83,7 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   money(kc, 'Kirim (karta)', m.kirim.karta);
   money(kc, 'Kirim', m.kirim.jami, { bold: true });
   kc.addRow([]);
+  kc.addRow(['Chiqim turkumlari']).font = bold;
   for (const r of report.chiqimByCategory) money(kc, r.categoryName, r.amount);
   money(kc, 'Chiqim (naqd)', m.chiqim.naqd);
   money(kc, 'Chiqim (karta)', m.chiqim.karta);

@@ -265,3 +265,38 @@ describe('A reversal across the range\'s edge (D17: the range is the sum of its 
     expect({ naqd, karta }).toEqual({ naqd: r.chiqim.naqd, karta: r.chiqim.karta });
   });
 });
+
+describe('An avans and a cross-day undo in one range (the Chiqim lines add up)', () => {
+  // Own days: P = 2026-11-16 (Gaz 15 000 Naqd, undone on Q), Q = 2026-11-17.
+  //   Q holds the REVERSAL of Gaz (the cash left on P, so it offsets nothing on Q), an avans of
+  //   50 000 Naqd (repayable, a cash outflow), and Servis 7 000 Karta undone the same day.
+  //   Day Q: Kiritilgan 50 000 + 7 000 = 57 000; Bekor (shu kun) 7 000; Chiqim 57 000 - 7 000 = 50 000
+  //          = Naqd 50 000 + Karta 7 000 - 7 000 = 0.
+  //   Range P..Q: Naqd 15 000 + 50 000 = 65 000; Karta 0; Chiqim 65 000.
+  const P = '2026-11-16';
+  const Q = '2026-11-17';
+  beforeAll(async () => {
+    const row = { categoryId: 'seed-cat-operational', createdById: 'seed-admin' };
+    const gaz = await env.prisma.expense.create({ data: { ...row, amount: 15000, reason: 'Gaz', occurredAt: at(`${P}T10:00`), status: 'REVERSED' } });
+    await env.prisma.expense.create({ data: { ...row, amount: 15000, reason: 'REVERSAL: Gaz', occurredAt: at(`${Q}T09:00`), status: 'REVERSAL', reversedExpenseId: gaz.id } });
+    await env.prisma.expense.create({ data: { ...row, amount: 50000, reason: 'Oshpazga avans', repayable: true, occurredAt: at(`${Q}T10:00`) } });
+    const servis = await env.prisma.expense.create({ data: { ...row, amount: 7000, reason: 'Servis', occurredAt: at(`${Q}T11:00`), paymentMethod: 'CARD', status: 'REVERSED' } });
+    await env.prisma.expense.create({ data: { ...row, amount: 7000, reason: 'REVERSAL: Servis', occurredAt: at(`${Q}T12:00`), status: 'REVERSAL', reversedExpenseId: servis.id, paymentMethod: 'CARD' } });
+  });
+
+  it("the range's Chiqim categories sum to its Chiqim, avans and cross-day undo included", async () => {
+    const r = await env.svc.reports.summary({ from: env.svc.time.tradingDayStart(P), to: env.svc.time.tradingDayStart(Q) });
+    const list: Array<{ categoryName: string; amount: string }> = r.chiqimByCategory;
+    expect({ sum: list.reduce((s, b) => s + n(b.amount), 0), money: moneyWords(r.money).chiqim, list: list.map((b) => [b.categoryName, n(b.amount)]) })
+      .toEqual({ sum: 65000, money: { naqd: 65000, karta: 0, jami: 65000 }, list: [['Operatsion', 65000]] });
+  });
+
+  it("the day's Kiritilgan - Bekor (shu kun) = Chiqim = Naqd + Karta on the avans day", async () => {
+    const day = await env.svc.reports.dailyLedger(Q);
+    expect({
+      kiritilgan: n(day.outflow.expenseGross),
+      bekor: n(day.outflow.expenseSameDayReversal),
+      chiqim: moneyWords(day.money).chiqim,
+    }).toEqual({ kiritilgan: 57000, bekor: 7000, chiqim: { naqd: 50000, karta: 0, jami: 50000 } });
+  });
+});
