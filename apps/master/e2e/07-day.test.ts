@@ -74,6 +74,26 @@ describe('The day ledger (C29–C39)', () => {
     expect(got).toEqual(expected);
   });
 
+  it('control: the ledger over the trading day\'s window is the day ledger', async () => {
+    const { start, end } = env.svc.time.tradingDayRange(D);
+    const [byDay, byWindow] = await Promise.all([
+      env.svc.reports.dailyLedger(D),
+      env.svc.reports.ledgerForRange(start, end, D),
+    ]);
+    expect(byWindow).toEqual(byDay);
+  });
+
+  it('control: a window inside the day holds only what happened in it', async () => {
+    // 10:30–11:30 holds the 11:00 card bill (50 000) and nothing else.
+    const part = await env.svc.reports.ledgerForRange(at(`${D}T10:30`), at(`${D}T11:30`), D);
+    expect({
+      closed: part.sales.closedCount,
+      card: n(part.cashflow.orderCard),
+      cash: n(part.cashflow.orderCash),
+      cashOut: n(part.cashflow.cashOut),
+    }).toEqual({ closed: 1, card: 50000, cash: 0, cashOut: 0 });
+  });
+
   it('control: the day in the ledger\'s words — Sotuv, Xizmat haqi, Kirim, Chiqim, Xarajat, Kassa, Foyda (§3.9)', () => {
     expect(moneyWords(ledger.money)).toEqual({
       sotuv: 165000,

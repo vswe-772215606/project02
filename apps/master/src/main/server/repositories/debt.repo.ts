@@ -132,9 +132,14 @@ export const debtRepo = {
   },
 
   async sumOutstandingAsOf(date: Date, tx?: Tx) {
-    const client = tx ?? getPrisma();
     // Half-open: "as of end-of-day D" === "events with timestamp < start of D+1".
     const { end } = tradingDayRangeAt(date);
+    return this.sumOutstandingBefore(end, tx);
+  },
+
+  /** Nasiya still outstanding at the moment `end` (events strictly before it). */
+  async sumOutstandingBefore(end: Date, tx?: Tx) {
+    const client = tx ?? getPrisma();
 
     // A debt written off before `end` is no longer outstanding — its principal
     // was recognized as a loss, not as a still-collectible receivable. Filter
