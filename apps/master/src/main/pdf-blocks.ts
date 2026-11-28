@@ -9,6 +9,9 @@ import type { DayMoney } from './server/lib/day-money';
 
 export type KvRow = { label: string; value: string; bold?: boolean; tone?: 'good' | 'danger' | 'warn' | 'muted' };
 export type KvBlock = { title: string; rows: KvRow[] };
+/** A signed line of an add-up: the parts' amounts sum to the total printed under them. */
+export type SumPart = { label: string; amount: string };
+export type SumBlock = KvBlock & { parts: SumPart[] };
 
 /** The structural subset of `reportsService.daily().ledger` the blocks read. */
 export type PdfLedger = {
@@ -22,7 +25,24 @@ const som = (value: string): string => `${formatUZS(value)} so'm`;
 const minus = (value: string): string => `-${som(value)}`;
 const signTone = (value: string): 'good' | 'danger' => (Number(value) >= 0 ? 'good' : 'danger');
 
-export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBlock; kirim: KvBlock; chiqim: KvBlock; natija: KvBlock } {
+/** Sign display only: the same amount with a minus in front; zero stays unsigned. */
+const negated = (value: string): string => (Number(value) === 0 ? value : `-${value.replace(/^-/, '')}`);
+
+/** The parts add up to the Chiqim line; the Naqd/Karta lines are that same total split by payment method. */
+function chiqimBlock(parts: SumPart[], chiqim: DayMoney['chiqim']): SumBlock {
+  return {
+    title: 'Chiqim',
+    parts,
+    rows: [
+      ...parts.map((p) => ({ label: p.label, value: som(p.amount), ...(Number(p.amount) < 0 ? { tone: 'muted' as const } : {}) })),
+      { label: 'Chiqim', value: som(chiqim.jami), bold: true },
+      { label: 'Shundan naqd', value: som(chiqim.naqd), tone: 'muted' as const },
+      { label: 'Shundan karta', value: som(chiqim.karta), tone: 'muted' as const },
+    ],
+  };
+}
+
+export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBlock; kirim: KvBlock; chiqim: SumBlock; natija: KvBlock } {
   const { money: m, sales, cashflow, outflow } = ledger;
   return {
     foyda: {
@@ -56,16 +76,14 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
         { label: 'Kirim', value: som(m.kirim.jami), bold: true },
       ],
     },
-    chiqim: {
-      title: 'Chiqim',
-      rows: [
-        { label: 'Kiritilgan', value: som(outflow.expenseGross) },
-        { label: 'Bekor qilingan (shu kun)', value: minus(outflow.expenseSameDayReversal), tone: 'muted' },
-        { label: 'Naqd', value: som(m.chiqim.naqd) },
-        { label: 'Karta', value: som(m.chiqim.karta) },
-        { label: 'Chiqim', value: som(m.chiqim.jami), bold: true },
+    chiqim: chiqimBlock(
+      // One row more (P6's waiter payouts, in naqd Chiqim) goes at the end of this list, before the total.
+      [
+        { label: 'Kiritilgan', amount: outflow.expenseGross },
+        { label: 'Bekor qilingan (shu kun)', amount: negated(outflow.expenseSameDayReversal) },
       ],
-    },
+      m.chiqim,
+    ),
     natija: {
       title: 'Yakuniy natija',
       rows: [

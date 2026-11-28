@@ -28,9 +28,35 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
     expect(b.kirim.rows.map((r) => r.label)).toEqual(['Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim']);
   });
 
-  it('Chiqim ends with the jami', () => {
-    expect(b.chiqim.rows.at(-1)).toEqual({ label: 'Chiqim', value: "170 000 so'm", bold: true });
-    expect(b.chiqim.rows.map((r) => r.label)).toEqual(['Kiritilgan', 'Bekor qilingan (shu kun)', 'Naqd', 'Karta', 'Chiqim']);
+  // An avans day (e2e/17): Kiritilgan 50 000 avans + 7 000 Servis (Karta) = 57 000; the Servis undone the
+  // same day, 7 000; Chiqim 57 000 - 7 000 = 50 000 = Naqd 50 000 + Karta 7 000 - 7 000 = 0.
+  const AVANS_DAY: PdfLedger = {
+    ...LEDGER,
+    outflow: { expenseGross: '57000', expenseSameDayReversal: '7000' },
+    money: { ...LEDGER.money, chiqim: { naqd: '50000', karta: '0', jami: '50000' } },
+  };
+
+  it('Chiqim: Kiritilgan - Bekor = Chiqim, then the Naqd/Karta split of the same total', () => {
+    const c = ledgerBlocks(AVANS_DAY).chiqim;
+    expect(c.rows.map((r) => [r.label, r.value])).toEqual([
+      ['Kiritilgan', "57 000 so'm"],
+      ['Bekor qilingan (shu kun)', "-7 000 so'm"],
+      ['Chiqim', "50 000 so'm"],
+      ['Shundan naqd', "50 000 so'm"],
+      ['Shundan karta', "0 so'm"],
+    ]);
+    expect(c.rows[2]).toMatchObject({ bold: true });
+  });
+
+  it('Chiqim parts are signed {label, amount} rows whose sum is the total, so a row can be inserted before it', () => {
+    const c = ledgerBlocks(AVANS_DAY).chiqim;
+    expect(c.parts).toEqual([{ label: 'Kiritilgan', amount: '57000' }, { label: 'Bekor qilingan (shu kun)', amount: '-7000' }]);
+    expect(c.parts.reduce((s, p) => s + Number(p.amount), 0)).toBe(Number(AVANS_DAY.money.chiqim.jami));
+    expect(Number(AVANS_DAY.money.chiqim.naqd) + Number(AVANS_DAY.money.chiqim.karta)).toBe(Number(AVANS_DAY.money.chiqim.jami));
+    // The 07 day, nothing undone: parts 170 000 + 0 = 170 000.
+    const plain = b.chiqim;
+    expect(plain.parts.reduce((s, p) => s + Number(p.amount), 0)).toBe(170000);
+    expect(plain.rows.map((r) => r.label)).toEqual(['Kiritilgan', 'Bekor qilingan (shu kun)', 'Chiqim', 'Shundan naqd', 'Shundan karta']);
   });
 
   it('Foyda hisobi: Sotuv - Tan narx - Xarajat = Foyda', () => {
