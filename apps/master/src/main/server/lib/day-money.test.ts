@@ -1,6 +1,6 @@
 // apps/master/src/main/server/lib/day-money.test.ts
 import { describe, expect, it } from 'vitest';
-import { dayMoney, type MoneyParts } from './day-money';
+import { cogsForProfit, dayMoney, type MoneyParts } from './day-money';
 
 // The day of e2e/07-day.test.ts and money rules §3.9.
 const TESTED_DAY: MoneyParts = {
@@ -61,5 +61,21 @@ describe('dayMoney (money rules §3.9)', () => {
     const cashOut = 170000 + 9000;
     expect({ kirim: Number(m.kirim.jami), chiqim: Number(m.chiqim.jami), foyda: Number(m.foyda) })
       .toEqual({ kirim: realCashIn, chiqim: cashOut, foyda: 165000 - 73000 - 40000 });
+  });
+});
+
+describe('cogsForProfit', () => {
+  it('is the cost that makes Sotuv - Tan narx - Xarajat equal the profit', () => {
+    expect(cogsForProfit('165000', '40000', '52000')).toBe('73000');
+  });
+  it('absorbs a half so\'m the profit was rounded by', () => {
+    // Sotuv 45 000, cost 25 000.5 -> profit rounds to 20 000, so the day's Tan narx reads 25 000.
+    expect(cogsForProfit('45000', '0', '20000')).toBe('25000');
+  });
+  it('a loss day gives a cost above Sotuv', () => {
+    expect(cogsForProfit('10000', '5000', '-3000')).toBe('8000');
+  });
+  it('is zero for an empty day', () => {
+    expect(cogsForProfit('0', '0', '0')).toBe('0');
   });
 });

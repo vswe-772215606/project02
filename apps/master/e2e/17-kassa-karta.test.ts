@@ -108,7 +108,7 @@ describe('Telegram (D9, §4 33)', () => {
     const anchor = at(`${D}T12:00`);
     const report = await env.svc.reports.daily(anchor);
     const msg: string = env.svc.telegram.formatReportMessage(anchor, report);
-    expect({ commas: /\d,\d{3}/.test(msg), nbsp: /\d\u00a0\d{3}/.test(msg), spaced: /\d \d{3}/.test(msg) }, msg).toEqual({ commas: false, nbsp: false, spaced: true });
+    expect({ commas: /\d,\d{3}/.test(msg), nbsp: /\d\u00a0\d{3}/.test(msg), spaced: /\b\d{1,3}( \d{3})+\b/.test(msg) }, msg).toEqual({ commas: false, nbsp: false, spaced: true });
   });
 });
 
