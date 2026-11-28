@@ -424,6 +424,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
   const money = thinMoney(d);
   return {
     date,
+    missingCostCount: 0,
     money,
     serviceLine: { qty: 0, amount: '0' },
     sales: {
@@ -454,6 +455,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
     writeOffs: [],
     ingredientPurchases: [],
     ingredientPurchasesTotal: { count: 0, amount: '0' },
+    foodPurchases: { items: [], total: '0', naqd: '0', karta: '0' },
     debtToday: {
       openedCount: 0, openedAmount: String(d.debtSales), collectedCount: 0, collectedAmount: String(d.debtRepay),
       lifetimeOutstanding: String(d.outstanding),
@@ -467,6 +469,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
   if (!isToday(date)) return buildThinFinanceDaily(date);
   return {
     date,
+    missingCostCount: 3,
     money: todayMoney,
     serviceLine: { qty: serviceLine.qty, amount: String(serviceLine.amount) },
     sales: {
@@ -570,6 +573,15 @@ function buildFinanceDaily(date: string): FinanceDaily {
       { id: 'x-5', occurredAt: hoursAgo(3), ingredientName: 'Patir non', quantityBuyUnit: '40', buyUnit: 'dona', totalCostUzs: '100000', supplierNote: 'Tandirdan yangi' },
     ],
     ingredientPurchasesTotal: { count: purchasesCount, amount: String(purchasesTotal) },
+    // The same Keldi purchase as the Xaridlar list above (x-5), paid in cash: the block total is the drawer's Mahsulot xaridi row.
+    foodPurchases: {
+      items: [
+        { id: 'x-5', occurredAt: hoursAgo(3), reason: 'Keldi: Patir non', amount: String(purchasesTotal), counted: String(purchasesTotal), status: 'ACTIVE', paymentMethod: 'CASH', reversedExpenseId: null },
+      ],
+      total: String(purchasesTotal),
+      naqd: String(cashOutNaqdIngredient),
+      karta: '0',
+    },
     debtToday: {
       openedCount: closedToday.filter((o) => o.debt).length,
       openedAmount: String(debtSalesToday),

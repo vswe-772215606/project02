@@ -147,3 +147,43 @@ export function xarajatSection(data: {
  * Ustama. Foyda is the day's profit (Sotuv - Tan narx - Xarajat) and stays on the tile.
  */
 export const MEAL_TABLE_HEAD = ['Ovqat / Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama'] as const;
+
+/** One Mahsulot xaridi row at what it counts in the block. A same-day cancelled purchase is one `cancelled` row at 0. */
+export type FoodPurchaseRow = {
+  id: string; reason: string; occurredAt: string; paymentMethod: 'CASH' | 'CARD'; amount: string; cancelled: boolean;
+};
+
+/**
+ * Kunlik moliya's Mahsulot xaridi block. Rows are read from `foodPurchases`: each shows its `counted` share of
+ * the total, a purchase and its same-day undo fold into one cancelled row at 0, so the rows add up to `total`.
+ * `naqd` is the cash panel's Mahsulot xaridi row and `karta` the part paid by card; nothing is added here.
+ */
+export function foodPurchasesBlock(fp: FinanceDaily['foodPurchases']): {
+  rows: FoodPurchaseRow[]; total: string; naqd: string; karta: string; count: number;
+} | null {
+  if (fp.items.length === 0) return null;
+  const ids = new Set(fp.items.map((i) => i.id));
+  const undone = new Set(fp.items.filter((i) => i.status === 'REVERSAL' && i.reversedExpenseId && ids.has(i.reversedExpenseId)).map((i) => i.reversedExpenseId as string));
+  const rows: FoodPurchaseRow[] = [];
+  for (const i of fp.items) {
+    if (i.status === 'REVERSAL' && i.reversedExpenseId && ids.has(i.reversedExpenseId)) continue; // folded into its original
+    const base = { id: i.id, reason: i.reason, occurredAt: i.occurredAt, paymentMethod: i.paymentMethod };
+    if (undone.has(i.id)) rows.push({ ...base, amount: '0', cancelled: true });
+    else rows.push({ ...base, amount: i.counted, cancelled: i.status === 'REVERSAL' }); // a cross-day undo counts 0 and says so
+  }
+  return { rows, total: fp.total, naqd: fp.naqd, karta: fp.karta, count: rows.length };
+}
+
+/** Where the Tan narxsiz taomlar line sends the reader: Ombor's Tan narxsiz filter. */
+export const TANNARXSIZ_PATH = '/ombor?filter=tannarx';
+
+/** The to-do line on Kunlik moliya: dishes without a tan narx. Shown only when there are some. */
+export function tannarxsizLine(count: number): { label: string; note: string; action: string; to: string } | null {
+  if (!(count > 0)) return null;
+  return {
+    label: `Tan narxsiz taomlar: ${count}`,
+    note: "Ularning foydasi to'liq narxda ko'rinadi: sotuvda tan narx 0 deb olinadi.",
+    action: 'Omborda kiritish',
+    to: TANNARXSIZ_PATH,
+  };
+}

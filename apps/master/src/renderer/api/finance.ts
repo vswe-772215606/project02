@@ -19,6 +19,28 @@ export type FinanceDaily = {
   date: string;
   /** The day in the ledger's words (money rules §3.9). Every figure on Bugun and Kunlik moliya is read from here. */
   money: DayMoney;
+  /** Dishes with no tan narx right now (a to-do, whatever day is shown): their sales are counted at zero cost. */
+  missingCostCount: number;
+  /**
+   * Every Mahsulot xaridi of the day, Keldi payments and form entries alike. `counted` is a row's share of
+   * `total` (a same-day undo is its negative, a cross-day one 0), so the rows add up to `total`; `naqd` is the
+   * drawer's Mahsulot xaridi row and `karta` the rest.
+   */
+  foodPurchases: {
+    items: Array<{
+      id: string;
+      occurredAt: string;
+      reason: string;
+      amount: string;
+      counted: string;
+      status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+      paymentMethod: 'CASH' | 'CARD';
+      reversedExpenseId: string | null;
+    }>;
+    total: string;
+    naqd: string;
+    karta: string;
+  };
   /** The Xizmat haqi rows, which are not in the dish tables (food only, D17). */
   serviceLine: { qty: number; amount: string };
   sales: {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow, type XarajatExpense } from './day-money-view';
+import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow, foodPurchasesBlock, tannarxsizLine, type XarajatExpense } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -189,5 +189,41 @@ describe('drawerFigures with waiter payouts', () => {
     expect(f.ofitsiantlarga).toBe(`+20${NB}000`);
     expect(f.ofitsiantlarga).not.toContain('--');
     expect(80000 - 20000 + 90000).toBe(Number(back.chiqim.naqd));
+  });
+});
+
+describe('foodPurchasesBlock', () => {
+  const item = (id: string, reason: string, amount: string, counted: string, status: 'ACTIVE' | 'REVERSED' | 'REVERSAL', paymentMethod: 'CASH' | 'CARD' = 'CASH', reversedExpenseId: string | null = null) =>
+    ({ id, occurredAt: '2026-09-27T05:00:00.000Z', reason, amount, counted, status, paymentMethod, reversedExpenseId });
+  const fp = {
+    items: [
+      item('a', 'Piyoz', '15000', '15000', 'ACTIVE'),
+      item('b', 'Ziravor', '5000', '5000', 'ACTIVE', 'CARD'),
+      item('c', 'Xato', '7000', '7000', 'REVERSED'),
+      item('c2', 'REVERSAL: Xato', '7000', '-7000', 'REVERSAL', 'CASH', 'c'),
+      item('d', 'Kecha: sabzi', '9000', '0', 'REVERSAL', 'CASH', 'gone'),
+    ],
+    total: '20000', naqd: '15000', karta: '5000',
+  };
+
+  it('is hidden on a day without purchases', () => {
+    expect(foodPurchasesBlock({ items: [], total: '0', naqd: '0', karta: '0' })).toBeNull();
+  });
+
+  it('folds a same-day undo into one cancelled row at 0; rows add up to the total, naqd and karta are read, not added', () => {
+    const b = foodPurchasesBlock(fp)!;
+    expect(b.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['a', '15000', false], ['b', '5000', false], ['c', '0', true], ['d', '0', true]]);
+    expect(b.rows.reduce((s, r) => s + Number(r.amount), 0)).toBe(Number(b.total));
+    expect({ total: b.total, naqd: b.naqd, karta: b.karta, count: b.count }).toEqual({ total: '20000', naqd: '15000', karta: '5000', count: 4 });
+  });
+});
+
+describe('tannarxsizLine', () => {
+  it('is shown only when some dish has no tan narx, and opens Ombor filtered', () => {
+    expect(tannarxsizLine(0)).toBeNull();
+    const l = tannarxsizLine(3)!;
+    expect(l.label).toBe('Tan narxsiz taomlar: 3');
+    expect(l.to).toBe('/ombor?filter=tannarx');
+    expect(l.note).toContain('tan narx 0');
   });
 });
