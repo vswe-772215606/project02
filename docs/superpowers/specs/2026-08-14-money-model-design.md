@@ -1,6 +1,7 @@
 # Money model — design
 
-**Date:** 2026-08-14 · **Status:** slice 1 (WALKOUT removal) implemented 2026-08-14; slices 2-5 outstanding
+**Date:** 2026-08-14 · **Status:** slice 1 (WALKOUT removal) implemented 2026-08-14; slices 2-5 outstanding; slice 2 (discount) built on
+`feat/money-rules` 2026-10-02 as P7 of the money rules, with the waive switch of §9
 **Branch:** to be cut from `feat/c1-design-system`
 **Scope:** discount, waiter pay, order-line editing, walkout removal, cost discipline. One
 decisions document over the whole money loop; each section below becomes its own

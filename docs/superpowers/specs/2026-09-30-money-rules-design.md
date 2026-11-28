@@ -185,11 +185,11 @@ Fixed as below unless Barkamol says otherwise.
   mistyped, so five misses lock the device instead (PRD 14 G5, decided 2026-09-30).
 - The bill prints after the transaction commits, so a slow print cannot hold the SQLite write
   lock; a failed print leaves the sale closed and reprintable (PRD 14 G6, decided 2026-09-30).
-- A discount typed after a Karta or Nasiya leg shrinks that leg instead of blocking Tasdiqlash (16).
+- A discount typed after a Karta or Nasiya leg shrinks that leg instead of blocking Tasdiqlash (16) — built (P7).
 - Undoing a Keldi payment takes back its stock and the tan narx it set (19).
 - Keldi payments raise the large-expense alert (23).
 - A repeat add after a price change is a new line at the new price (35).
-- The waive-Xizmat-haqi switch is removed (38; money-model §9).
+- The waive-Xizmat-haqi switch is removed (38; money-model §9) — built (P7).
 - Line changes on a sent order write an audit row: who, what, how much (24; D8).
 - Undoing an open avans leaves profit alone (30).
 - Waiter apps show the charged total once a bill closes (17).
@@ -202,7 +202,11 @@ Fixed as below unless Barkamol says otherwise.
 In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 versions it:
 
 - `03-discount.test.ts`: "a typed discount above Maksimal is refused" and "a preset above
-  Maksimal cannot be created" are withdrawn (D3). The reason test stays.
+  Maksimal cannot be created" are withdrawn (D3). The reason test stays. **Done (P7):** replaced by
+  "there is no cap", "the presets are gone", "Maksimal is gone", the whole-so'm typed-discount
+  test, and tests that the reason is stored, audited, alerted with its giver and listed on
+  Hisobot. `11-extras` `[issue 38]` now asserts the waiver is gone; `10-ticket-unit` `[issue 16]`
+  passes; `18-discount-history` pins the preset migration.
 - `04-stock-cost.test.ts`: "selling a dish with no tan narx books its food cost" becomes "the
   finance screen counts dishes without a tan narx" (money-model §6).
 - `05-expenses.test.ts`: "an expense cannot be booked into a day that has already closed" becomes:

@@ -56,7 +56,7 @@ DRAFT ──send──► SENT ──confirm──► CLOSED        (terminal)
 
 There is no `WALKOUT` (removed 2026-08-14 — see §11 and §13); an unpaid order closes as **nasiya**,
 with the admin picking the debtor on the confirm ticket (§2 "Closing an unpaid order"), or as a
-full discount. No
+full discount with a reason. No
 `BILL_REQUESTED`, no `PENDING_PAYMENT`, no `KitchenTicket`. Nothing leaves a terminal state. Line
 mutations (add / adjust / remove / note / transfer) are legal in **both** DRAFT and SENT.
 
@@ -76,14 +76,18 @@ writes nothing and answers 409 (PRD 14 G1). Line edits do not claim the order; s
 
 Before the transaction: re-read the order → reject unless SENT (a fast path; the claim below
 decides) → refuse more than one DEBT leg, and a DEBT leg of 0 → require debt metadata if a DEBT
-leg exists → `billingService.computeTotals` → require `Σpayments === total` **exactly**. Every leg
+leg exists → `billingService.computeTotals` → require a non-blank `discountReason` when the
+discount given is above 0 (400 `VALIDATION`, `Chegirma sababini yozing`) → require `Σpayments === total` **exactly**. Every leg
 is a whole so'm ≥ 0 (`somAmountOrZero`, PRD 14 G3); a body that fails its schema answers 400
 `VALIDATION`.
 
 Inside one `$transaction` (timeout 30 s, `maxWait` 10 s): **claim the order** with a conditional
 SENT→CLOSED update — a second confirm or a racing cancel finds it no longer SENT, writes nothing
-and answers 409 → stamp approval → write the four snapshot columns → insert `Payment` rows →
-create `Debt` if a DEBT leg exists → write `ORDER_CONFIRMED` audit.
+and answers 409 → stamp approval → write the four snapshot columns and `discountReason` → insert `Payment` rows →
+create `Debt` if a DEBT leg exists → write `ORDER_CONFIRMED` audit (it carries the reason).
+
+The large-discount alert names the reason and the confirming admin (`approvedBy`). The confirm body no
+longer reads `waiveServiceCharge` or `discountId`.
 
 After the commit, in this order: flush the deferred socket emits (`order:closed`) → **print the
 bill** → fire the Telegram owner alerts. The response waits for each alert, up to 5 s apiece
@@ -103,11 +107,11 @@ only); a reprint that fails shows the notice again. Every toast of the confirm l
 bottom-centre (`ApprovalQueuePage.tsx`): the Toaster's bottom-right corner is the next bill's
 TASDIQLASH, enabled in the same render that raises the last bill's toast.
 
-### Bill math (`billing.service.ts:54-130`)
+### Bill math (`lib/bill-math.ts` `billTotals`, `billing.service.ts`)
 
 ```
 subtotal      = Σ(qty × unitPriceSnapshot)  WHERE menuItem.kind = FOOD    ← service excluded
-discount      = ad-hoc so'm amount (cap BYPASSED)   |  preset Discount FK (cap enforced)
+discount      = min(typed so'm amount, subtotal)   — no cap, no preset (money rules D3)
 netFood       = subtotal − discount
 serviceCharge = Σ(qty × unitPriceSnapshot)  WHERE menuItem.kind = SERVICE
 total         = netFood + serviceCharge
@@ -115,24 +119,26 @@ total         = netFood + serviceCharge
 
 **Service charge is not a setting.** It is `MenuItem` rows with `kind = SERVICE` that the waiter
 adds like any other item, quantity typically = number of customers. It is waiter income, excluded
-from revenue and profit, and never discounted. `Order.serviceChargeSnapshot` /
-`serviceChargeWaived` survive for historical rows; `serviceChargeWaived` still zeroes the charge
-at confirm time but is otherwise vestigial.
+from revenue and profit, and never discounted. `Order.serviceChargeSnapshot` is the waiter's earnings.
+`Order.serviceChargeWaived` survives for historical bills; confirm no longer accepts a waiver
+(money rules §4 (38)), so Xizmat haqi is always charged.
 
-**A discount is always a whole so'm amount.** `Discount.type` and the `DiscountType` enum were
-dropped on 2026-08-18 (migration `20260818100000_drop_percent_discount`) — the chayxana only ever
-takes a sum off a bill, so the PERCENT/FIXED discriminator was a choice the operator could get
-wrong for no gain. Presets that WERE percents are deactivated, not converted: their `value` is a
-percentage and there is no order-independent conversion. `max_discount_percent` went with it;
-`max_discount_amount` remains and still applies to presets.
-
-⚠ **The confirm ticket does not use presets at all.** It sends `discountAmount`, a hand-typed so'm
-figure, and `discountId` has no caller in the renderer. So `Chegirmalar` is currently a list nothing
-reads — the open question is whether presets should reach the ticket or the page should go.
+**A discount is a typed whole so'm amount with a reason** (money rules D3, built on
+`feat/money-rules`). There is no cap and no preset: `max_discount_amount`, the `Discount` table,
+`Order.appliedDiscountId`, `/api/discounts` and the Chegirmalar page are gone (migration
+`20261002150000_drop_discount_presets`; a bill closed against a preset got the preset's name as its
+reason). Confirm refuses a discount above 0 without a non-blank `discountReason` (at most 200
+characters), stores it on `Order.discountReason`, and Buyurtmalar and Hisobot show it under the
+amount; the receipt does not. The large-discount alert (`alert_discount_threshold`, 50 000) carries the reason
+and who gave it.
 
 Payments: `CASH | CARD | DEBT`, mixed allowed, must sum exactly. At most one `DEBT` leg per bill,
 never of 0, and every leg a whole so'm ≥ 0 (PRD 14 G3; `lib/money-input.ts`). **There is no AVANS
 payment method** — avans is a repayable `Expense` on the outflow side, unrelated to this path.
+
+On the ticket a discount typed after a Karta or Nasiya leg comes off the newest such leg once Naqd is
+at 0 (`fitLegsToDue`). An optional **Olindi** beside Naqd shows **Qaytim** = Olindi − Naqd
+(`cashChange`); it is display only — never sent, stored or printed (D20).
 
 ### Closing an unpaid order (`OrderTicket.tsx`)
 
@@ -145,7 +151,8 @@ sends one Nasiya leg and drops one still at 0 (`toPayments`, `renderer/lib/payme
 server answers 400 to a second leg or a leg of 0.
 
 `needsDebtor` (`:124`) keeps TASDIQLASH (`:227`) disabled until a name is set, so a nasiya can
-never close anonymously. The service charge is **not** waived on this path — the whole `due`,
+never close anonymously. TASDIQLASH's blockers (`confirmBlocker`, `lib/ticket-gate.ts`) — a missing
+reason and a missing debtor — show in the foot beside the button. The service charge is **not** waived on this path — the whole `due`,
 waiter's pay included, goes onto the debt, which is what `serviceChargeSnapshot` being the waiter's
 earnings requires. A 100% food discount likewise still leaves the service charge owed; that is
 correct, not a bug, and nasiya is what settles the remainder.
@@ -157,7 +164,7 @@ correct, not a bug, and nasiya is what settles the remainder.
 | Role | Surface | Can do |
 |---|---|---|
 | **OWNER** | master admin UI + Telegram | Everything. Only role that can reach `/api/reports/*`. Receives daily Telegram summary. |
-| **ADMIN** | master admin UI | Menu/tables/users/stock (Ombor)/discounts CRUD, confirm+pay, cancel, expenses, debts, audit read. Per `decisions.md` must NOT see profit — but see §11 defect #7. |
+| **ADMIN** | master admin UI | Menu/tables/users/stock (Ombor), confirm+pay, cancel, expenses, debts, audit read. Per `decisions.md` must NOT see profit — but see §11 defect #7. |
 | **WAITER** | mobile or order app | PIN login, create/edit/send orders, transfer own orders, cancel own orders. |
 
 Role gating is server-side via `requireRole` on every router. The admin UI's 17 React routes are
@@ -323,9 +330,9 @@ see §11 defect #7.
 | `/api/tables`, `/api/me` | yes | reads all roles |
 | `/api/reports` | yes | **OWNER only** |
 | `/api/finance`, `/api/audit` | yes | ADMIN + OWNER |
-| `/api/expenses`, `/expense-categories`, `/debts`, `/stock`, `/discounts`, `/settings`, `/printers`, `/users` | yes | ADMIN + OWNER |
+| `/api/expenses`, `/expense-categories`, `/debts`, `/stock`, `/settings`, `/printers`, `/users` | yes | ADMIN + OWNER |
 
-Errors: throw `AppError` / `Errors.*` from `lib/errors.ts` (20 codes). The central handler maps it
+Errors: throw `AppError` / `Errors.*` from `lib/errors.ts` (21 named codes). The central handler maps it
 to `{ error: { code, message, details } }`. A `ZodError` — a body that fails its schema — answers
 400 `VALIDATION` with the issues in `details` (PRD 14 G3); anything else that is not an `AppError`
 answers 500 `INTERNAL`.
@@ -446,8 +453,8 @@ printer (15 s `execFile` timeout) delays only the confirm and reprint requests w
 turn at it, and no other write.
 
 **Telegram bot:** `/bugun /kecha /sana /oldin /hafta /oy /oylik /umumiy /excel /pdf /qarzlar
-/xarajatlar /omborxona /ofitsiantlar /yordam`, plus five push alerts — large discount,
-debt sale, debt write-off, large expense, item stock-out (`alertService.itemStockOut`, fired from
+/xarajatlar /omborxona /ofitsiantlar /yordam`, plus five push alerts — large discount (with its
+reason and who gave it), debt sale, debt write-off, large expense, item stock-out (`alertService.itemStockOut`, fired from
 `stock.service.ts` when a counted item's `stockCount` crosses to 0 — see §4). A request that fires
 an alert after its commit waits for it, at most 5 s per alert (`alertService.send`). The walkout
 alert is gone with the rest of the status (§11, §13).
@@ -517,10 +524,10 @@ fixed four — see §13)
    way transitions are claimed, and have confirm compute totals and check payments from a re-read
    inside its transaction, after the claim (`computeTotals`' `discountRepo.findById` then needs
    `tx`).
-2. **Ad-hoc discount bypasses the settings cap.** Only the preset-`discountId` path enforces
-   `max_discount_amount`. A 100% discount is a valid request from any ADMIN. Since the confirm
-   ticket only ever sends `discountAmount`, the cap is in practice enforced nowhere on the money
-   path — it guards preset *creation*, not spending.
+2. **Ad-hoc discount bypasses the settings cap.** **Closed by decision (money rules D3),
+   `feat/money-rules` P7.** There is no cap to bypass: the presets and `max_discount_amount` are
+   deleted, and every discount carries a mandatory reason. Remove this entry at the next
+   renumbering pass.
 3. **A debt paid after its write-off shows differently on two screens.** A repayment on a
    written-off debt is accepted (§5, D14) and turns it PARTIAL or PAID with `writtenOffAt` still
    set. Qarzlar counts what is left of it (`debtRepo.sumOutstanding` sums OPEN and PARTIAL); the
@@ -573,8 +580,7 @@ fixed four — see §13)
 12. **Sozlamalar scrolls sideways.** The settings pane overflows its width by 29px against the one
     hard layout rule this product has, and the cost lands on the Yoqilgan/O'chirilgan toggles,
     whose labels are cut. The two-column grid needs to collapse. Also on that screen: the
-    maximum-discount value renders unformatted as a bare `100000`, and the server address the
-    operator asked to see is still absent (Task 8).
+    server address the operator asked to see is still absent (Task 8).
 13. **No `+ Naqd` on the confirm ticket.** The tender row offers `+ Karta` and `+ Nasiya`; once the
     cash leg is removed it cannot be restored. Recorded as deferred item I4 in the Task 2 review.
 
@@ -762,3 +768,11 @@ warning about a deleted file reads as current until someone checks the path exis
   §4 and §10 line pointers re-checked. Verified in the Docker harness at `67455a1`: `pnpm test`
   142 tests in 14 files, finance e2e 68 pass / 38 fail (106) with no test changing status,
   `pnpm typecheck` **47**, `typecheck:renderer` and `typecheck:gallery` 0.
+- **2026-10-02 (P7, discount with a reason; `feat/money-rules`):** no §11 entry was renumbered.
+  Behaviour documented: a discount above 0 needs a non-blank reason (at most 200 characters), kept
+  on `Order.discountReason`, in the `ORDER_CONFIRMED` audit and in the large-discount alert with
+  the confirming admin, and shown on Buyurtmalar and Hisobot but not on the receipt (§2); the
+  presets, `max_discount_amount`, the `Discount` table, `/api/discounts` and Chegirmalar are gone
+  and Xizmat haqi can no longer be waived at confirm (§2, §3, §6); a discount typed after a Karta or
+  Nasiya leg shrinks that leg, and Olindi/Qaytim is display only (§2). §11 #2 is closed by this
+  work and awaits removal at the next renumbering pass; #12 lost its maximum-discount sentence.
