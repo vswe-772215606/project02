@@ -8,7 +8,7 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { useAuthStore } from '@/stores/auth.store';
 import { Screen } from '@/components/layout/Screen';
 import { Seam } from '@/components/blocks';
-import { tashkentDayKey } from '@/lib/format';
+import { tradingDayKey } from '@/lib/trading-day';
 import { PendingOrdersCard } from '@/components/dashboard/PendingOrdersCard';
 import { UncountedDishesCard } from '@/components/dashboard/UncountedDishesCard';
 import { RecentOrdersList } from '@/components/dashboard/RecentOrdersList';
@@ -50,7 +50,7 @@ export function DashboardPage() {
   // Nasiya qoldiq / Chiqim need the daily ledger, so this adds the same
   // financeApi.daily query FinancePage already runs (existing endpoint,
   // same query key — no new backend surface).
-  const today = tashkentDayKey();
+  const today = tradingDayKey();
   const { data: finance } = useQuery({
     queryKey: ['finance', 'daily', today],
     queryFn: () => financeApi.daily(today),

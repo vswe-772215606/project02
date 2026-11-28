@@ -2,20 +2,11 @@ import { ActionBar, Chip, Field, Row, RowMoney, RowSub, Seam, type ChipTone } fr
 import { Panel } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
 import { formatDateTime, formatMoney } from '@/lib/format';
+import { isSameTradingDay } from '@/lib/trading-day';
 import type { ExpenseItem, ExpenseRepayStatus } from '@/api/expenses';
 import type { ReturnTarget } from '@/components/expenses/ExpenseReturnDialog';
 import type { WriteOffTarget } from '@/components/expenses/ExpenseWriteOffDialog';
 import type { ReversalTarget } from '@/components/expenses/ExpenseReverseDialog';
-
-function isToday(date: string | Date) {
-  const value = new Date(date);
-  const now = new Date();
-  return (
-    value.getFullYear() === now.getFullYear() &&
-    value.getMonth() === now.getMonth() &&
-    value.getDate() === now.getDate()
-  );
-}
 
 const STATUS_LABEL: Record<ExpenseItem['status'], string> = {
   ACTIVE: 'Faol',
@@ -65,7 +56,7 @@ export function ExpensePanel({
 }) {
   const canReturnOrWriteOff = item.repayable && (item.repayStatus === 'PENDING' || item.repayStatus === 'PARTIAL');
   const canReverse = item.status === 'ACTIVE' && !item.repayable;
-  const reverseToday = canReverse && isToday(item.occurredAt);
+  const reverseToday = canReverse && isSameTradingDay(item.occurredAt);
 
   const chip =
     item.repayable && item.repayStatus !== 'NOT_REPAYABLE'
