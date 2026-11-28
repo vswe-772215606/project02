@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { cashChange } from '@/lib/cash-change';
-import { confirmBlocker } from '@/lib/ticket-gate';
+import { balanceLine, confirmBlocker } from '@/lib/ticket-gate';
 import { debtsApi } from '@/api/debts';
 import type { ConfirmBody, Order, PaymentMethod } from '@/api/orders';
 import { addLeg as addLegTo, fitLegsToDue, removeLeg as removeLegFrom, setLegAmount, toPayments, type Leg } from '@/lib/payment-legs';
@@ -156,6 +156,7 @@ export function OrderTicket({
 
   const paid = useMemo(() => legs.reduce((sum, leg) => sum + leg.amount, 0), [legs]);
   const balanced = paid === due;
+  const gap = balanceLine(due, paid);
   const hasDebtLeg = legs.some((leg) => leg.method === 'DEBT' && leg.amount > 0);
   const needsDebtor = hasDebtLeg && debtorName.trim().length === 0;
   const cashLeg = legs.find((leg) => leg.method === 'CASH');
@@ -279,9 +280,9 @@ export function OrderTicket({
           {error ? (
             <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{error}</div>
           ) : null}
-          {!balanced ? (
+          {gap ? (
             <div className="bg-field-raised px-pad py-2 text-[13px] text-muted-foreground">
-              Farq: {formatMoney(due - paid)} so'm
+              {gap.label}: {formatMoney(gap.amount)} so'm
             </div>
           ) : null}
           {blocker ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{blocker}</div> : null}

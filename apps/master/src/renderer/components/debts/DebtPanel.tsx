@@ -88,7 +88,7 @@ export function DebtPanel({
               </div>
             ) : null}
             <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
-              <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Qaytim</span>
+              <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">To&apos;lov summasi</span>
               <span className="text-[22px] font-semibold tabular-nums">{formatMoney(amount)}</span>
             </div>
             <Button
@@ -178,7 +178,7 @@ export function DebtPanel({
 
         <Seam className="shrink-0 content-start">
           <div className="bg-field-raised px-pad py-1.5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-            Qaytimlar tarixi
+            To&apos;lovlar tarixi
           </div>
           {!debt.repayments ? (
             <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">Yuklanmoqda…</div>

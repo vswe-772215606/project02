@@ -71,3 +71,11 @@ export function nightNote(now: Date = new Date(), pickedDay?: string): string | 
   const [, mm, dd] = tradingDayKey(now).split('-');
   return `05:00 gacha savdo ${dd}.${mm} kuniga yoziladi`;
 }
+
+/**
+ * The word a "today" caption starts with: `Bugungi` only when the day on screen is the current trading day, `Shu kungi`
+ * for any other picked day (a caption saying "today" over yesterday's figures is a lie).
+ */
+export function dayWord(pickedDay: string, currentTradingDay: string): 'Bugungi' | 'Shu kungi' {
+  return pickedDay === currentTradingDay ? 'Bugungi' : 'Shu kungi';
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCurrentTradingMonth, isSameTradingDay, nightNote, presetRange, shiftDayKey, tradingDayKey, tradingMonthKey } from './trading-day';
+import { dayWord, isCurrentTradingMonth, isSameTradingDay, nightNote, presetRange, shiftDayKey, tradingDayKey, tradingMonthKey } from './trading-day';
 
 const at = (local: string): Date => new Date(`${local}:00+05:00`);
 
@@ -97,5 +97,13 @@ describe('isCurrentTradingMonth', () => {
     expect(isCurrentTradingMonth('2026-09', at('2026-10-01T02:00'))).toBe(true);
     expect(isCurrentTradingMonth('2026-10', at('2026-10-01T02:00'))).toBe(false);
     expect(isCurrentTradingMonth('2026-10', at('2026-10-01T05:00'))).toBe(true);
+  });
+});
+
+describe('dayWord', () => {
+  it('says Bugungi for the current trading day and Shu kungi for any other picked day', () => {
+    expect(dayWord('2026-11-02', '2026-11-02')).toBe('Bugungi');
+    expect(dayWord('2026-11-01', '2026-11-02')).toBe('Shu kungi');
+    expect(dayWord('2026-11-03', '2026-11-02')).toBe('Shu kungi');
   });
 });

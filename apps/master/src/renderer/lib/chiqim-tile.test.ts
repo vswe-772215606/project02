@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { formatMoney } from './format';
+import { tradingDayKey } from './trading-day';
 import { chiqimTile, dayTileValue, expenseEmptyText, payoutBlock, payoutRowLabel } from './chiqim-tile';
 
 describe('chiqimTile (money rules D17)', () => {
@@ -68,8 +69,10 @@ describe('payoutBlock (C3)', () => {
 });
 
 describe('expenseEmptyText (C3)', () => {
-  it("says Bugun chiqimlar yo'q only when there are neither expenses nor payouts", () => {
-    expect(expenseEmptyText({ isLoading: false, searching: false, payoutCount: 0 })).toBe("Bugun chiqimlar yo'q");
+  it("says Bugungi chiqimlar yo'q only when there are neither expenses nor payouts", () => {
+    expect(expenseEmptyText({ isLoading: false, searching: false, payoutCount: 0 })).toBe("Bugungi chiqimlar yo'q");
+    expect(expenseEmptyText({ isLoading: false, searching: false, payoutCount: 0, day: tradingDayKey() })).toBe("Bugungi chiqimlar yo'q");
+    expect(expenseEmptyText({ isLoading: false, searching: false, payoutCount: 0, day: '2020-01-01' })).toBe("Shu kungi chiqimlar yo'q");
     expect(expenseEmptyText({ isLoading: false, searching: false, payoutCount: 2 })).toBeNull();
   });
   it('keeps the loading and search texts', () => {

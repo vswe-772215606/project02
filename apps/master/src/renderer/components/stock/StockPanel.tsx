@@ -92,7 +92,7 @@ export function StockPanel({
       ? hasNextUncounted
         ? 'SAQLA VA KEYINGISI'
         : 'SAQLA'
-      : 'KIRIMNI SAQLA';
+      : 'KELDINI SAQLASH';
 
   return (
     <Panel

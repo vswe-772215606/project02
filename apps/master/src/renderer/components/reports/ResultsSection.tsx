@@ -72,7 +72,7 @@ export function ResultsSection({ report }: { report: DailyReport }) {
           <Row label="Chek summasi" value={formatMoney(report.checks.salesVsPayments.billedTotal)} />
           <Row label="To'lovlar yig'indisi" value={formatMoney(report.checks.salesVsPayments.paymentTotal)} />
           <Row
-            label="Farq"
+            label="Tafovut"
             value={formatMoney(report.checks.salesVsPayments.difference)}
             bold
             tone={paymentDiff === 0 ? 'good' : 'danger'}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { confirmBlocker } from './ticket-gate';
+import { balanceLine, confirmBlocker } from './ticket-gate';
 
 describe('confirmBlocker', () => {
   it('lets a plain bill through', () => {
@@ -18,5 +18,17 @@ describe('confirmBlocker', () => {
 
   it('asks for the reason first: it is the field the operator just left', () => {
     expect(confirmBlocker({ discount: 5000, discountReason: '', needsDebtor: true })).toBe('Chegirma sababini yozing');
+  });
+});
+
+describe('balanceLine', () => {
+  it('names a shortfall Yetmayapti, with the figure the ticket always showed (due - paid)', () => {
+    expect(balanceLine(100000, 90000)).toEqual({ label: 'Yetmayapti', amount: 10000 });
+  });
+  it('names an excess Ortiqcha', () => {
+    expect(balanceLine(100000, 105000)).toEqual({ label: 'Ortiqcha', amount: 5000 });
+  });
+  it('is null when the legs balance', () => {
+    expect(balanceLine(100000, 100000)).toBeNull();
   });
 });

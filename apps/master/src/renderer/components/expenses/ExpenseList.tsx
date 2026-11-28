@@ -44,6 +44,7 @@ export function ExpenseList({
   onSelect,
   isLoading,
   payoutCount = 0,
+  day,
 }: {
   items: ExpenseItem[];
   search: string;
@@ -55,8 +56,10 @@ export function ExpenseList({
   isLoading: boolean;
   /** The day's payout rows listed below; with any, an empty expense list is not "no Chiqim". */
   payoutCount?: number;
+  /** The day on screen, so an empty list does not say "Bugungi" over another day. */
+  day?: string;
 }) {
-  const emptyText = expenseEmptyText({ isLoading, searching: search.trim() !== '' || openRepayableOnly, payoutCount });
+  const emptyText = expenseEmptyText({ isLoading, searching: search.trim() !== '' || openRepayableOnly, payoutCount, day });
   return (
     <Seam className="content-start">
       <Seam direction="row" columns="1fr auto" className="shrink-0">
