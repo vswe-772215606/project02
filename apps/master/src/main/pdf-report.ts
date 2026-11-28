@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { PDF_TEXT, dishTable, ledgerBlocks, type KvRow } from './pdf-blocks';
+import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -387,23 +387,16 @@ export async function generateDailyReportPdf(opts: {
   // ─── 4. Xarajatlar — turkumlar + items ────────────────────────────
   doc.addPage();
   sectionTitle(doc, 'Chiqimlar', 'Turkumlar bo\'yicha summa va to\'liq ro\'yxat');
-  if (data.expenses.byCategory.length > 0) {
+  const expenseBlock = expenseTables(data.expenses, data.ledger);
+  if (expenseBlock.categories.rows.length > 0) {
     table(
       doc,
       [
-        { header: 'Turkum', width: 4 },
-        { header: 'Summa (so\'m)', width: 2, align: 'right' },
+        { header: expenseBlock.categories.headers[0]!, width: 4 },
+        { header: expenseBlock.categories.headers[1]!, width: 2, align: 'right' },
       ],
-      data.expenses.byCategory.map((c) => [
-        c.categoryName,
-        { text: fmtUZSDecimal(c.amount), bold: true },
-      ]),
-      {
-        footerRow: [
-          'JAMI',
-          fmtUZSDecimal(sumStrings(data.expenses.byCategory.map((c) => c.amount))),
-        ],
-      },
+      expenseBlock.categories.rows,
+      { footerRow: expenseBlock.categories.footer },
     );
   } else {
     doc.fillColor(COLOR_MUTED).font('Helvetica-Oblique').fontSize(9.5)
@@ -411,37 +404,20 @@ export async function generateDailyReportPdf(opts: {
     doc.moveDown(0.5);
   }
 
-  if (data.expenses.items.length > 0) {
-    sectionTitle(doc, PDF_TEXT.expenseList);
+  if (expenseBlock.items.rows.length > 0) {
+    sectionTitle(doc, expenseBlock.items.title);
+    const [vaqti, turkum, sabab, kim, summa] = expenseBlock.items.headers;
     table(
       doc,
       [
-        { header: 'Vaqti', width: 1.4 },
-        { header: 'Turkum', width: 2 },
-        { header: 'Sabab', width: 4 },
-        { header: 'Kim kiritdi', width: 2 },
-        { header: 'Summa (so\'m)', width: 1.6, align: 'right' },
+        { header: vaqti!, width: 1.4 },
+        { header: turkum!, width: 2 },
+        { header: sabab!, width: 4 },
+        { header: kim!, width: 2 },
+        { header: summa!, width: 1.6, align: 'right' },
       ],
-      data.expenses.items.map((it) => [
-        fmtDateTimeShort(it.occurredAt),
-        it.categoryName,
-        it.reason,
-        it.createdByName,
-        {
-          text: fmtSigned(it.signedAmount),
-          tone: it.status === 'REVERSAL' ? 'danger' : undefined,
-          bold: true,
-        },
-      ]),
-      {
-        footerRow: [
-          'JAMI',
-          '',
-          '',
-          '',
-          fmtUZSDecimal(data.expenses.net),
-        ],
-      },
+      expenseBlock.items.rows,
+      { footerRow: expenseBlock.items.footer },
     );
   }
 

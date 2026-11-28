@@ -310,8 +310,11 @@ function buildSummaryReport(from: string, to: string): SummaryReport {
   const salesInflow = cash + card;
   const totalIn = Number(money.kirim.jami);
   const totalOut = Number(money.chiqim.jami);
-  // Mahsulot xaridi is the Keldi share of Chiqim; the rest is Operatsion. Together they are Chiqim.
-  const purchases = Math.round(totalOut * 0.28);
+  // Waiter payouts of the range: today's, when today is in it (the synthetic days pay nobody).
+  const waiterPayouts = eachDayKey(from, to).some(isToday) ? f.waiterPayoutsTotal : 0;
+  // Mahsulot xaridi is the Keldi share of the expense Chiqim; the rest is Operatsion. With the payouts they are Chiqim.
+  const expenseOut = totalOut - waiterPayouts;
+  const purchases = Math.round(expenseOut * 0.28);
 
   // Category proportions borrowed from today's actual mix, scaled to the
   // range's revenue — categories stay realistic without a full recompute.
@@ -363,12 +366,13 @@ function buildSummaryReport(from: string, to: string): SummaryReport {
     money,
     chiqimByCategory: [
       { categoryName: 'Mahsulot xaridi', amount: String(purchases) },
-      { categoryName: 'Operatsion', amount: String(totalOut - purchases) },
+      { categoryName: 'Operatsion', amount: String(expenseOut - purchases) },
     ],
+    waiterPayouts: String(waiterPayouts),
     cash: {
       expensesByCategory: [
         { categoryId: 'seed-cat-ingredients', categoryName: "Mahsulot xaridi", amount: String(purchases) },
-        { categoryId: 'seed-cat-operational', categoryName: 'Operatsion', amount: String(totalOut - purchases) },
+        { categoryId: 'seed-cat-operational', categoryName: 'Operatsion', amount: String(expenseOut - purchases) },
       ],
       salesInflow: String(salesInflow),
       debtRepaid: String(debtRepaid),

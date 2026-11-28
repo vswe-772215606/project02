@@ -167,6 +167,18 @@ export function expenseSummaryRows(report: DailyReport): Array<{ label: string; 
   ];
 }
 
+/**
+ * Chiqimlar' "Turkumlar bo'yicha" list: the day's expense categories and, on a payout day, Ofitsiantlarga
+ * berildi, so the rows are the parts of the Chiqim in the summary beside them (C1).
+ */
+export function expenseCategoryRows(report: DailyReport): Array<{ key: string; label: string; value: string }> {
+  const payouts = report.ledger.outflow.waiterPayouts;
+  return [
+    ...report.expenses.byCategory.map((c) => ({ key: c.categoryId, label: c.categoryName, value: formatMoney(c.amount) })),
+    ...(Number(payouts) !== 0 ? [{ key: 'waiter-payouts', label: 'Ofitsiantlarga berildi', value: formatMoney(payouts) }] : []),
+  ];
+}
+
 /** The muted note under Chiqimlar' summary: what was entered and what was undone the same day. */
 export const expenseSummaryNote = chiqimNote;
 

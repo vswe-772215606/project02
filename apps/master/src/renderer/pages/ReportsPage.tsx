@@ -327,7 +327,7 @@ function CashBreakdownCard({ report }: { report: SummaryReport }) {
 
         <div className="flex flex-col gap-1.5">
           <div className="mb-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Chiqim</div>
-          {report.chiqimByCategory.length === 0 ? <p className="text-[14px] text-muted-foreground">Chiqim yo'q</p> : null}
+          {report.chiqimByCategory.length === 0 && Number(report.waiterPayouts) === 0 ? <p className="text-[14px] text-muted-foreground">Chiqim yo'q</p> : null}
           {v.chiqim.map(line)}
         </div>
 

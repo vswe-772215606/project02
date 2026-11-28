@@ -65,7 +65,9 @@ describe('gallery reports fixture', () => {
     expect(n(m.kirim.naqd) + n(m.kirim.karta)).toBe(n(m.kirim.jami));
     expect(n(m.chiqim.naqd) + n(m.chiqim.karta)).toBe(n(m.chiqim.jami));
     expect(n(m.kirim.naqd) - n(m.chiqim.naqd)).toBe(n(m.kassa));
-    expect(r.chiqimByCategory.reduce((s, c) => s + n(c.amount), 0)).toBe(n(m.chiqim.jami));
+    // The parts of Chiqim: the same-rule categories and what waiters were paid (today's 40 000 is in the range).
+    expect(n(r.waiterPayouts)).toBe(40000);
+    expect(r.chiqimByCategory.reduce((s, c) => s + n(c.amount), 0) + n(r.waiterPayouts)).toBe(n(m.chiqim.jami));
     expect(n(r.pnl.profit)).toBe(n(m.foyda));
   });
 

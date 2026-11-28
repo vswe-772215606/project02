@@ -4,12 +4,14 @@ import { DateTimeCell } from '@/components/data/DateCell';
 import { FieldLabel, RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { expenseSummaryNote, expenseSummaryRows, paymentLabel } from '@/lib/report-day-view';
+import { expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, paymentLabel } from '@/lib/report-day-view';
 import { Row, Section } from './report-helpers';
 
 type ExpenseItem = DailyReport['expenses']['items'][number];
 
 export function ExpensesSection({ report }: { report: DailyReport }) {
+  // The parts of the Chiqim in "Qisqa hisob": categories, then Ofitsiantlarga berildi on a payout day.
+  const categoryRows = expenseCategoryRows(report);
   const columns: DataTableColumn<ExpenseItem>[] = [
     {
       key: 'when',
@@ -66,12 +68,10 @@ export function ExpensesSection({ report }: { report: DailyReport }) {
 
           <div>
             <FieldLabel className="mb-1">Turkumlar bo'yicha</FieldLabel>
-            {report.expenses.byCategory.length === 0 ? (
+            {categoryRows.length === 0 ? (
               <div className="py-2 text-[13px] text-muted-foreground">Turkumlar bo'yicha chiqim yo'q</div>
             ) : (
-              report.expenses.byCategory.map((row) => (
-                <Row key={row.categoryId} label={row.categoryName} value={formatMoney(row.amount)} />
-              ))
+              categoryRows.map((row) => <Row key={row.key} label={row.label} value={row.value} />)
             )}
           </div>
         </div>

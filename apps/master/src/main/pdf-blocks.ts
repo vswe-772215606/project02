@@ -1,4 +1,4 @@
-import { formatUZS } from './server/lib/format';
+import { formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
 import type { DayMoney } from './server/lib/day-money';
 
 /**
@@ -98,7 +98,7 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
 }
 
 export type DishMeal = { mealName: string; categoryName: string | null; qtyOrdered: number; ordersCount: number; grossSales: string; avgPerOrder: string };
-export type DishCell = string | { text: string; bold?: boolean; tone?: 'muted' };
+export type DishCell = string | { text: string; bold?: boolean; tone?: 'muted' | 'danger' | 'warn' };
 export type DishTable = { title: string; subtitle: string; headers: string[]; rows: DishCell[][]; footer: string[] };
 
 /**
@@ -123,6 +123,46 @@ export function dishTable(meals: DishMeal[], sales: Pick<PdfLedger['sales'], 'gr
   };
 }
 
+export type PdfExpenses = {
+  byCategory: Array<{ categoryName: string; amount: string }>;
+  net: string;
+  items: Array<{ occurredAt: string | Date; categoryName: string; reason: string; createdByName: string; signedAmount: string; status: string }>;
+};
+export type ExpenseCategoryTable = { headers: string[]; rows: DishCell[][]; footer: string[] };
+export type ExpenseItemTable = { title: string; headers: string[]; rows: DishCell[][]; footer: string[] };
+
+/**
+ * The Chiqimlar page (C1). The category table lists the parts of the ledger's Chiqim: the day's expense
+ * categories (same-day undo netted, as the ledger's cash-out) and, on a payout day, Ofitsiantlarga
+ * berildi (naqd Chiqim, never an expense entry); its footer is the ledger's Chiqim, read. The entry list
+ * holds expense entries only, so it is `Chiqim yozuvlari` with a `Yozuvlar jami`, never called Chiqim.
+ */
+export function expenseTables(expenses: PdfExpenses, ledger: Pick<PdfLedger, 'outflow' | 'money'>): { categories: ExpenseCategoryTable; items: ExpenseItemTable } {
+  const payouts = ledger.outflow.waiterPayouts;
+  return {
+    categories: {
+      headers: ['Turkum', "Summa (so'm)"],
+      rows: [
+        ...expenses.byCategory.map((c): DishCell[] => [c.categoryName, { text: formatUZS(c.amount), bold: true }]),
+        ...(Number(payouts) !== 0 ? [['Ofitsiantlarga berildi', { text: formatUZS(payouts), bold: true }] as DishCell[]] : []),
+      ],
+      footer: ['Chiqim', formatUZS(ledger.money.chiqim.jami)],
+    },
+    items: {
+      title: 'Chiqim yozuvlari',
+      headers: ['Vaqti', 'Turkum', 'Sabab', 'Kim kiritdi', "Summa (so'm)"],
+      rows: expenses.items.map((it): DishCell[] => [
+        formatDayMonthTimeUZ(typeof it.occurredAt === 'string' ? new Date(it.occurredAt) : it.occurredAt),
+        it.categoryName,
+        it.reason,
+        it.createdByName,
+        { text: formatUZS(it.signedAmount), bold: true, ...(it.status === 'REVERSAL' ? { tone: 'danger' as const } : {}) },
+      ]),
+      footer: ['Yozuvlar jami', '', '', '', formatUZS(expenses.net)],
+    },
+  };
+}
+
 /**
  * Fixed PDF wording that is not a money block. Each money column says what it holds: Ovqat jami
  * is food before the bill's discount, Sotuv is food net of discount, 'Chegirmadan keyin' is a
@@ -132,6 +172,6 @@ export function dishTable(meals: DishMeal[], sales: Pick<PdfLedger['sales'], 'gr
 export const PDF_TEXT = {
   ordersMoney: ['Ovqat jami', 'Chegirmadan keyin'],
   waiterMoney: 'Sotuv',
-  expenseList: "Chiqimlar — to'liq ro'yxat",
+  expenseList: 'Chiqim yozuvlari',
   moneySubtitle: "Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.",
 } as const;

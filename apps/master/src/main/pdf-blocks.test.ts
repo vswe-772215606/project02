@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PDF_TEXT, dishTable, ledgerBlocks, type PdfLedger } from './pdf-blocks';
+import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -162,10 +162,55 @@ describe('PDF vocabulary (minors b, d)', () => {
   it('table headings use the ledger words or plain descriptions', () => {
     expect(PDF_TEXT.ordersMoney).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
     expect(PDF_TEXT.waiterMoney).toBe('Sotuv');
-    expect(PDF_TEXT.expenseList).toBe("Chiqimlar — to'liq ro'yxat");
+    // The entry list holds expense entries only (C1): it is never called Chiqim.
+    expect(PDF_TEXT.expenseList).toBe('Chiqim yozuvlari');
   });
   it('Kassa is only named for the cash-only figure', () => {
     expect(PDF_TEXT.moneySubtitle).toBe("Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.");
     expect(PDF_TEXT.moneySubtitle).not.toMatch(/^Kassa/);
+  });
+});
+
+// The Chiqimlar page of a payout day (C1). Hand computed: Operatsion 50 000 + Mahsulot xaridi 30 000 = 80 000
+// of expense entries (one 5 000 entry undone the same day: entries 85 000 - 5 000 = 80 000); 45 000 paid to
+// waiters; the ledger's Chiqim 125 000 = 80 000 + 45 000.
+describe('expenseTables (C1)', () => {
+  const ledger: Pick<PdfLedger, 'outflow' | 'money'> = {
+    outflow: { expenseGross: '85000', expenseSameDayReversal: '5000', waiterPayouts: '45000' },
+    money: { ...LEDGER.money, chiqim: { naqd: '125000', karta: '0', jami: '125000' } },
+  };
+  const expenses = {
+    byCategory: [{ categoryName: 'Operatsion', amount: '50000' }, { categoryName: 'Mahsulot xaridi', amount: '30000' }],
+    net: '80000',
+    items: [
+      { occurredAt: '2026-11-03T05:00:00.000Z', categoryName: 'Operatsion', reason: 'Gaz', createdByName: 'Admin', signedAmount: '55000', status: 'ACTIVE' },
+      { occurredAt: '2026-11-03T05:30:00.000Z', categoryName: 'Mahsulot xaridi', reason: 'Keldi: Osh', createdByName: 'Admin', signedAmount: '30000', status: 'ACTIVE' },
+      { occurredAt: '2026-11-03T06:00:00.000Z', categoryName: 'Operatsion', reason: 'REVERSAL: Xato', createdByName: 'Admin', signedAmount: '-5000', status: 'REVERSAL' },
+    ],
+  };
+  const t = expenseTables(expenses, ledger);
+  const text = (c: string | { text: string }) => (typeof c === 'string' ? c : c.text);
+
+  it('the category table lists the parts of the ledger Chiqim, Ofitsiantlarga berildi included, and its footer is Chiqim', () => {
+    expect(t.categories.rows.map((r) => r.map(text))).toEqual([
+      ['Operatsion', '50 000'], ['Mahsulot xaridi', '30 000'], ['Ofitsiantlarga berildi', '45 000'],
+    ]);
+    expect(t.categories.footer).toEqual(['Chiqim', '125 000']);
+    expect(50000 + 30000 + 45000).toBe(Number(ledger.money.chiqim.jami));
+  });
+
+  it('on a day without payouts the category table has no payout row and still ends with the ledger Chiqim', () => {
+    const plain = expenseTables(expenses, { ...ledger, outflow: { ...ledger.outflow, waiterPayouts: '0' }, money: { ...ledger.money, chiqim: { naqd: '80000', karta: '0', jami: '80000' } } });
+    expect(plain.categories.rows.map((r) => text(r[0]!))).toEqual(['Operatsion', 'Mahsulot xaridi']);
+    expect(plain.categories.footer).toEqual(['Chiqim', '80 000']);
+  });
+
+  it('the entry list holds expense entries only: it is Chiqim yozuvlari, its total Yozuvlar jami, never Chiqim or JAMI', () => {
+    expect(t.items.title).toBe('Chiqim yozuvlari');
+    expect(t.items.footer[0]).toBe('Yozuvlar jami');
+    expect(t.items.footer.at(-1)).toBe('80 000');
+    expect(t.items.rows.map((r) => text(r.at(-1)!))).toEqual(['55 000', '30 000', '-5 000']);
+    expect(55000 + 30000 - 5000).toBe(80000);
+    expect(t.items.footer.join(' ')).not.toMatch(/Chiqim|JAMI/);
   });
 });

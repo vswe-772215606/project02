@@ -415,8 +415,10 @@ export interface SummaryReport {
   };
   /** The period in the day's words (money rules D17); every figure on the range view is read from here. */
   money: DayMoney;
-  /** The Chiqim line's breakdown, on the same rule as `money.chiqim`: it adds up to `money.chiqim.jami`. */
+  /** The Chiqim line's expense breakdown, on the same rule as `money.chiqim`; with `waiterPayouts` it adds up to `money.chiqim.jami`. */
   chiqimByCategory: Array<{ categoryName: string; amount: string }>;
+  /** What waiters were paid in the range (net of cash taken back): naqd Chiqim, never Xarajat (D16). */
+  waiterPayouts: string;
   cash: {
     expensesByCategory: Array<{
       categoryId: string;

@@ -27,6 +27,7 @@ const summary = {
   pnl: { expensesByCategory: [], revenue: '114000', grossRevenue: '120000', discount: '6000', cogs: '62000', operatingExpense: '50000', profit: '2000' },
   money,
   chiqimByCategory: [{ categoryName: 'Operatsion', amount: '50000' }],
+  waiterPayouts: '0',
   cash: { expensesByCategory: [], salesInflow: '100000', debtRepaid: '10000', expenseReturns: '0', totalIn: '110000', totalOut: '50000', farq: '60000' },
 } as unknown as SummaryReport;
 
@@ -56,6 +57,14 @@ describe('rangeCashView', () => {
     const bullets = summary.chiqimByCategory.reduce((s, c) => s + n(c.amount), 0);
     expect(bullets).toBe(n(summary.money.chiqim.jami));
     expect(n(v.chiqim[1]!.value) + n(v.chiqim[2]!.value)).toBe(n(v.chiqim[3]!.value));
+  });
+  it('a range with waiter payouts lists Ofitsiantlarga berildi among the parts of Chiqim (C1)', () => {
+    // Operatsion 50 000 + Ofitsiantlarga berildi 25 000 = Chiqim 75 000 (naqd 55 000, karta 20 000).
+    const paid = { ...summary, waiterPayouts: '25000', money: { ...money, chiqim: { naqd: '55000', karta: '20000', jami: '75000' }, kassa: '5000' } } as SummaryReport;
+    const rows = rangeCashView(paid).chiqim;
+    expect(rows.find((r) => r.label === 'Ofitsiantlarga berildi')?.value).toBe('25000');
+    expect(n(rows[0]!.value) + n(rows[1]!.value)).toBe(n(paid.money.chiqim.jami));
+    expect(rangeCashView(summary).chiqim.map((r) => r.label)).not.toContain('Ofitsiantlarga berildi');
   });
   it('Kassa is the signed cash-only figure and Karta is its own muted line', () => {
     expect(v.kassa).toEqual({ label: 'Kassa', value: `+30${NB}000`, tone: 'good' });

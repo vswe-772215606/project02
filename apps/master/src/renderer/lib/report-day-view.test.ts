@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DailyReport } from '@/api/reports';
-import { cashflowView, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, paymentLabel, pnlTiles, rowValue } from './report-day-view';
 
 const NB = ' ';
 // The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
@@ -137,6 +137,13 @@ describe('a payout day', () => {
     expect(grandSummaryGroups(paid).find((x) => x.title === 'Chiqim')!.note).toBe(note);
     expect(expenseSummaryNote(paid)).toBe(note);
     expect(55000 - 5000 + 45000).toBe(n(paid.ledger.money.chiqim.jami));
+  });
+
+  it("Chiqimlar' category list carries Ofitsiantlarga berildi, so its rows add up to Chiqim (C1)", () => {
+    const rows = expenseCategoryRows(paid);
+    expect(rows.map((r) => [r.label, r.value])).toEqual([['Operatsion', `50${NB}000`], ['Ofitsiantlarga berildi', `45${NB}000`]]);
+    expect(50000 + 45000).toBe(n(paid.ledger.money.chiqim.jami));
+    expect(expenseCategoryRows(report).map((r) => r.label)).toEqual(['Operatsion']);
   });
 
   it('Kirim va chiqim keeps Naqd + Karta = Chiqim with no row between them', () => {

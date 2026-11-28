@@ -95,6 +95,7 @@ export function rangeCashView(report: SummaryReport): RangeCashView {
     ],
     chiqim: [
       ...report.chiqimByCategory.map((c) => ({ label: c.categoryName, value: c.amount, tone: 'muted' as const })),
+      ...(Number(report.waiterPayouts) !== 0 ? [{ label: 'Ofitsiantlarga berildi', value: report.waiterPayouts, tone: 'muted' as const }] : []),
       { label: 'Naqd', value: m.chiqim.naqd },
       { label: 'Karta', value: m.chiqim.karta },
       { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold' },
