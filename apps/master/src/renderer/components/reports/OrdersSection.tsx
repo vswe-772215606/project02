@@ -50,7 +50,7 @@ export function OrdersSection({ report }: { report: DailyReport }) {
     },
     {
       key: 'gross',
-      header: 'Yalpi',
+      header: 'Ovqat jami',
       align: 'right',
       cell: (row) => <RowMoney>{formatMoney(row.gross)}</RowMoney>,
     },
@@ -67,7 +67,7 @@ export function OrdersSection({ report }: { report: DailyReport }) {
     },
     {
       key: 'net',
-      header: 'Sof',
+      header: 'Chegirmadan keyin',
       align: 'right',
       cell: (row) => <RowMoney>{formatMoney(row.net)}</RowMoney>,
     },
@@ -85,7 +85,7 @@ export function OrdersSection({ report }: { report: DailyReport }) {
     },
     {
       key: 'debt',
-      header: 'Qarz',
+      header: 'Nasiya',
       align: 'right',
       cell: (row) => (
         <RowMoney className={Number(row.debt) > 0 ? 'text-warning' : ''}>{formatMoney(row.debt)}</RowMoney>
@@ -103,12 +103,12 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       />
       {report.ordersTable.length > 0 && (
         <div className="mt-3 grid grid-cols-2 gap-2 bg-field-raised px-4 py-2 sm:grid-cols-6">
-          <Totaled label="Yalpi" value={formatMoney(totals.gross)} />
+          <Totaled label="Ovqat jami" value={formatMoney(totals.gross)} />
           <Totaled label="Chegirma" value={formatMoney(totals.discount)} />
-          <Totaled label="Sof" value={formatMoney(totals.net)} bold />
+          <Totaled label="Chegirmadan keyin" value={formatMoney(totals.net)} bold />
           <Totaled label="Naqd" value={formatMoney(totals.cash)} />
           <Totaled label="Karta" value={formatMoney(totals.card)} />
-          <Totaled label="Qarz" value={formatMoney(totals.debt)} />
+          <Totaled label="Nasiya" value={formatMoney(totals.debt)} />
         </div>
       )}
     </Section>
