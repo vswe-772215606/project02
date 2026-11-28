@@ -67,6 +67,54 @@ describe('Day 1', () => {
     expect(after, `before ${JSON.stringify(before)}, after undo ${JSON.stringify(after)}`).toEqual(before);
   });
 
+  it('[issue 19] after a Sanoq, undoing an earlier Keldi payment leaves the counted stock alone', async () => {
+    setClock(at(`${D1}T12:30`));
+    const entry = await w.admin.post(`/api/stock/${w.items.osh}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true }); // 60, tan narx 30 000
+    setClock(at(`${D1}T12:35`));
+    await w.admin.post(`/api/stock/${w.items.osh}/count`, { countedQty: 55 });
+    setClock(at(`${D1}T12:40`));
+    await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const history = await w.admin.get(`/api/stock/${w.items.osh}/entries`);
+    expect({ item: await itemState(env, w.items.osh), undone: history.find((e: any) => e.id === entry.id)?.undone })
+      .toEqual({ item: { stock: 55, cost: 25000 }, undone: true });
+  });
+
+  it('[issue 19] undoing a Keldi keeps a tan narx typed by hand since', async () => {
+    setClock(at(`${D1}T12:45`)); // after the Sanoq above, so this Keldi has none after it
+    const entry = await w.admin.post(`/api/stock/${w.items.osh}/restock`, { qty: 4, paidUzs: 120000, setCostFromPaid: true }); // 59, tan narx 30 000
+    await w.admin.patch(`/api/menu/items/${w.items.osh}`, { costPrice: '28000' });
+    await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const after = await itemState(env, w.items.osh);
+    await w.admin.patch(`/api/menu/items/${w.items.osh}`, { costPrice: '25000' }); // as the world expects
+    expect(after).toEqual({ stock: 55, cost: 28000 });
+  });
+
+  it('[issue 19] undoing the Keldi that set the only tan narx puts back "none", and the dish keeps selling', async () => {
+    setClock(at(`${D1}T13:00`));
+    const cat = (await w.admin.get('/api/menu/categories'))[0].id as string;
+    const dish = (await w.admin.post('/api/menu/items', { categoryId: cat, name: 'Eski taom', price: 10000, mode: 'COUNTED', costPrice: 1000, initialCount: 20 })).id as string;
+    await env.prisma.menuItem.update({ where: { id: dish }, data: { costPrice: null } }); // an old dish that never had a tan narx
+    const entry = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 50000, setCostFromPaid: true }); // 30, tan narx 5 000
+    const during = await itemState(env, dish);
+    await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const after = await itemState(env, dish);
+    await sale(w, w.w1, [[dish, 1]], { payments: [{ method: 'CASH', amount: 10000 }] });
+    // 20 + 10 = 30 with tan narx 50 000 ÷ 10 = 5 000; undone: 30 − 10 = 20 and no tan narx; one portion sold: 19
+    expect({ during, after, afterSale: await itemState(env, dish) })
+      .toEqual({ during: { stock: 30, cost: 5000 }, after: { stock: 20, cost: null }, afterSale: { stock: 19, cost: null } });
+  });
+
+  it('[issue 19] undoing a Keldi after some of its portions were sold takes back only what is left, never below 0', async () => {
+    setClock(at(`${D1}T13:10`));
+    const cat = (await w.admin.get('/api/menu/categories'))[0].id as string;
+    const dish = (await w.admin.post('/api/menu/items', { categoryId: cat, name: 'Tez taom', price: 10000, mode: 'COUNTED', costPrice: 1000, initialCount: 5 })).id as string;
+    const entry = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 20000 }); // 15
+    await sale(w, w.w1, [[dish, 12]], { payments: [{ method: 'CASH', amount: 120000 }] }); // 3 left
+    await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    // 5 + 10 − 12 = 3 on the shelf; 10 delivered, only 3 can come back off: 0, not 3 − 10 = −7
+    expect(await itemState(env, dish)).toEqual({ stock: 0, cost: 1000 });
+  });
+
   it('[issue 30] undoing an open avans (API only) leaves the profit-side Chiqim at 0, not negative', async () => {
     setClock(at(`${D1}T13:00`));
     const before = await ledger(D1);

@@ -70,6 +70,10 @@ export const Errors = {
     new AppError('EXPENSE_ALREADY_REVERSED', 409, 'Bu chiqim allaqachon bekor qilingan'),
   ExpenseAlreadyWrittenOff: () =>
     new AppError('EXPENSE_ALREADY_WRITTEN_OFF', 409, 'Bu avans allaqachon hisobdan chiqarilgan'),
+  PastDayNeedsCorrection: () =>
+    new AppError('PAST_DAY_NEEDS_CORRECTION', 409, "Bu kun yopilgan. Uni tuzatish uchun \"O'tgan kun\"ni tanlang"),
+  FutureDay: () =>
+    new AppError('FUTURE_DAY', 400, "Kelgusi kunga chiqim yozib bo'lmaydi"),
   ExpenseReversalSameDayOnly: () =>
     new AppError('EXPENSE_REVERSAL_SAME_DAY_ONLY', 409, 'Chiqimni faqat u kiritilgan kunning o\'zida bekor qilish mumkin'),
   ExpenseReversalInvalid: (msg = 'Chiqimni bekor qilish so\'rovi noto\'g\'ri') =>

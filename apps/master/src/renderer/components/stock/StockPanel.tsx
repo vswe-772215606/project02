@@ -188,7 +188,7 @@ export function StockPanel({
                   <span className="text-[13px] text-muted-foreground">
                     {new Date(entry.occurredAt).toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit' })}
                     {' · '}
-                    {entry.kind === 'RESTOCK' ? 'Keldi' : 'Sanoq'}
+                    {entry.kind === 'RESTOCK' ? (entry.undone ? 'Keldi (bekor qilingan)' : 'Keldi') : 'Sanoq'}
                   </span>
                   <span className="text-[13px] tabular-nums">{entryLine(entry)}</span>
                 </Row>

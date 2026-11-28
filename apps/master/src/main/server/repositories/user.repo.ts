@@ -12,6 +12,11 @@ export const userRepo = {
     return (tx ?? getPrisma()).user.findUnique({ where: { id } });
   },
 
+  /** Just the display name: callers that only print who did something must not hold the password hash. */
+  async findNameById(id: string, tx?: Tx) {
+    return (tx ?? getPrisma()).user.findUnique({ where: { id }, select: { fullName: true } });
+  },
+
   async findByUsername(username: string, tx?: Tx) {
     return (tx ?? getPrisma()).user.findUnique({ where: { username } });
   },

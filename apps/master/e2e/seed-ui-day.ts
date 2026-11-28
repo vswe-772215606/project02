@@ -36,8 +36,9 @@ async function main() {
   const item = async (b: any) => (await call(owner, 'POST', '/api/menu/items', b)).id;
   const osh = await item({ categoryId: cFood, name: 'Osh', price: 45000, mode: 'COUNTED', costPrice: 25000, initialCount: 50 });
   const somsa = await item({ categoryId: cFood, name: 'Somsa', price: 8000, mode: 'COUNTED', costPrice: 4000, initialCount: 100 });
-  const salat = await item({ categoryId: cFood, name: 'Achichuk', price: 20000, mode: 'UNCOUNTED' });
-  const non = await item({ categoryId: cTea, name: 'Non', price: 3000, mode: 'UNCOUNTED' });
+  // the server refuses a food dish without a tan narx (money rules D4)
+  const salat = await item({ categoryId: cFood, name: 'Achichuk', price: 20000, mode: 'UNCOUNTED', costPrice: 8000 });
+  const non = await item({ categoryId: cTea, name: 'Non', price: 3000, mode: 'UNCOUNTED', costPrice: 1000 });
   const choy = await item({ categoryId: cTea, name: 'Choy', price: 5000, mode: 'UNCOUNTED', costPrice: 1000 });
   const xizmat = await item({ categoryId: cSvc, name: 'Xizmat haqi', price: 5000, mode: 'SERVICE' });
 

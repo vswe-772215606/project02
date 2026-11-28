@@ -95,6 +95,19 @@ export const menuRepo = {
     });
   },
 
+  /** Active food dishes with no tan narx (money rules D4): the to-do list for the admin. */
+  async listFoodMissingCost(tx?: Tx) {
+    return (tx ?? getPrisma()).menuItem.findMany({
+      where: { kind: MenuItemKind.FOOD, isActive: true, costPrice: null },
+      include: { category: { select: { name: true } } },
+      orderBy: { name: 'asc' },
+    });
+  },
+
+  async countFoodMissingCost(tx?: Tx) {
+    return (tx ?? getPrisma()).menuItem.count({ where: { kind: MenuItemKind.FOOD, isActive: true, costPrice: null } });
+  },
+
   async updateItem(id: string, data: Prisma.MenuItemUpdateInput, tx?: Tx) {
     return (tx ?? getPrisma()).menuItem.update({
       where: { id },

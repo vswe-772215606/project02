@@ -45,6 +45,13 @@ describe('Large-expense alert (C46)', () => {
   });
 });
 
+describe('Large-expense alert, Keldi without payment', () => {
+  it('control: a Keldi without a payment alerts no one', async () => {
+    const count = await alertsDuring(() => w.admin.post(`/api/stock/${w.items.osh}/restock`, { qty: 5 }), 'Katta chiqim');
+    expect(count).toBe(0);
+  });
+});
+
 describe('Billing edge cases', () => {
   it('[issue 36] a set shows its price, the sum of its dishes, and the bill charges the same', async () => {
     const combo = await w.admin.post('/api/menu/combos', {

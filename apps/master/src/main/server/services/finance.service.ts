@@ -1,6 +1,7 @@
 import { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 import { debtRepo } from '../repositories/debt.repo';
+import { menuRepo } from '../repositories/menu.repo';
 import { expenseRepo } from '../repositories/expense.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { expenseService } from './expense.service';
@@ -119,8 +120,12 @@ export const financeService = {
     const totalOut = cashOut;
     const drawerMovement = totalIn.minus(totalOut);
 
+    // A to-do, not a figure: dishes with no tan narx right now, whatever day is shown.
+    const missingCostCount = await menuRepo.countFoodMissingCost();
+
     return {
       date: ledger.date,
+      missingCostCount,
       sales: {
         closedOrders: ledger.sales.closedCount,
         grossSales: ledger.sales.gross,
