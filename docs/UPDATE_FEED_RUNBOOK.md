@@ -306,6 +306,64 @@ Three things to be honest about:
 
 ---
 
+## 4a. Restoring the database from the pre-upgrade backup
+
+An upgrade migrates the till's database in place at the first start of the new version. Read
+this before installing one, and when the till shows "Dastur ishga tushmadi" after an install.
+
+### Before installing an upgrade (checklist, at the till)
+
+1. **Close every open bill**: confirm or cancel each one, so no bill is SENT. The `countedQty`
+   backfill marks a line's whole quantity as counted when the line is older than the latest
+   Sanoq, so a portion merged into that line after the Sanoq would never return to stock if the
+   bill is cancelled after the upgrade.
+2. **Close the app normally** from its window. Do not end it in Task Manager and do not let the
+   installer close it by force: a write cut off halfway leaves `master.sqlite-journal` behind,
+   and the new version then has to recover it first (or refuses to start, below).
+3. **Free disk space: at least 3 × the size of `master.sqlite`** on the drive that holds
+   `%APPDATA%`. The start makes a full backup copy and writes the migrated database beside the
+   live one before it replaces it.
+
+### Where the backups are, and what they are called
+
+- Production: `%APPDATA%\@chayxana\master\data\backups\`. The `next` (trial) build:
+  `%APPDATA%\chayxana-master-next\data\backups\`. The folder is `backups` next to the live
+  `master.sqlite` (`db-backup.ts` `backupDirFor`).
+- Name: `master-before-<version>-<YYYYMMDD>-<HHmmss>.sqlite`, the version being installed and
+  the Tashkent time of the start, for example `master-before-0.2.0-20261129-091500.sqlite`. A
+  name already taken gets `-2`, `-3`, ... before `.sqlite`.
+- Side files sit beside it with the same name: `…sqlite-journal`, `…sqlite-wal`,
+  `…sqlite-shm`, present only if the live database had them. A `….partial` file is an unfinished
+  copy, never a backup.
+- A backup is made only when the start has migrations to apply to a database that already has
+  some, or when it found an unfinished write. The 5 newest are kept. The failure dialog names
+  the one this start made (`Zaxira nusxa: …`).
+
+### When the dialog says "Ma'lumotlaringiz o'zgarmagan"
+
+The migration or the final write failed and the live `master.sqlite` was left exactly as it
+was. No restore is needed. Send the photo of the dialog and
+`%APPDATA%\@chayxana\master\logs\startup.log`. To keep trading meanwhile, reinstall the previous
+version: it opens the same, unchanged file.
+
+### Restoring (Windows, the app closed)
+
+1. Close Chayxana Master. In Task Manager, check no `Chayxana Master.exe` is left running.
+2. Open `%APPDATA%\@chayxana\master\data\` in Explorer.
+3. Make a folder there, for example `oldin-20261129`, and **move** (do not delete) into it the
+   live `master.sqlite` and every `master.sqlite-journal`, `master.sqlite-wal`,
+   `master.sqlite-shm` and `master.sqlite.migrating` that exists.
+4. From `backups\`, copy the backup's `.sqlite` file into `data\` and rename the copy
+   `master.sqlite`. If the backup has side files, copy each one too and rename it the same way:
+   `master-before-…sqlite-journal` → `master.sqlite-journal`, `-wal` → `master.sqlite-wal`,
+   `-shm` → `master.sqlite-shm`. The main file and its side files belong together; never copy
+   one without the others.
+5. Start the app. The restored database has the old migrations only, so this start migrates it
+   again (and takes a new backup first). If it fails the same way, stop and send the dialog and
+   `startup.log`; reinstall the previous version to keep trading.
+
+---
+
 ## 5. Testing without touching the server
 
 ### 5.1 The nginx config

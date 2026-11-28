@@ -207,3 +207,41 @@ export function unfinishedWriteDecision(
   if (left.length > 0) return { action: 'refuse', reason: `still present after recovery: ${left.join(', ')}` };
   return { action: 'migrate' };
 }
+
+// ─── U5: what the owner reads when start-up fails ─────────────────────────
+
+const ASK = 'Dasturchiga shu oynani suratga olib yuboring.';
+
+const HEAD: Record<UpgradeFailureKind, string> = {
+  backup: "Ma'lumotlar bazasining zaxira nusxasini yaratib bo'lmadi. Yangilanish to'xtatildi, ma'lumotlaringiz o'zgarmagan.",
+  migrate: "Ma'lumotlar bazasini yangilab bo'lmadi. Ma'lumotlaringiz o'zgarmagan.",
+  'unfinished-write':
+    "Ma'lumotlar bazasida tugallanmagan yozuv bor: dastur oldin to'satdan yopilgan. " +
+    "Uni tiklab bo'lmadi, shuning uchun yangilanish o'tkazilmadi.",
+  replace: "Yangilangan ma'lumotlar bazasini saqlab bo'lmadi. Ma'lumotlaringiz o'zgarmagan.",
+};
+
+const MB = 1024 * 1024;
+
+/**
+ * The error box shown when start-up fails: title and body in Uzbek, built from the failure
+ * kind and the backup path; the technical cause is always the last line.
+ */
+export function startupFailureDialog(error: unknown, logPath: string): { title: string; body: string } {
+  const title = 'Dastur ishga tushmadi';
+  if (!(error instanceof UpgradeFailedError)) {
+    return {
+      title,
+      body: ["Dasturni ishga tushirib bo'lmadi.", ASK, `Jurnal: ${logPath}`, errorText(error)].join('\n'),
+    };
+  }
+  const lines = [HEAD[error.kind]];
+  if (error.kind !== 'backup') {
+    lines.push(`Zaxira nusxa: ${error.backupPath ?? "olinmagan (yangi ma'lumotlar bazasi)"}`);
+  }
+  if (error.neededBytes !== null) {
+    lines.push(`Diskda joy yetarli emas: kamida ${Math.ceil(error.neededBytes / MB)} MB bo'sh joy kerak.`);
+  }
+  lines.push(ASK, error.detail);
+  return { title, body: lines.join('\n') };
+}

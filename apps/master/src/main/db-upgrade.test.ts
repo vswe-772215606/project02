@@ -9,10 +9,12 @@ import {
   removeStaleMigratingFile,
   replaceDatabaseAtomically,
   sideFileSizes,
+  startupFailureDialog,
   unfinishedWriteDecision,
   UpgradeFailedError,
   verifyMigratedFile,
 } from './db-upgrade';
+import { BackupFailedError } from './db-backup';
 import type { StartupLogger } from './startup-log';
 
 function memLogger(): StartupLogger & { lines: string[] } {
@@ -293,5 +295,68 @@ describe('sideFileSizes (U2)', () => {
     writeFileSync(dbPath + '-journal', 'abc');
     writeFileSync(dbPath + '-wal', '');
     expect(sideFileSizes(dbPath)).toEqual({ journal: 3, wal: 0 });
+  });
+});
+
+describe('startupFailureDialog (U5)', () => {
+  const B = 'C:\\Users\\kassa\\AppData\\Roaming\\@chayxana\\master\\data\\backups\\master-before-0.2.0-20261129-091500.sqlite';
+  const LOG = 'C:\\Users\\kassa\\AppData\\Roaming\\@chayxana\\master\\logs\\startup.log';
+
+  it('a failed migration: the exact Uzbek body, the backup path, the technical cause on the last line', () => {
+    const d = startupFailureDialog(new UpgradeFailedError('migrate', 'near "ALTR": syntax error', B), LOG);
+    expect(d.title).toBe('Dastur ishga tushmadi');
+    expect(d.body).toBe(
+      "Ma'lumotlar bazasini yangilab bo'lmadi. Ma'lumotlaringiz o'zgarmagan.\n" +
+        `Zaxira nusxa: ${B}\n` +
+        'Dasturchiga shu oynani suratga olib yuboring.\n' +
+        'near "ALTR": syntax error',
+    );
+  });
+
+  it('a failed replace says the data is unchanged and names the backup', () => {
+    const d = startupFailureDialog(new UpgradeFailedError('replace', 'EBUSY: resource busy or locked, rename', B), LOG);
+    expect(d.body.split('\n')).toEqual([
+      "Yangilangan ma'lumotlar bazasini saqlab bo'lmadi. Ma'lumotlaringiz o'zgarmagan.",
+      `Zaxira nusxa: ${B}`,
+      'Dasturchiga shu oynani suratga olib yuboring.',
+      'EBUSY: resource busy or locked, rename',
+    ]);
+  });
+
+  it('an unfinished write names the situation and the backup taken before the recovery', () => {
+    const d = startupFailureDialog(new UpgradeFailedError('unfinished-write', 'still present after recovery: -journal (512 bytes)', B), LOG);
+    const lines = d.body.split('\n');
+    expect(lines[0]).toMatch(/^Ma'lumotlar bazasida tugallanmagan yozuv bor/);
+    expect(lines).toContain(`Zaxira nusxa: ${B}`);
+    expect(lines.at(-1)).toBe('still present after recovery: -journal (512 bytes)');
+  });
+
+  it('a failed backup on a full disk says how much space is needed', () => {
+    const d = startupFailureDialog(new UpgradeFailedError('backup', 'ENOSPC: no space left on device', null, 85 * 1024 * 1024 + 1), LOG);
+    const lines = d.body.split('\n');
+    expect(lines[0]).toBe("Ma'lumotlar bazasining zaxira nusxasini yaratib bo'lmadi. Yangilanish to'xtatildi, ma'lumotlaringiz o'zgarmagan.");
+    expect(lines).toContain("Diskda joy yetarli emas: kamida 86 MB bo'sh joy kerak.");
+    expect(lines.at(-1)).toBe('ENOSPC: no space left on device');
+  });
+
+  it('a BackupFailedError from db-backup is shown as a backup failure', () => {
+    const d = startupFailureDialog(new BackupFailedError('EACCES: permission denied'), LOG);
+    expect(d.body.split('\n')[0]).toMatch(/zaxira nusxasini yaratib bo'lmadi/);
+    expect(d.body).not.toMatch(/Diskda joy/);
+  });
+
+  it('no backup was needed (a fresh database): says so instead of a path', () => {
+    const d = startupFailureDialog(new UpgradeFailedError('migrate', 'boom', null), LOG);
+    expect(d.body.split('\n')[1]).toBe("Zaxira nusxa: olinmagan (yangi ma'lumotlar bazasi)");
+  });
+
+  it('any other start-up error: Uzbek title and text, the log path, the cause last', () => {
+    const d = startupFailureDialog(new Error('listen EADDRINUSE: address already in use :::4000'), LOG);
+    expect(d.title).toBe('Dastur ishga tushmadi');
+    const lines = d.body.split('\n');
+    expect(lines[0]).toBe("Dasturni ishga tushirib bo'lmadi.");
+    expect(lines).toContain(`Jurnal: ${LOG}`);
+    expect(lines.at(-1)).toBe('listen EADDRINUSE: address already in use :::4000');
+    expect(startupFailureDialog('plain string', LOG).body.split('\n').at(-1)).toBe('plain string');
   });
 });

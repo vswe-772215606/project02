@@ -6,6 +6,7 @@ import {
   backupFileName,
   backupDirFor,
   backupBeforeMigrating,
+  BackupFailedError,
   migrateWithBackup,
   BACKUP_KEEP,
   pruneBackups,
@@ -13,6 +14,7 @@ import {
   shouldBackup,
   tashkentStamp,
 } from './db-backup';
+import { UpgradeFailedError } from './db-upgrade';
 import type { StartupLogger } from './startup-log';
 
 function memLogger(): StartupLogger & { lines: string[] } {
@@ -477,5 +479,70 @@ describe('migrateWithBackup (the wiring)', () => {
       }),
     ).not.toThrow();
     expect(log.lines.join('\n')).toContain('locked');
+  });
+});
+
+describe('U5: what a failure carries for the dialog', () => {
+  it('a migrate failure becomes kind "migrate" with the backup path and the cause', () => {
+    let caught: unknown;
+    try {
+      migrateWithBackup({
+        backup: () => '/b/x.sqlite',
+        migrate: () => {
+          throw new Error('near "ALTR": syntax error');
+        },
+        prune: () => {},
+        logger: memLogger(),
+      });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(UpgradeFailedError);
+    expect((caught as UpgradeFailedError).kind).toBe('migrate');
+    expect((caught as UpgradeFailedError).backupPath).toBe('/b/x.sqlite');
+    expect((caught as UpgradeFailedError).detail).toBe('near "ALTR": syntax error');
+  });
+
+  it('a replace failure keeps its kind and gains the backup path', () => {
+    let caught: unknown;
+    try {
+      migrateWithBackup({
+        backup: () => '/b/x.sqlite',
+        migrate: () => {
+          throw new UpgradeFailedError('replace', 'EPERM');
+        },
+        prune: () => {},
+        logger: memLogger(),
+      });
+    } catch (e) {
+      caught = e;
+    }
+    expect((caught as UpgradeFailedError).kind).toBe('replace');
+    expect((caught as UpgradeFailedError).backupPath).toBe('/b/x.sqlite');
+  });
+
+  it('a backup that fails on a full disk knows the space needed: the copy plus the migrated file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dbbackup-full-'));
+    try {
+      const dbPath = join(dir, 'master.sqlite');
+      writeFileSync(dbPath, Buffer.alloc(3000));
+      writeFileSync(dbPath + '-journal', Buffer.alloc(500));
+      let caught: unknown;
+      try {
+        backupBeforeMigrating({
+          dbPath, appVersion: '0.2.0', now: new Date('2026-11-28T07:05:09Z'), appliedCount: 1, pendingCount: 1, logger: memLogger(),
+          copy: () => {
+            throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
+          },
+        });
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(BackupFailedError);
+      expect((caught as BackupFailedError).kind).toBe('backup');
+      expect((caught as BackupFailedError).neededBytes).toBe(3000 + 500 + 3000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
