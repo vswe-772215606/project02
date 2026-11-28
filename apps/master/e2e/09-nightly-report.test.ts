@@ -82,6 +82,10 @@ describe("The owner's day report (D21)", () => {
     spy.mockRestore();
     expect(r.body.report).toBe('SENT');
     expect(msgs).toHaveLength(1);
+    // The day section names its trading day; the close block names the count window (A's count to this one).
+    for (const line of ['Savdo kuni: 28.09 05:00 — 29.09 05:00', "Sanoq oralig'i: 27.09 23:00 — 28.09 23:00", "Oraliqdagi naqd kirim: <b>8 000</b> so'm"]) {
+      expect(msgs[0]).toContain(line);
+    }
     for (const line of ["Kutilgan: <b>48 000</b> so'm", "Sanaldi: <b>48 000</b> so'm", "Farq: <b>0</b> so'm", "Egasiga berildi: <b>0</b> so'm"]) {
       expect(msgs[0]).toContain(line);
     }

@@ -12,8 +12,10 @@ export const LATE_CHANGE_HEADER = "<b>Kun yopilgandan keyin o'zgardi</b>";
 export type CloseBlock = {
   closedAt: string; // "23:10", Tashkent wall clock
   closedBy: string;
-  /** Set only when the close covers more than one trading day: "28.09.2026 23:00 — 01.10.2026 23:00". */
-  windowFrom: string | null;
+  /** The count window, read from the close row and already formatted: "28.09 23:10 — 29.09 23:05". */
+  span: string;
+  /** The Kutilgan stored at the count, set only when the live figures differ from it (`figures().corrected`). */
+  expectedAtClose: number | null;
   opening: number;
   cashIn: number;
   cashOut: number;
@@ -30,11 +32,11 @@ const som = (n: number) => `<b>${formatUZS(n)}</b> so'm`;
 
 export function closeBlockLines(b: CloseBlock): string[] {
   const lines = ['━━━━━━━━━━━━━━━━━━━━', `<b>Kun yopildi</b> — ${escapeHtml(b.closedAt)}, ${escapeHtml(b.closedBy)}`];
-  if (b.windowFrom) lines.push(`  Davr: ${escapeHtml(b.windowFrom)}`);
   lines.push(
+    `  Sanoq oralig'i: ${escapeHtml(b.span)}`,
     `  Ertalab kassada: ${som(b.opening)}`,
-    `  Naqd kirim: ${som(b.cashIn)}`,
-    `  Naqd chiqim: ${som(b.cashOut)}`,
+    `  Oraliqdagi naqd kirim: ${som(b.cashIn)}`,
+    `  Oraliqdagi naqd chiqim: ${som(b.cashOut)}`,
     `  Kutilgan: ${som(b.expected)}`,
     `  Sanaldi: ${som(b.counted)}`,
   );
@@ -42,6 +44,7 @@ export function closeBlockLines(b: CloseBlock): string[] {
   lines.push(`  Farq: ${som(b.diff)}${verdict}`);
   lines.push(`  Ertaga qoladi: ${som(b.carryOver)}`, `  Egasiga berildi: ${som(b.handedOver)}`);
   if (b.unpaidService !== 0) lines.push(`  Ofitsiantlar qoldig'i: ${som(b.unpaidService)}`);
+  if (b.expectedAtClose !== null) lines.push(`  Tuzatilgan: sanoqdagi Kutilgan ${som(b.expectedAtClose)} edi`);
   return lines;
 }
 

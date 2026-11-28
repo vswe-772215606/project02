@@ -10,15 +10,16 @@ import { closeBlockLines, countChangeLines, LATE_CHANGE_HEADER, UNCLOSED_HEADER 
 describe('closeBlockLines', () => {
   it('closeBlockLines: the close as the owner reads it', () => {
     expect(closeBlockLines({
-      closedAt: '23:10', closedBy: 'Admin', windowFrom: null,
+      closedAt: '23:10', closedBy: 'Admin', span: "28.09 23:10 — 29.09 23:05", expectedAtClose: null,
       opening: 200000, cashIn: 110000, cashOut: 40000, expected: 270000, counted: 250000,
       diff: -20000, carryOver: 100000, handedOver: 150000, unpaidService: 35000,
     })).toEqual([
       '━━━━━━━━━━━━━━━━━━━━',
       '<b>Kun yopildi</b> — 23:10, Admin',
+      "  Sanoq oralig'i: 28.09 23:10 — 29.09 23:05",
       "  Ertalab kassada: <b>200 000</b> so'm",
-      "  Naqd kirim: <b>110 000</b> so'm",
-      "  Naqd chiqim: <b>40 000</b> so'm",
+      "  Oraliqdagi naqd kirim: <b>110 000</b> so'm",
+      "  Oraliqdagi naqd chiqim: <b>40 000</b> so'm",
       "  Kutilgan: <b>270 000</b> so'm",
       "  Sanaldi: <b>250 000</b> so'm",
       "  Farq: <b>-20 000</b> so'm (kam)",
@@ -28,13 +29,14 @@ describe('closeBlockLines', () => {
     ]);
   });
 
-  it('closeBlockLines: a window over several days says so; a surplus says ortiqcha; no Qoldiq line at 0', () => {
+  it("closeBlockLines: the span is always the first line after the title; a surplus says ortiqcha; no Qoldiq line at 0", () => {
     const lines = closeBlockLines({
-      closedAt: '23:00', closedBy: 'Admin', windowFrom: '28.09.2026 23:00 — 01.10.2026 23:00',
+      closedAt: '23:00', closedBy: 'Admin', span: '28.09 23:00 — 01.10 23:00', expectedAtClose: null,
       opening: 48000, cashIn: 143000, cashOut: 0, expected: 191000, counted: 192000,
       diff: 1000, carryOver: 92000, handedOver: 100000, unpaidService: 0,
     });
-    expect(lines[2]).toBe('  Davr: 28.09.2026 23:00 — 01.10.2026 23:00');
+    expect(lines[2]).toBe("  Sanoq oralig'i: 28.09 23:00 — 01.10 23:00");
+    expect(lines.join('\n')).not.toContain('Davr');
     expect(lines).toContain("  Farq: <b>1 000</b> so'm (ortiqcha)");
     expect(lines.some((l) => l.includes('qoldig'))).toBe(false);
   });
@@ -42,7 +44,7 @@ describe('closeBlockLines', () => {
   it('an exact count prints Farq 0 with no verdict and never -0', () => {
     // 100 000 + 76 000 - 25 000 = 151 000 expected; counted 151 000.
     const lines = closeBlockLines({
-      closedAt: '22:45', closedBy: 'Admin', windowFrom: null,
+      closedAt: '22:45', closedBy: 'Admin', span: '29.09 05:00 — 29.09 22:45', expectedAtClose: null,
       opening: 100000, cashIn: 76000, cashOut: 25000, expected: 151000, counted: 151000,
       diff: -0, carryOver: 51000, handedOver: 100000, unpaidService: 0,
     });
@@ -50,9 +52,19 @@ describe('closeBlockLines', () => {
     expect(lines.join('\n')).not.toMatch(/-0|--/);
   });
 
+  it('a close whose live figures moved ends with the Kutilgan the count stored', () => {
+    const lines = closeBlockLines({
+      closedAt: '23:00', closedBy: 'Admin', span: '29.09 05:00 — 29.09 23:00', expectedAtClose: 145000,
+      opening: 100000, cashIn: 50000, cashOut: 0, expected: 150000, counted: 140000,
+      diff: -10000, carryOver: 40000, handedOver: 100000, unpaidService: 35000,
+    });
+    expect(lines.at(-1)).toBe("  Tuzatilgan: sanoqdagi Kutilgan <b>145 000</b> so'm edi");
+    expect(lines.at(-2)).toBe("  Ofitsiantlar qoldig'i: <b>35 000</b> so'm");
+  });
+
   it('escapes the name of whoever closed', () => {
     const lines = closeBlockLines({
-      closedAt: '23:00', closedBy: '<b>Ali</b> & co', windowFrom: null,
+      closedAt: '23:00', closedBy: '<b>Ali</b> & co', span: '29.09 05:00 — 29.09 23:00', expectedAtClose: null,
       opening: 0, cashIn: 0, cashOut: 0, expected: 0, counted: 0,
       diff: 0, carryOver: 0, handedOver: 0, unpaidService: 0,
     });

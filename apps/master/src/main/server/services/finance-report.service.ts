@@ -1,7 +1,7 @@
 import { UserRole } from '@prisma/client';
 import { reportDaysDue } from '../lib/day-close';
 import { closeBlockLines, LATE_CHANGE_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
-import { formatDateTimeUZ } from '../lib/format';
+import { formatDateTimeUZ, formatDayMonthTimeUZ } from '../lib/format';
 import { createSerialRunner } from '../lib/serial-runner';
 import { within } from '../lib/within';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
@@ -14,7 +14,6 @@ import { settingsService } from './settings.service';
 import { telegramBotService, type DeliveryResult } from './telegram-bot.service';
 import {
   clockToTradingMinutes,
-  shiftTradingDay,
   tradingMinutes,
   tradingDayOf,
   tradingDayRange,
@@ -71,20 +70,19 @@ async function logDelivery(date: string, kind: ReportKind, result: DeliveryResul
 /** The trading day's report (P3's message, read from the ledger) for a day key. */
 async function dayReportText(day: string): Promise<string> {
   const anchor = tradingDayStart(day);
-  return telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor));
+  const { start, end } = tradingDayRange(day);
+  const span = `Savdo kuni: ${formatDayMonthTimeUZ(start)} — ${formatDayMonthTimeUZ(end)}`;
+  return `${span}\n${telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor))}`;
 }
 
 /** The close block, its figures read live from the ledger and the stored close row. */
 async function closeBlockText(c: DayCloseRow): Promise<string> {
   const f = await dayCloseService.figures(c);
-  // The previous count was made before yesterday: a day between them was never closed.
-  const windowFrom = tradingDayOf(c.windowStart) < shiftTradingDay(c.day, -1)
-    ? `${formatDateTimeUZ(c.windowStart)} — ${formatDateTimeUZ(c.closedAt)}`
-    : null;
   return closeBlockLines({
     closedAt: formatDateTimeUZ(c.closedAt).slice(11),
     closedBy: c.closedBy.fullName,
-    windowFrom,
+    span: `${formatDayMonthTimeUZ(c.windowStart)} — ${formatDayMonthTimeUZ(c.closedAt)}`,
+    expectedAtClose: f.corrected ? Number(c.expectedAtClose) : null,
     opening: Number(c.opening),
     cashIn: f.cashIn,
     cashOut: f.cashOut,

@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   findByDay: vi.fn<(day: string) => Promise<unknown>>(),
   markReportSent: vi.fn<(id: string, at: Date) => Promise<boolean>>(),
   upsert: vi.fn<(key: string, value: string) => Promise<void>>(),
+  figuresCorrected: false,
   ledger: { sales: { closedCount: 0 }, money: { kirim: { jami: '0' }, chiqim: { jami: '0' } } },
 }));
 
@@ -37,7 +38,7 @@ vi.mock('./reports.service', () => ({
   },
 }));
 vi.mock('./day-close.service', () => ({
-  dayCloseService: { figures: async () => ({ cashIn: 45000, cashOut: 0, expected: 145000, diff: -5000, handedOver: 100000, corrected: false }) },
+  dayCloseService: { figures: async () => ({ cashIn: 45000, cashOut: 0, expected: 145000, diff: -5000, handedOver: 100000, corrected: m.figuresCorrected }) },
 }));
 vi.mock('../repositories/dayClose.repo', () => ({
   dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent },
@@ -65,6 +66,7 @@ beforeEach(() => {
   m.settings.set('telegram_bot_token', '000000:placeholder');
   m.settings.set('owner_telegram_chat_id', '42');
   m.sendMessage.mockReset();
+  m.figuresCorrected = false;
   m.audit.mockReset().mockResolvedValue(undefined);
   m.findById.mockReset().mockResolvedValue(close());
   m.findByDay.mockReset().mockResolvedValue(null);
@@ -125,17 +127,33 @@ describe('sendCloseReport: the close consumes what Telegram answered', () => {
     m.sendMessage.mockResolvedValue('SENT');
     await financeReportService.sendCloseReport('close-1');
     const text = m.sendMessage.mock.calls[0]![0];
-    expect(text.startsWith('DAY REPORT\n\n━━━━')).toBe(true);
+    expect(text.startsWith("Savdo kuni: 27.09 05:00 — 28.09 05:00\nDAY REPORT\n\n━━━━")).toBe(true);
     expect(text).toContain('<b>Kun yopildi</b> — 23:00, Ali &lt;b&gt; &amp; Vali');
     expect(text).toContain("Kutilgan: <b>145 000</b> so'm");
+    expect(text).toContain("  Sanoq oralig'i: 27.09 05:00 — 27.09 23:00"); // a first close: from the day's 05:00
     expect(text).not.toContain('Davr:');
+    expect(text).not.toContain('Tuzatilgan');
   });
 
-  it('a window that started before yesterday says Davr', async () => {
+  it('a close made after another count names its own span, always', async () => {
+    m.sendMessage.mockResolvedValue('SENT');
+    m.findById.mockResolvedValue(close({ windowStart: new Date('2026-09-26T18:10:00Z'), closedAt: new Date('2026-09-27T18:05:00Z') }));
+    await financeReportService.sendCloseReport('close-1');
+    expect(m.sendMessage.mock.calls[0]![0]).toContain("  Sanoq oralig'i: 26.09 23:10 — 27.09 23:05");
+  });
+
+  it('a close whose live figures moved says what the count stored', async () => {
+    m.sendMessage.mockResolvedValue('SENT');
+    m.figuresCorrected = true;
+    await financeReportService.sendCloseReport('close-1');
+    expect(m.sendMessage.mock.calls[0]![0].endsWith("  Tuzatilgan: sanoqdagi Kutilgan <b>145 000</b> so'm edi")).toBe(true);
+  });
+
+  it('a window that started before yesterday names both ends', async () => {
     m.sendMessage.mockResolvedValue('SENT');
     m.findById.mockResolvedValue(close({ day: '2026-10-01', windowStart: new Date('2026-09-28T18:00:00Z'), closedAt: new Date('2026-10-01T18:00:00Z') }));
     await financeReportService.sendCloseReport('close-1');
-    expect(m.sendMessage.mock.calls[0]![0]).toContain('  Davr: 28.09.2026 23:00 — 01.10.2026 23:00');
+    expect(m.sendMessage.mock.calls[0]![0]).toContain("  Sanoq oralig'i: 28.09 23:00 — 01.10 23:00");
   });
 });
 
@@ -194,7 +212,7 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     m.ledger = busyDay;
     m.sendMessage.mockResolvedValue('SENT');
     await financeReportService.runOwnerDayReports(new Date('2026-11-03T00:01:00Z')); // 05:01 on 03.11
-    expect(m.sendMessage.mock.calls[0]![0].startsWith('<b>Kun yopilmadi</b> — kassa sanalmadi\n\nDAY REPORT')).toBe(true);
+    expect(m.sendMessage.mock.calls[0]![0].startsWith('<b>Kun yopilmadi</b> — kassa sanalmadi\n\nSavdo kuni: 02.11 05:00 — 03.11 05:00\nDAY REPORT')).toBe(true);
     expect(marker()).toEqual(['2026-11-02']);
     expect(metadata()).toEqual([{ date: '2026-11-02', kind: 'unclosed', channel: 'telegram' }]);
   });
