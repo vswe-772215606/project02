@@ -374,6 +374,74 @@ describe('Money inside a counted window', () => {
   });
 });
 
+// Two closes on either side of 05:00 that read the same previous close: the first (04:59, the
+// evening's trading day) waits outside its transaction while the second (05:00, the new day) is
+// saved. Different days, so no unique constraint fires: only the re-check inside the transaction
+// refuses the first, as stale.
+describe('Closes on either side of 05:00', () => {
+  it('[D12] the one that read a close since replaced is refused with DAY_CLOSE_STALE', async () => {
+    setClock(at('2026-10-04T04:59'));
+    await w.relogin();
+    // Ertalab kassada 0 (D5 left nothing) + the 20 000 repayment booked at D5's count.
+    const p = await preview();
+    expect([p.day, n(p.expected)]).toEqual(['2026-10-03', 20000]);
+    const body = { counted: 20000, carryOver: 0, expectedSeen: 20000 };
+    const before = await env.prisma.dayClose.count();
+
+    const { dayCloseRepo } = await import('../src/main/server/repositories/dayClose.repo');
+    const original = dayCloseRepo.latest.bind(dayCloseRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    const spy = vi.spyOn(dayCloseRepo, 'latest').mockImplementation(async (tx?: any) => {
+      const row = await original(tx);
+      if (!held && !tx) { held = true; reached(); await gate; }
+      return row;
+    });
+    let first;
+    let second;
+    try {
+      const firstCall = close(body);
+      await Promise.race([atGate, firstCall.then((r) => { throw new Error(`first close answered ${r.status} before the gate`); })]);
+      setClock(at('2026-10-04T05:00'));
+      second = await close(body);
+      release();
+      first = await firstCall;
+    } finally {
+      spy.mockRestore();
+    }
+    expect({
+      first: first.status, firstCode: first.body?.error?.code,
+      second: second.status, day: second.body?.close?.day,
+      saved: (await env.prisma.dayClose.count()) - before,
+    }).toEqual({ first: 409, firstCode: 'DAY_CLOSE_STALE', second: 201, day: '2026-10-04', saved: 1 });
+  });
+});
+
+// The till's clock set back after a close would put the next count before the last one, and its
+// window would end before it starts. The close refuses and writes nothing.
+describe('A clock that went backwards', () => {
+  it('[D12] a close dated before the latest one is refused with DAY_CLOSE_CLOCK; the right time closes', async () => {
+    setClock(at('2026-10-04T04:30'));
+    await w.relogin();
+    const before = await env.prisma.dayClose.count();
+    const back = await close({ counted: 0, carryOver: 0, expectedSeen: 0 });
+    expect({ status: back.status, code: back.body.error?.code, message: back.body.error?.message, saved: (await env.prisma.dayClose.count()) - before })
+      .toEqual({
+        status: 409, code: 'DAY_CLOSE_CLOCK', saved: 0,
+        message: "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring.",
+      });
+
+    setClock(at('2026-10-05T20:00'));
+    await w.relogin();
+    const p = await preview();
+    const r = await close({ counted: n(p.expected), carryOver: 0, expectedSeen: n(p.expected) });
+    expect([r.status, r.body.close?.day]).toEqual([201, '2026-10-05']);
+  });
+});
+
 // The repository's own behaviour: the window lookups, the unique day, the report stamp,
 // and that every lookup can run inside a transaction (one SQLite connection).
 describe('dayCloseRepo', () => {

@@ -98,6 +98,9 @@ export const dayCloseService = {
     const day = tradingDayOf(closedAt);
     const previous = await dayCloseRepo.latest();
     if (previous?.day === day) throw Errors.DayAlreadyClosed();
+    // A clock set back after the last count would date this one before it: its window would end
+    // before it starts and every later close would chain from a wrong moment. Nothing is written.
+    if (previous && (closedAt.getTime() <= previous.closedAt.getTime() || day < previous.day)) throw Errors.DayCloseClock();
     const firstClose = !previous;
     const error = closeInputError({ counted: input.counted, carryOver: input.carryOver, opening: input.opening, firstClose });
     if (error) throw Errors.Validation(error);
