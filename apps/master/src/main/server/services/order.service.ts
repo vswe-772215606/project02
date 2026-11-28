@@ -921,7 +921,7 @@ export const orderService = {
           entityId: order.id,
           metadata: {
             orderId: order.id,
-            discountAmount: input.discountAmount ?? null,
+            discountAmount: totals.discountAmount.toNumber(),
             discountReason,
             total: totalDue,
             paymentMethods: input.payments.map((p) => p.method),

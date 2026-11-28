@@ -121,6 +121,21 @@ describe('Chegirma', () => {
   });
 });
 
+describe('The audit records the discount given', () => {
+  it('[D3] a typed discount above the food is audited as the clamped amount, not the typed one', async () => {
+    const id = await sentOrder([[w.items.osh, 1]]); // 45 000
+    const closed = await w.admin.post(`/api/orders/${id}/confirm`, {
+      discountAmount: 900000,
+      discountReason: 'Egasining mehmoni',
+      payments: [{ method: 'CASH', amount: 0 }],
+    });
+    const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { entityId: id, action: 'ORDER_CONFIRMED' } });
+    const meta = typeof audit.metadata === 'string' ? JSON.parse(audit.metadata) : audit.metadata;
+    expect({ audited: meta.discountAmount, stored: closed.discountAmountSnapshot })
+      .toEqual({ audited: closed.discountAmountSnapshot, stored: 45000 });
+  });
+});
+
 describe('Where the reason shows', () => {
   it('[D3] Hisobot lists the reason beside the discount', async () => {
     setClock(at('2026-09-28T12:00'));
