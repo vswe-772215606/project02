@@ -93,7 +93,7 @@ describe('xarajatSection', () => {
   const exp = (o: Partial<XarajatExpense> & { amount: string; operating: string }): XarajatExpense => ({
     id: `e${++seq}`, occurredAt: '2026-10-01T05:00:00.000Z', reason: 'Sabab', categoryName: 'Operatsion',
     repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE', paymentMethod: 'CASH',
-    isAvans: false, counted: null, reversedExpenseId: null, ...o,
+    isAvans: false, counted: null, reversedExpenseId: null, kind: 'ACTIVE', folded: false, ...o,
   });
   const sum = (xs: Array<string | number>) => xs.reduce<number>((a, x) => a + Number(x), 0);
 
@@ -143,8 +143,8 @@ describe('xarajatSection', () => {
   });
 
   it('an avans cancelled the same day is one Bekor qilingan row in the avans block and counts 0 in its total', () => {
-    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '0' });
-    const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, counted: '0', reversedExpenseId: 'a' });
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '0', kind: 'CANCELLED_SAME_DAY' });
+    const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, counted: '0', reversedExpenseId: 'a', kind: 'CANCELLED_SAME_DAY', folded: true });
     const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '0', operatingExpenses: [a, ar], writeOffs: [] });
     expect(s.rows).toEqual([]);
     // C6: the row shows what it counts, 0, like the same-day cancelled expense row; rows add up to the total.
@@ -154,7 +154,7 @@ describe('xarajatSection', () => {
   });
 
   it('an avans undone on a later day still counts in full today (the money did leave), and its row says so', () => {
-    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '90000' });
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '90000', kind: 'UNDONE_LATER' });
     const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '90000', operatingExpenses: [a], writeOffs: [] });
     // m4: undone on a later day, so the row is not struck and says Keyin bekor qilingan; the row and the total agree.
     expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '90000', 'UNDONE_LATER']]);
@@ -166,8 +166,8 @@ describe('xarajatSection', () => {
   // server sent. Rows: given 40 000 (counts 40 000), undone the next day 30 000 (counts 30 000), an old undo row (0).
   it("an old cross-day undo row of an avans counts 0 and says 'Oldingi kun yozuvi bekor qilingan', not struck", () => {
     const given = exp({ id: 'g', amount: '40000', operating: '0', repayable: true, repayStatus: 'PENDING', isAvans: true, counted: '40000' });
-    const later = exp({ id: 'l', amount: '30000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '30000' });
-    const old = exp({ id: 'o', amount: '25000', operating: '0', status: 'REVERSAL', isAvans: true, counted: '0', reversedExpenseId: 'gone' });
+    const later = exp({ id: 'l', amount: '30000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '30000', kind: 'UNDONE_LATER' });
+    const old = exp({ id: 'o', amount: '25000', operating: '0', status: 'REVERSAL', isAvans: true, counted: '0', reversedExpenseId: 'gone', kind: 'EARLIER_DAY_UNDO' });
     const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '70000', operatingExpenses: [given, later, old], writeOffs: [] });
     expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([
       ['g', '40000', 'PENDING'], ['l', '30000', 'UNDONE_LATER'], ['o', '0', 'EARLIER_DAY_UNDO'],
@@ -175,9 +175,20 @@ describe('xarajatSection', () => {
     expect(sum(s.avansRows.map((r) => r.amount))).toBe(Number(s.avansTotal));
   });
 
+  // The renderer holds no copy of the rule: with no undo row in the list at all, the row's `kind` alone picks the word.
+  it('maps the server kind to the status word without looking at the other rows', () => {
+    const mk = (id: string, kind: XarajatExpense['kind'], o: Partial<XarajatExpense> = {}) =>
+      exp({ id, amount: '10000', operating: '0', repayable: true, repayStatus: 'PARTIAL', isAvans: true, counted: '10000', kind, ...o });
+    const s = xarajatSection({
+      money: { ...day, xarajat: '0' }, avansTotal: '0', writeOffs: [],
+      operatingExpenses: [mk('a', 'ACTIVE'), mk('b', 'CANCELLED_SAME_DAY'), mk('c', 'UNDONE_LATER'), mk('d', 'EARLIER_DAY_UNDO'), mk('e', 'CANCELLED_SAME_DAY', { folded: true })],
+    });
+    expect(s.avansRows.map((r) => [r.id, r.status])).toEqual([['a', 'PARTIAL'], ['b', 'CANCELLED'], ['c', 'UNDONE_LATER'], ['d', 'EARLIER_DAY_UNDO']]);
+  });
+
   it('a same-day cancelled expense is one struck row contributing 0; the sum still equals Xarajat', () => {
-    const e = exp({ id: 'x', reason: 'Taksi', amount: '20000', operating: '20000', status: 'REVERSED' });
-    const er = exp({ id: 'xr', reason: 'REVERSAL: Taksi', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'x' });
+    const e = exp({ id: 'x', reason: 'Taksi', amount: '20000', operating: '20000', status: 'REVERSED', kind: 'CANCELLED_SAME_DAY' });
+    const er = exp({ id: 'xr', reason: 'REVERSAL: Taksi', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'x', kind: 'CANCELLED_SAME_DAY', folded: true });
     const gaz = exp({ id: 'g', reason: 'Gaz', amount: '30000', operating: '30000' });
     const s = xarajatSection({ money: { ...day, xarajat: '30000' }, avansTotal: '0', operatingExpenses: [e, er, gaz], writeOffs: [] });
     expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['x', '0', true], ['g', '30000', false]]);

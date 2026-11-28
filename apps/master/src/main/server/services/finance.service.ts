@@ -273,12 +273,13 @@ export const financeService = {
         isAvans: operatingExpenseSummary.rowContributions[e.id]?.isAvans ?? false,
         // An avans row's share of the Avans block (null for any other row).
         counted: operatingExpenseSummary.rowAvansCounted[e.id] ?? null,
+        // What the row is (expense.service, same pass): ACTIVE | CANCELLED_SAME_DAY | UNDONE_LATER | EARLIER_DAY_UNDO, and
+        // whether it is folded into its original (the undo row of a row given the same day).
+        kind: operatingExpenseSummary.rowKinds[e.id]?.kind ?? 'ACTIVE',
+        folded: operatingExpenseSummary.rowKinds[e.id]?.folded ?? false,
       })),
-      // The Avans block's total: the sum of its rows' `counted` (expense.service decides each in one pass).
-      avansTotal: decStr(operatingExpenseSummary.items.reduce(
-        (sum, r) => sum.plus(operatingExpenseSummary.rowAvansCounted[r.id] ?? '0'),
-        new Prisma.Decimal(0),
-      )),
+      // The Avans block's total, from the same pass that decided each row's `counted` (expense.service).
+      avansTotal: operatingExpenseSummary.totals.avans,
       operatingExpensesTotal: {
         count: operatingExpenseSummary.items.length,
         gross: operatingExpenseSummary.totals.gross,

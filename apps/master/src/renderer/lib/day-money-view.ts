@@ -107,6 +107,13 @@ export type AvansRow = {
   amount: string; status: XarajatExpense['repayStatus'] | 'CANCELLED' | 'UNDONE_LATER' | 'EARLIER_DAY_UNDO';
 };
 
+/** The status word of an avans row by the server's `kind`; an ACTIVE row says its repayment status instead. */
+const AVANS_STATUS: Partial<Record<XarajatExpense['kind'], AvansRow['status']>> = {
+  CANCELLED_SAME_DAY: 'CANCELLED',
+  UNDONE_LATER: 'UNDONE_LATER',
+  EARLIER_DAY_UNDO: 'EARLIER_DAY_UNDO',
+};
+
 /**
  * Kunlik moliya's Xarajat section. Every row is shown at the contribution the server computed for it
  * (`operating`, lib/expense-contribution); nothing is recomputed here. The rows plus the write-off
@@ -119,30 +126,17 @@ export function xarajatSection(data: {
   writeOffs: WriteOffRow[];
   avansTotal: string;
 }): { rows: XarajatRow[]; writeOffRows: XarajatWriteOffRow[]; total: string; count: number; avansRows: AvansRow[]; avansTotal: string } {
-  const byId = new Map(data.operatingExpenses.map((e) => [e.id, e]));
-  // An undo row whose original is in the same list is folded into that original.
-  const foldedUndo = new Set(
-    data.operatingExpenses.filter((e) => e.status === 'REVERSAL' && e.reversedExpenseId && byId.has(e.reversedExpenseId)).map((e) => e.id),
-  );
-  const undoneToday = new Set(
-    data.operatingExpenses.filter((e) => e.status === 'REVERSAL' && e.reversedExpenseId && byId.has(e.reversedExpenseId)).map((e) => e.reversedExpenseId as string),
-  );
   const rows: XarajatRow[] = [];
   const avansRows: AvansRow[] = [];
   for (const e of data.operatingExpenses) {
-    if (foldedUndo.has(e.id) && !e.isAvans) continue;
+    // The server says what each row is (`kind`, `folded`); here it is only named. An undo row folded into its original is not listed.
+    if (e.folded) continue;
     const base = { id: e.id, reason: e.reason, occurredAt: e.occurredAt, categoryName: e.categoryName, paymentMethod: e.paymentMethod };
     if (e.isAvans) {
-      if (foldedUndo.has(e.id)) continue;
-      // Each avans row shows the `counted` the server sent (the rows add up to `avansTotal`); the status only names it:
-      // an undo row of an earlier day, an avans undone the same day (CANCELLED), or undone on a later day.
-      const status: AvansRow['status'] = e.status === 'REVERSAL' ? 'EARLIER_DAY_UNDO'
-        : e.status === 'ACTIVE' ? e.repayStatus
-        : undoneToday.has(e.id) ? 'CANCELLED' : 'UNDONE_LATER';
-      avansRows.push({ ...base, amount: e.counted ?? '0', status });
+      avansRows.push({ ...base, amount: e.counted ?? '0', status: AVANS_STATUS[e.kind] ?? e.repayStatus });
       continue;
     }
-    if (undoneToday.has(e.id)) rows.push({ ...base, amount: '0', cancelled: true });
+    if (e.kind === 'CANCELLED_SAME_DAY') rows.push({ ...base, amount: '0', cancelled: true });
     else rows.push({ ...base, amount: e.operating, cancelled: false });
   }
   const writeOffRows = data.writeOffs.map((w) => {

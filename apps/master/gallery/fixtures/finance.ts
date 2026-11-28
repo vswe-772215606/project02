@@ -117,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'counted' | 'reversedExpenseId'>;
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'counted' | 'reversedExpenseId' | 'kind' | 'folded'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -565,6 +565,9 @@ function buildFinanceDaily(date: string): FinanceDaily {
       isAvans: e.repayable,
       // The server's share of the Avans block: the open avans counts in full (the only avans here, given today, not undone).
       counted: e.repayable ? e.amount : null,
+      // The server's row kind: x-15 was undone the same day and its undo row x-15r is folded into it.
+      kind: e.id === 'x-15' || e.id === 'x-15r' ? ('CANCELLED_SAME_DAY' as const) : ('ACTIVE' as const),
+      folded: e.id === 'x-15r',
     })),
     avansTotal: String(pendingRepayable), // the one open avans (x-10), given today and not undone
     operatingExpensesTotal: {

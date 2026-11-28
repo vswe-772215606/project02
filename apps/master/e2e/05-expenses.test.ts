@@ -715,6 +715,15 @@ describe('Avans block rows carry counted', () => {
     expect({ a1: counted(a1), a2: counted(a2), a3: counted(a3), a4Undo: counted(a4Undo.id) }).toEqual({ a1: '40000', a2: '0', a3: '30000', a4Undo: '0' });
     expect(rows.reduce((sum: number, r: any) => sum + n(r.counted), 0)).toBe(70000);
     expect(day.avansTotal).toBe('70000');
+    // The server names what each row is (the renderer only maps the kind to words): A1 given today, A2 undone today and its
+    // undo row (folded into A2), A3 undone on a later day, A4's old undo row from an earlier day's avans.
+    const kind = (id: string) => rows.find((r: any) => r.id === id) ? { kind: rows.find((r: any) => r.id === id).kind, folded: rows.find((r: any) => r.id === id).folded } : undefined;
+    const a2Undo = rows.find((r: any) => r.status === 'REVERSAL' && r.reversedExpenseId === a2);
+    expect(kind(a1)).toEqual({ kind: 'ACTIVE', folded: false });
+    expect(kind(a2)).toEqual({ kind: 'CANCELLED_SAME_DAY', folded: false });
+    expect({ kind: a2Undo?.kind, folded: a2Undo?.folded }).toEqual({ kind: 'CANCELLED_SAME_DAY', folded: true });
+    expect(kind(a3)).toEqual({ kind: 'UNDONE_LATER', folded: false });
+    expect(kind(a4Undo.id)).toEqual({ kind: 'EARLIER_DAY_UNDO', folded: false });
     // Ordinary expenses carry no avans share.
     expect(day.operatingExpenses.filter((r: any) => !r.isAvans).every((r: any) => r.counted === null)).toBe(true);
   });

@@ -109,6 +109,8 @@ async function mapOne(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
   return mapExpense(item, await keldiIdsOf([item.id]));
 }
 
+export type ExpenseRowKind = 'ACTIVE' | 'CANCELLED_SAME_DAY' | 'UNDONE_LATER' | 'EARLIER_DAY_UNDO';
+
 export const expenseService = {
   async listCategories() {
     return expenseRepo.listCategories();
@@ -153,6 +155,10 @@ export const expenseService = {
     const rowContributions: Record<string, { operating: string; isAvans: boolean }> = {};
     // For an avans row (or the undo of one): its share of the Avans block total, decided in the same pass; null for any other row.
     const rowAvansCounted: Record<string, string | null> = {};
+    // What each row is, decided in the same pass: a row given and undone the same day (and its undo row, `folded` into
+    // it), one undone on a later day, the undo of an earlier day's row, or an ordinary one. The renderer only names it.
+    const rowKinds: Record<string, { kind: ExpenseRowKind; folded: boolean }> = {};
+    let avansTotal = new Prisma.Decimal(0);
     // Avans ids whose undo row is on this same day: such an avans and its undo fold into one cancelled row counting 0.
     const undoneToday = new Set(
       items.filter((item) => item.status === ExpenseStatus.REVERSAL && item.reversedExpenseId && idsInDay.has(item.reversedExpenseId)).map((item) => item.reversedExpenseId as string),
@@ -209,6 +215,12 @@ export const expenseService = {
         isAvans,
       };
       rowAvansCounted[item.id] = avansCounted === null ? null : decimalToString(avansCounted);
+      if (avansCounted !== null) avansTotal = avansTotal.plus(avansCounted);
+      rowKinds[item.id] = item.status === ExpenseStatus.REVERSAL
+        ? { kind: isSameDayReversal ? 'CANCELLED_SAME_DAY' : 'EARLIER_DAY_UNDO', folded: isSameDayReversal }
+        : undoneToday.has(item.id)
+          ? { kind: 'CANCELLED_SAME_DAY', folded: false }
+          : { kind: item.status === ExpenseStatus.REVERSED ? 'UNDONE_LATER' : 'ACTIVE', folded: false };
 
       // Cash "where money went" breakdown: cross-day reversals contribute 0
       // (their original cash belongs to an earlier day), so the per-category
@@ -264,9 +276,12 @@ export const expenseService = {
         operating: decimalToString(operating),
         pendingRepayable: decimalToString(pendingRepayable),
         writeOffLoss: decimalToString(writeOffLoss),
+        // The Avans block's total: the sum of its rows' `rowAvansCounted`, added in the same pass.
+        avans: decimalToString(avansTotal),
       },
       rowContributions,
       rowAvansCounted,
+      rowKinds,
       rowCounted,
       writeOffs: writeOffs.map((loss) => ({
         kind: loss.kind,
