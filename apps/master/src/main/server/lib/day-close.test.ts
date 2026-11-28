@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { closeFigures, closeInputError, reportDaysDue } from './day-close';
+
+describe('closeFigures (money rules §3.3)', () => {
+  it('a shortage: 200 000 in the morning, 110 000 in, 40 000 out, 250 000 counted', () => {
+    expect(closeFigures({ opening: 200000, cashIn: 110000, cashOut: 40000, counted: 250000, carryOver: 100000 }))
+      .toEqual({ expected: 270000, diff: -20000, handedOver: 150000 });
+  });
+  it('a count that matches has Farq 0', () => {
+    expect(closeFigures({ opening: 100000, cashIn: 76000, cashOut: 25000, counted: 151000, carryOver: 51000 }))
+      .toEqual({ expected: 151000, diff: 0, handedOver: 100000 });
+  });
+  it('a surplus is a positive Farq', () => {
+    expect(closeFigures({ opening: 0, cashIn: 45000, cashOut: 0, counted: 50000, carryOver: 0 }).diff).toBe(5000);
+  });
+  it('Kutilgan can go below zero when more left the till than was in it', () => {
+    expect(closeFigures({ opening: 0, cashIn: 0, cashOut: 30000, counted: 0, carryOver: 0 }))
+      .toEqual({ expected: -30000, diff: 30000, handedOver: 0 });
+  });
+  it('leaving everything in the drawer hands the owner 0', () => {
+    expect(closeFigures({ opening: 40000, cashIn: 8000, cashOut: 0, counted: 48000, carryOver: 48000 }).handedOver).toBe(0);
+  });
+});
+
+describe('closeInputError', () => {
+  it('refuses leaving more than was counted', () => {
+    expect(closeInputError({ counted: 250000, carryOver: 260000, firstClose: false }))
+      .toBe("Ertaga qoladigan pul sanalgan puldan ko'p bo'lishi mumkin emas");
+  });
+  it('a first close needs Ertalab kassada', () => {
+    expect(closeInputError({ counted: 250000, carryOver: 100000, firstClose: true }))
+      .toBe("Birinchi yopish: ertalab kassada bo'lgan pulni kiriting");
+  });
+  it('a later close takes Ertalab kassada from the previous one', () => {
+    expect(closeInputError({ counted: 1, carryOver: 0, opening: 5, firstClose: false }))
+      .toBe('Ertalab kassada oldingi yopishdan olinadi');
+  });
+  it('accepts a valid close, including Ertaga qoladi equal to Sanaldi', () => {
+    expect(closeInputError({ counted: 48000, carryOver: 48000, firstClose: false })).toBeNull();
+    expect(closeInputError({ counted: 0, carryOver: 0, opening: 0, firstClose: true })).toBeNull();
+  });
+});
+
+describe('reportDaysDue (D21 catch-up)', () => {
+  it('every ended trading day after the last one done', () => {
+    expect(reportDaysDue('2026-09-27', '2026-09-30')).toEqual(['2026-09-28', '2026-09-29']);
+  });
+  it('nothing when yesterday is done', () => {
+    expect(reportDaysDue('2026-09-29', '2026-09-30')).toEqual([]);
+  });
+  it('a fresh install starts with yesterday only', () => {
+    expect(reportDaysDue(null, '2026-09-30')).toEqual(['2026-09-29']);
+  });
+  it('at most the 7 latest days, oldest first', () => {
+    expect(reportDaysDue('2026-09-01', '2026-09-30')).toEqual([
+      '2026-09-23', '2026-09-24', '2026-09-25', '2026-09-26', '2026-09-27', '2026-09-28', '2026-09-29',
+    ]);
+  });
+  it('crosses a month and a year', () => {
+    expect(reportDaysDue('2026-09-30', '2026-10-02')).toEqual(['2026-10-01']);
+    expect(reportDaysDue('2026-12-30', '2027-01-01')).toEqual(['2026-12-31']);
+  });
+});
