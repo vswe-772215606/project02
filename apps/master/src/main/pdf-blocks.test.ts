@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ledgerBlocks, type PdfLedger } from './pdf-blocks';
+import { dishTable, ledgerBlocks, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -52,5 +52,30 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
 
   it('no value is grouped with a comma', () => {
     for (const block of Object.values(b)) for (const r of block.rows) expect(r.value).not.toMatch(/\d,\d{3}/);
+  });
+});
+
+// Dish table of the tested day. Hand computed: 160 000 + 11 000 = 171 000 = Ovqat jami (before the
+// 6 000 discount); the day's Sotuv is 165 000, so the column must not be called Sotuv.
+describe('dishTable (money rules D17, X2)', () => {
+  const meals = [
+    { mealName: 'Osh', categoryName: 'Taomlar', qtyOrdered: 8, ordersCount: 5, grossSales: '160000', avgPerOrder: '32000' },
+    { mealName: 'Choy', categoryName: null, qtyOrdered: 5, ordersCount: 3, grossSales: '11000', avgPerOrder: '3667' },
+  ];
+  const t = dishTable(meals, LEDGER.sales, { qty: 13, orders: 8 });
+
+  it('names the money column Ovqat jami, in the header, the footer and the subtitle', () => {
+    expect(t.headers).toEqual(['Taom', 'Turkum', 'Miqdor', 'Buyurtmalarda', 'Ovqat jami', "O'rt. 1 buyurtma"]);
+    expect(t.subtitle).toBe("Har bir taom necha marta va qancha summaga (chegirmadan oldin) sotilgan");
+    expect(t.subtitle).not.toMatch(/Sotuv/);
+    expect(t.footer).toEqual(['JAMI (2 ta turdagi taom)', '', '13 dona', '8 ta', '171 000', '']);
+  });
+
+  it('prints each dish row from the payload, the footer from the ledger', () => {
+    expect(t.rows.map((r) => r.map((c) => (typeof c === 'string' ? c : c.text)))).toEqual([
+      ['Osh', 'Taomlar', '8', '5', '160 000', '32 000'],
+      ['Choy', '—', '5', '3', '11 000', '3 667'],
+    ]);
+    expect(t.footer[4]).toBe('171 000');
   });
 });

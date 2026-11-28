@@ -76,3 +76,29 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
     },
   };
 }
+
+export type DishMeal = { mealName: string; categoryName: string | null; qtyOrdered: number; ordersCount: number; grossSales: string; avgPerOrder: string };
+export type DishCell = string | { text: string; bold?: boolean; tone?: 'muted' };
+export type DishTable = { title: string; subtitle: string; headers: string[]; rows: DishCell[][]; footer: string[] };
+
+/**
+ * The dish table. Its money column is what the dishes were rung up at before the bill's discount,
+ * which is the ledger's Ovqat jami (not Sotuv, which is net of discount). The footer is the
+ * ledger's Ovqat jami, read, not re-summed. `counts` are quantities, not money.
+ */
+export function dishTable(meals: DishMeal[], sales: Pick<PdfLedger['sales'], 'gross'>, counts: { qty: number; orders: number }): DishTable {
+  return {
+    title: "Taomlar bo'yicha sotuv",
+    subtitle: 'Har bir taom necha marta va qancha summaga (chegirmadan oldin) sotilgan',
+    headers: ['Taom', 'Turkum', 'Miqdor', 'Buyurtmalarda', 'Ovqat jami', "O'rt. 1 buyurtma"],
+    rows: meals.map((m) => [
+      m.mealName,
+      m.categoryName ?? '—',
+      `${m.qtyOrdered}`,
+      `${m.ordersCount}`,
+      { text: formatUZS(m.grossSales), bold: true },
+      { text: formatUZS(m.avgPerOrder), tone: 'muted' },
+    ]),
+    footer: [`JAMI (${meals.length} ta turdagi taom)`, '', `${counts.qty} dona`, `${counts.orders} ta`, formatUZS(sales.gross), ''],
+  };
+}

@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { ledgerBlocks, type KvRow } from './pdf-blocks';
+import { dishTable, ledgerBlocks, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -543,36 +543,24 @@ export async function generateDailyReportPdf(opts: {
 
   // ─── 7. Taomlar bo'yicha sotuv ───────────────────────────────────
   doc.addPage();
-  sectionTitle(doc, 'Taomlar bo\'yicha sotuv', 'Har bir taom necha marta va qancha summaga sotilgan');
+  const dish = dishTable(data.mealSales, data.ledger.sales, {
+    qty: data.mealSales.reduce((s, m) => s + m.qtyOrdered, 0),
+    orders: data.mealSales.reduce((s, m) => s + m.ordersCount, 0),
+  });
+  sectionTitle(doc, dish.title, dish.subtitle);
   if (data.mealSales.length > 0) {
     table(
       doc,
       [
-        { header: 'Taom', width: 3.2 },
-        { header: 'Turkum', width: 1.8 },
-        { header: 'Miqdor', width: 1.2, align: 'right' },
-        { header: 'Buyurtmalarda', width: 1.4, align: 'right' },
-        { header: 'Sotuv', width: 1.7, align: 'right' },
-        { header: 'O\'rt. 1 buyurtma', width: 1.7, align: 'right' },
+        { header: dish.headers[0]!, width: 3.2 },
+        { header: dish.headers[1]!, width: 1.8 },
+        { header: dish.headers[2]!, width: 1.2, align: 'right' },
+        { header: dish.headers[3]!, width: 1.4, align: 'right' },
+        { header: dish.headers[4]!, width: 1.7, align: 'right' },
+        { header: dish.headers[5]!, width: 1.7, align: 'right' },
       ],
-      data.mealSales.map((m) => [
-        m.mealName,
-        m.categoryName ?? '—',
-        `${m.qtyOrdered}`,
-        `${m.ordersCount}`,
-        { text: fmtUZSDecimal(m.grossSales), bold: true },
-        { text: fmtUZSDecimal(m.avgPerOrder), tone: 'muted' },
-      ]),
-      {
-        footerRow: [
-          `JAMI (${data.mealSales.length} ta turdagi taom)`,
-          '',
-          `${data.mealSales.reduce((s, m) => s + m.qtyOrdered, 0)} dona`,
-          `${data.mealSales.reduce((s, m) => s + m.ordersCount, 0)} ta`,
-          fmtUZSDecimal(sumStrings(data.mealSales.map((m) => m.grossSales))),
-          '',
-        ],
-      },
+      dish.rows.map((r) => r.map((c) => (typeof c === 'string' ? { text: c } : c))),
+      { footerRow: dish.footer },
     );
   } else {
     doc.fillColor(COLOR_MUTED).font('Helvetica-Oblique').fontSize(9.5)
