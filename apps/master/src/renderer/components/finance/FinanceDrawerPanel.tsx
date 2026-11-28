@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Row, RowMoney, Seam } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
@@ -13,7 +14,17 @@ const ROW_COLUMNS = '1fr 130px';
  * rows and never enters the foot; every line is read from the ledger and the
  * lines shown add up as shown: naqd Kirim - naqd Chiqim = Kassa.
  */
-export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined }) {
+export function FinanceDrawerPanel({
+  data,
+  action,
+  headChip,
+}: {
+  data: FinanceDaily | undefined;
+  /** The primary action under the Kassa figure, in the foot so it never leaves the screen (Kunni yopish). */
+  action?: ReactNode;
+  /** A state chip at the right of the head. */
+  headChip?: ReactNode;
+}) {
   if (!data) {
     return (
       <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">
@@ -29,15 +40,21 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
   return (
     <Panel
       head={
-        <>
-          <div className="text-[15px] font-semibold">Kassa</div>
-          <div className="text-[13px] text-muted-foreground">Bugungi naqd pul</div>
-        </>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-[15px] font-semibold">Kassa</div>
+            <div className="text-[13px] text-muted-foreground">Bugungi naqd pul</div>
+          </div>
+          {headChip}
+        </div>
       }
       foot={
-        <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
-          <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Kassa</span>
-          <span className="text-[22px] font-semibold tabular-nums">{signedKassa(money.kassa)}</span>
+        <div className="flex flex-col gap-seam">
+          <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
+            <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Kassa</span>
+            <span className="text-[22px] font-semibold tabular-nums">{signedKassa(money.kassa)}</span>
+          </div>
+          {action}
         </div>
       }
     >

@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
+import { dayCloseApi, type DayCloseDto, type DayCloseReport } from '@/api/day-close';
 import { financeApi } from '@/api/finance';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { Screen } from '@/components/layout/Screen';
+import { Chip } from '@/components/blocks';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DayCloseSummary } from '@/components/finance/DayCloseSummary';
+import { DayClosePanel } from '@/components/finance/DayClosePanel';
 import { FinanceWorkArea } from '@/components/finance/FinanceWorkArea';
 import { FinanceDrawerPanel } from '@/components/finance/FinanceDrawerPanel';
 import { nightNote, tradingDayKey } from '@/lib/trading-day';
@@ -18,12 +23,50 @@ export function FinancePage() {
   // Trading-day key — matches backend bucketing regardless of host TZ.
   const [date, setDate] = useState(() => tradingDayKey());
   const note = nightNote(new Date(), date);
+  const [closing, setClosing] = useState<null | { correcting?: DayCloseDto }>(null);
+  // The report outcome the server gave when this screen closed the day (a saved close does not carry it).
+  const [justClosed, setJustClosed] = useState<{ id: string; report?: DayCloseReport } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['finance', 'daily', date],
     queryFn: () => financeApi.daily(date),
     refetchInterval: 30_000,
   });
+
+  const preview = useQuery({ queryKey: ['day-close', 'current'], queryFn: dayCloseApi.current, refetchInterval: 30_000 });
+  const ofDay = useQuery({ queryKey: ['day-close', 'day', date], queryFn: () => dayCloseApi.forDay(date) });
+  const isCurrent = preview.data?.day === date;
+
+  const panel = closing ? (
+    <DayClosePanel
+      preview={preview.data}
+      correcting={closing.correcting}
+      onDone={(saved) => {
+        if (saved) setJustClosed(saved);
+        setClosing(null);
+      }}
+    />
+  ) : ofDay.data?.close ? (
+    <DayCloseSummary
+      close={ofDay.data.close}
+      report={justClosed?.id === ofDay.data.close.id ? justClosed.report : undefined}
+      onCorrect={(c) => setClosing({ correcting: c })}
+    />
+  ) : (
+    <FinanceDrawerPanel
+      data={data}
+      headChip={
+        ofDay.data && !ofDay.data.close && preview.data && date < preview.data.day ? <Chip tone="owed">Kun yopilmadi</Chip> : undefined
+      }
+      action={
+        isCurrent && preview.data && !preview.data.alreadyClosed ? (
+          <Button size="action" className="w-full" onClick={() => setClosing({})}>
+            Kunni yopish
+          </Button>
+        ) : undefined
+      }
+    />
+  );
 
   return (
     <Screen
@@ -34,13 +77,16 @@ export function FinancePage() {
           <Input
             type="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setClosing(null);
+            }}
             className="w-44"
             aria-label="Sana"
           />
         </>
       }
-      panel={<FinanceDrawerPanel data={data} />}
+      panel={panel}
     >
       <FinanceWorkArea data={data} isLoading={isLoading} />
     </Screen>

@@ -72,6 +72,10 @@ export const AUDIT_LABELS: Record<string, string> = {
   // Hisobot
   REPORT_SENT: 'Hisobot yuborildi',
   REPORT_SEND_FAILED: 'Hisobot yuborilmadi',
+
+  // Kunni yopish
+  DAY_CLOSED: 'Kun yopildi',
+  DAY_CLOSE_CORRECTED: 'Kun yopilishi tuzatildi',
 };
 
 /**
@@ -95,7 +99,7 @@ export const AUDIT_GROUPS: Array<{ label: string; values: string[] }> = [
     label: 'Chiqim va qarz',
     values: [
       'EXPENSE_CREATED', 'EXPENSE_REVERSED', 'EXPENSE_RETURN_RECEIVED', 'EXPENSE_WRITTEN_OFF', 'WAITER_PAYOUT_RECORDED',
-      'DAY_CORRECTED',
+      'DAY_CORRECTED', 'DAY_CLOSED', 'DAY_CLOSE_CORRECTED',
       'DEBT_CREATED', 'DEBT_PAYMENT_RECORDED', 'DEBT_CLOSED', 'DEBT_WRITTEN_OFF',
     ],
   },
@@ -129,7 +133,7 @@ export function auditActionTone(action: string): 'neutral' | 'success' | 'warnin
     ['ORDER_CONFIRMED', 'USER_CREATED', 'INGREDIENT_CREATED', 'INGREDIENT_ACTIVATED',
      'RECIPE_CREATED', 'RECIPE_ACTIVATED', 'DISCOUNT_CREATED',
      'EXPENSE_RETURN_RECEIVED', 'DEBT_PAYMENT_RECORDED', 'DEBT_CLOSED',
-     'STOCKTAKE_COMPLETED', 'REPORT_SENT'].includes(action)
+     'STOCKTAKE_COMPLETED', 'REPORT_SENT', 'DAY_CLOSED'].includes(action)
   ) return 'success';
 
   if (
