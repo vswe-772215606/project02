@@ -11,6 +11,8 @@ import {
   ShoppingBag,
   Sparkles,
   TrendingUp,
+  Wallet,
+  type LucideIcon,
 } from 'lucide-react';
 
 import { DailyReport, MonthlyDayRow, MonthlyReport, SummaryReport, reportsApi } from '@/api/reports';
@@ -33,6 +35,8 @@ import { GrandSummarySection } from '@/components/reports/GrandSummarySection';
 import { MonthlyTable } from '@/components/reports/MonthlyTable';
 import { StatTile } from '@/components/reports/report-helpers';
 import { PnlSummaryTiles } from '@/components/reports/PnlSummaryTiles';
+import { rowValue, type RowSpec } from '@/lib/report-day-view';
+import { monthlyTiles, rangeCashView, rangeFoydaRows } from '@/lib/report-range-view';
 import { formatMoney } from '@/lib/format';
 import { presetRange, tradingDayKey, tradingMonthKey } from '@/lib/trading-day';
 import { printCurrentView, saveDailyReportPdf, saveFinancePdf } from '@/lib/save-pdf';
@@ -122,15 +126,9 @@ function Collapsible({ title, count, children }: { title: string; count: string;
  * Kunlik tab and the monthly drill-down dialog, exactly as before.
  */
 function DailyView({ report }: { report: DailyReport }) {
-  const pnl = report.ledger.pnl;
   return (
     <div className="flex flex-col gap-pad p-pad">
-      <PnlSummaryTiles
-        revenue={pnl.revenue}
-        cogs={pnl.cogs}
-        operatingExpense={pnl.operatingExpense}
-        profit={pnl.profit}
-      />
+      <PnlSummaryTiles money={report.ledger.money} />
 
       <div className="flex flex-col gap-4">
         <ResultsSection report={report} />
@@ -169,6 +167,17 @@ function DailyView({ report }: { report: DailyReport }) {
   );
 }
 
+const MONTH_TILE_ICON: Record<string, LucideIcon> = {
+  Kirim: ArrowDownToLine,
+  Sotuv: ShoppingBag,
+  'Xizmat haqi': Sparkles,
+  Chiqim: ArrowUpFromLine,
+  Foyda: TrendingUp,
+  Kassa: Wallet,
+  "Qarz qoldig'i": HandCoins,
+  Buyurtmalar: ShoppingBag,
+};
+
 function MonthlyReportView({
   report,
   onSelectDay,
@@ -178,52 +187,10 @@ function MonthlyReportView({
 }) {
   return (
     <div className="flex flex-col gap-4 p-pad">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
-        <StatTile
-          label="Kelgan pul"
-          value={formatMoney(report.totals.realCashIn)}
-          hint="Kassaga jami"
-          icon={ArrowDownToLine}
-        />
-        <StatTile
-          label="Sof sotuv"
-          value={formatMoney(report.totals.netSales)}
-          hint="Chegirmadan keyin"
-          icon={ShoppingBag}
-        />
-        <StatTile
-          label="Xizmat haqi"
-          value={formatMoney(report.totals.serviceCharge)}
-          hint="Ofitsiantlarga"
-          icon={Sparkles}
-          tone={Number(report.totals.serviceCharge) > 0 ? 'good' : 'neutral'}
-        />
-        <StatTile
-          label="Jami chiqim"
-          value={formatMoney(report.totals.expensesNet)}
-          icon={ArrowUpFromLine}
-          tone="warning"
-        />
-        <StatTile
-          label="Sof foyda"
-          value={formatMoney(report.totals.salesBasedProfit)}
-          hint="Sotuv − tan narxi − chiqim"
-          icon={TrendingUp}
-          tone={Number(report.totals.salesBasedProfit) >= 0 ? 'good' : 'danger'}
-        />
-        <StatTile
-          label="Qarz qoldig'i"
-          value={formatMoney(report.totals.outstandingDebtEndOfMonth)}
-          hint="Oy oxiriga"
-          icon={HandCoins}
-          tone={Number(report.totals.outstandingDebtEndOfMonth) > 0 ? 'danger' : 'good'}
-        />
-        <StatTile
-          label="Buyurtmalar"
-          value={`${report.totals.closedOrders} ta`}
-          hint={`${report.totals.canceledOrders} bekor`}
-          icon={ShoppingBag}
-        />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {monthlyTiles(report).map((t) => (
+          <StatTile key={t.label} label={t.label} value={t.value} hint={t.hint} icon={MONTH_TILE_ICON[t.label]} tone={t.tone} />
+        ))}
       </div>
 
       <MonthlyTable report={report} onSelectDay={onSelectDay} />
@@ -231,13 +198,13 @@ function MonthlyReportView({
   );
 }
 
-const CATEGORY_COLUMNS = '1fr 90px 160px 160px 160px';
+const CATEGORY_COLUMNS = '1fr 90px 160px 160px 200px';
 
 function IncomesByCategory({ report }: { report: SummaryReport }) {
   return (
     <Seam className="content-start">
       <div className="bg-field-raised px-pad py-2.5">
-        <FieldLabel>Kirimlar — kategoriyalar bo'yicha</FieldLabel>
+        <FieldLabel>Sotuv — kategoriyalar bo'yicha</FieldLabel>
         <p className="mt-0.5 text-[13px] text-muted-foreground">Menyu kategoriyalari bo'yicha sotuv</p>
       </div>
 
@@ -250,9 +217,9 @@ function IncomesByCategory({ report }: { report: SummaryReport }) {
           <RowHeader columns={CATEGORY_COLUMNS}>
             <span>Kategoriya</span>
             <span className="text-right">Soni</span>
-            <span className="text-right">Sotuv</span>
-            <span className="text-right">Tan narxi</span>
-            <span className="text-right">Yalpi foyda</span>
+            <span className="text-right">Ovqat jami</span>
+            <span className="text-right">Tan narx</span>
+            <span className="text-right">Ustama (chegirmagacha)</span>
           </RowHeader>
           {report.incomes.byMenuCategory.map((row) => {
             const p = Number(row.profit);
@@ -273,51 +240,29 @@ function IncomesByCategory({ report }: { report: SummaryReport }) {
             <span className="text-right text-[14px] tabular-nums">{report.incomes.totals.qty}</span>
             <RowMoney>{formatMoney(report.incomes.totals.revenue)}</RowMoney>
             <RowMoney>{formatMoney(report.incomes.totals.cogs)}</RowMoney>
-            <RowMoney>
-              {formatMoney(String(Number(report.incomes.totals.revenue) - Number(report.incomes.totals.cogs)))}
-            </RowMoney>
+            <RowMoney>{formatMoney(report.incomes.totals.profit)}</RowMoney>
           </Row>
         </>
       )}
 
-      {(Number(report.incomes.other.debtRepaid) > 0 || Number(report.incomes.other.expenseReturns) > 0) && (
-        <Field>
-          <FieldLabel>Boshqa kirimlar</FieldLabel>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {Number(report.incomes.other.debtRepaid) > 0 && (
-              <div className="flex items-baseline justify-between text-[14px]">
-                <span className="text-muted-foreground">Qarz qaytimi</span>
-                <span className="font-semibold tabular-nums">{formatMoney(report.incomes.other.debtRepaid)}</span>
-              </div>
-            )}
-            {Number(report.incomes.other.expenseReturns) > 0 && (
-              <div className="flex items-baseline justify-between text-[14px]">
-                <span className="text-muted-foreground">Chiqim qaytimi (avans va h.k.)</span>
-                <span className="font-semibold tabular-nums">{formatMoney(report.incomes.other.expenseReturns)}</span>
-              </div>
-            )}
-          </div>
-        </Field>
-      )}
     </Seam>
   );
 }
 
 function PnlBreakdownCard({ report }: { report: SummaryReport }) {
-  const profit = Number(report.pnl.profit);
   return (
     <Seam className="content-start">
       <div className="bg-field-raised px-pad py-2.5">
-        <FieldLabel>Sof foyda</FieldLabel>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">Sotuv − sotilgan ovqat tan narxi − chiqim</p>
+        <FieldLabel>Foyda</FieldLabel>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">Sotuv − Tan narx − Xarajat</p>
       </div>
       <Field className="flex flex-col gap-4">
         <div>
           <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Chiqimlar — kategoriyalar bo'yicha
+            Xarajat — kategoriyalar bo'yicha
           </div>
           {report.pnl.expensesByCategory.length === 0 ? (
-            <p className="text-[14px] text-muted-foreground">Operatsion chiqim yo'q</p>
+            <p className="text-[14px] text-muted-foreground">Xarajat yo'q</p>
           ) : (
             <div className="flex flex-col gap-1.5">
               {report.pnl.expensesByCategory.map((row) => (
@@ -331,31 +276,23 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between text-[14px]">
-            <span>Sotuv</span>
-            <span className="tabular-nums text-success">+{formatMoney(report.pnl.grossRevenue)}</span>
-          </div>
-          {Number(report.pnl.discount) > 0 && (
-            <div className="flex items-baseline justify-between text-[14px]">
-              <span>Chegirma</span>
-              <span className="tabular-nums text-destructive">−{formatMoney(report.pnl.discount)}</span>
-            </div>
+          {rangeFoydaRows(report).map((r) =>
+            r.emphasis === 'total' ? (
+              <div key={r.label} className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
+                <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">{r.label}</span>
+                <span className={cn('tabular-nums', r.tone === 'good' && 'text-success', r.tone === 'danger' && 'text-destructive')}>
+                  {rowValue(r)}
+                </span>
+              </div>
+            ) : (
+              <div key={r.label} className="flex items-baseline justify-between text-[14px]">
+                <span className={cn(r.tone === 'muted' && 'text-muted-foreground')}>{r.label}</span>
+                <span className={cn('tabular-nums', r.emphasis === 'subtotal' && 'font-semibold', r.tone === 'muted' && 'text-muted-foreground')}>
+                  {rowValue(r)}
+                </span>
+              </div>
+            ),
           )}
-          <div className="flex items-baseline justify-between text-[14px]">
-            <span>Tan narxi</span>
-            <span className="tabular-nums text-destructive">−{formatMoney(report.pnl.cogs)}</span>
-          </div>
-          <div className="flex items-baseline justify-between text-[14px]">
-            <span>Chiqim</span>
-            <span className="tabular-nums text-destructive">−{formatMoney(report.pnl.operatingExpense)}</span>
-          </div>
-        </div>
-
-        <div className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
-          <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">Sof foyda</span>
-          <span className={cn('tabular-nums', profit > 0 && 'text-success', profit < 0 && 'text-destructive')}>
-            {formatMoney(report.pnl.profit)}
-          </span>
         </div>
       </Field>
     </Seam>
@@ -363,67 +300,44 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
 }
 
 function CashBreakdownCard({ report }: { report: SummaryReport }) {
-  const cashFarq = Number(report.cash.farq);
+  const v = rangeCashView(report);
+  const line = (r: RowSpec) =>
+    r.emphasis === 'bold' ? (
+      <div key={r.label} className="flex items-baseline justify-between bg-field-raised px-3 py-2 text-[15px] font-semibold">
+        <span>{r.label}</span>
+        <span className="tabular-nums">{rowValue(r)}</span>
+      </div>
+    ) : (
+      <div key={r.label} className="flex items-baseline justify-between gap-3 text-[14px]">
+        <span className={cn(r.tone === 'muted' && 'text-muted-foreground')}>{r.label}</span>
+        <span className="tabular-nums">{rowValue(r)}</span>
+      </div>
+    );
   return (
     <Seam className="content-start">
       <div className="bg-field-raised px-pad py-2.5">
-        <FieldLabel>Pul harakati</FieldLabel>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">Haqiqatda kassaga kelgan/ketgan pul</p>
+        <FieldLabel>Kirim va chiqim</FieldLabel>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">Kassa — faqat naqd pul</p>
       </div>
       <Field className="flex flex-col gap-4">
-        <div>
-          <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Kategoriyalar bo'yicha chiqimlar (xaridlar bilan)
-          </div>
-          {report.cash.expensesByCategory.length === 0 ? (
-            <p className="text-[14px] text-muted-foreground">Chiqim yo'q</p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {report.cash.expensesByCategory.map((row) => (
-                <div key={row.categoryId} className="flex items-baseline justify-between gap-3">
-                  <span className="text-[14px]">{row.categoryName}</span>
-                  <span className="text-[15px] font-semibold tabular-nums">{formatMoney(row.amount)}</span>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="flex flex-col gap-1.5">
+          <div className="mb-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Kirim</div>
+          {v.kirim.map(line)}
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between text-[14px]">
-            <span>Sotuv (naqd va karta)</span>
-            <span className="tabular-nums text-success">+{formatMoney(report.cash.salesInflow)}</span>
-          </div>
-          {Number(report.cash.debtRepaid) > 0 && (
-            <div className="flex items-baseline justify-between text-[14px]">
-              <span>Qarz qaytimi</span>
-              <span className="tabular-nums text-success">+{formatMoney(report.cash.debtRepaid)}</span>
-            </div>
-          )}
-          {Number(report.cash.expenseReturns) > 0 && (
-            <div className="flex items-baseline justify-between text-[14px]">
-              <span>Chiqim qaytimi</span>
-              <span className="tabular-nums text-success">+{formatMoney(report.cash.expenseReturns)}</span>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-baseline justify-between bg-field-raised px-3 py-2 text-[15px] font-semibold">
-          <span>Jami kelgan</span>
-          <span className="tabular-nums text-success">{formatMoney(report.cash.totalIn)}</span>
-        </div>
-
-        <div className="flex items-baseline justify-between text-[14px]">
-          <span>Jami ketgan</span>
-          <span className="tabular-nums text-destructive">−{formatMoney(report.cash.totalOut)}</span>
+          <div className="mb-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Chiqim</div>
+          {report.chiqimByCategory.length === 0 ? <p className="text-[14px] text-muted-foreground">Chiqim yo'q</p> : null}
+          {v.chiqim.map(line)}
         </div>
 
         <div className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
-          <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">Farq</span>
-          <span className={cn('tabular-nums', cashFarq > 0 && 'text-success', cashFarq < 0 && 'text-destructive')}>
-            {formatMoney(report.cash.farq)}
+          <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">{v.kassa.label}</span>
+          <span className={cn('tabular-nums', v.kassa.tone === 'good' && 'text-success', v.kassa.tone === 'danger' && 'text-destructive')}>
+            {v.kassa.value}
           </span>
         </div>
+        <p className="text-[13px] tabular-nums text-muted-foreground">{v.karta}</p>
       </Field>
     </Seam>
   );
@@ -432,12 +346,7 @@ function CashBreakdownCard({ report }: { report: SummaryReport }) {
 function SummaryReportView({ report }: { report: SummaryReport }) {
   return (
     <div className="flex flex-col gap-pad p-pad">
-      <PnlSummaryTiles
-        revenue={report.pnl.revenue}
-        cogs={report.pnl.cogs}
-        operatingExpense={report.pnl.operatingExpense}
-        profit={report.pnl.profit}
-      />
+      <PnlSummaryTiles money={report.money} />
 
       <IncomesByCategory report={report} />
 

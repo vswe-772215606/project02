@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ledgerBlocks, type PdfLedger } from './pdf-blocks';
+import { PDF_TEXT, dishTable, ledgerBlocks, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -28,9 +28,35 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
     expect(b.kirim.rows.map((r) => r.label)).toEqual(['Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim']);
   });
 
-  it('Chiqim ends with the jami', () => {
-    expect(b.chiqim.rows.at(-1)).toEqual({ label: 'Chiqim', value: "170 000 so'm", bold: true });
-    expect(b.chiqim.rows.map((r) => r.label)).toEqual(['Kiritilgan', 'Bekor qilingan (shu kun)', 'Ofitsiantlarga berildi', 'Naqd', 'Karta', 'Chiqim']);
+  // An avans day (e2e/17): Kiritilgan 50 000 avans + 7 000 Servis (Karta) = 57 000; the Servis undone the
+  // same day, 7 000; Chiqim 57 000 - 7 000 = 50 000 = Naqd 50 000 + Karta 7 000 - 7 000 = 0.
+  const AVANS_DAY: PdfLedger = {
+    ...LEDGER,
+    outflow: { expenseGross: '57000', expenseSameDayReversal: '7000', waiterPayouts: '0' },
+    money: { ...LEDGER.money, chiqim: { naqd: '50000', karta: '0', jami: '50000' } },
+  };
+
+  it('Chiqim: Kiritilgan - Bekor = Chiqim, then the Naqd/Karta split of the same total', () => {
+    const c = ledgerBlocks(AVANS_DAY).chiqim;
+    expect(c.rows.map((r) => [r.label, r.value])).toEqual([
+      ['Kiritilgan', "57 000 so'm"],
+      ['Bekor qilingan (shu kun)', "-7 000 so'm"],
+      ['Chiqim', "50 000 so'm"],
+      ['Shundan naqd', "50 000 so'm"],
+      ['Shundan karta', "0 so'm"],
+    ]);
+    expect(c.rows[2]).toMatchObject({ bold: true });
+  });
+
+  it('Chiqim parts are signed {label, amount} rows whose sum is the total, so a row can be inserted before it', () => {
+    const c = ledgerBlocks(AVANS_DAY).chiqim;
+    expect(c.parts).toEqual([{ label: 'Kiritilgan', amount: '57000' }, { label: 'Bekor qilingan (shu kun)', amount: '-7000' }]);
+    expect(c.parts.reduce((s, p) => s + Number(p.amount), 0)).toBe(Number(AVANS_DAY.money.chiqim.jami));
+    expect(Number(AVANS_DAY.money.chiqim.naqd) + Number(AVANS_DAY.money.chiqim.karta)).toBe(Number(AVANS_DAY.money.chiqim.jami));
+    // The 07 day, nothing undone: parts 170 000 + 0 = 170 000.
+    const plain = b.chiqim;
+    expect(plain.parts.reduce((s, p) => s + Number(p.amount), 0)).toBe(170000);
+    expect(plain.rows.map((r) => r.label)).toEqual(['Kiritilgan', 'Bekor qilingan (shu kun)', 'Chiqim', 'Shundan naqd', 'Shundan karta']);
   });
 
   // Hand computed: Kiritilgan 170 000 - Bekor 10 000 + Ofitsiantlarga berildi 45 000 = Chiqim 205 000 (all naqd).
@@ -40,11 +66,24 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
       outflow: { expenseGross: '170000', expenseSameDayReversal: '10000', waiterPayouts: '45000' },
       money: { ...LEDGER.money, chiqim: { naqd: '205000', karta: '0', jami: '205000' }, kassa: '-75000' },
     };
-    const rows = ledgerBlocks(day).chiqim.rows;
-    expect(rows.find((r) => r.label === 'Ofitsiantlarga berildi')).toMatchObject({ value: "45 000 so'm" });
-    const [gross, reversal, payouts, naqd, karta, jami] = rows.map((r) => parse(r.value));
-    expect(Math.abs(reversal!)).toBe(10000);
-    expect(gross! - Math.abs(reversal!) + payouts!).toBe(jami);
+    const c = ledgerBlocks(day).chiqim;
+    expect(c.rows.map((r) => [r.label, r.value])).toEqual([
+      ['Kiritilgan', "170 000 so'm"],
+      ['Bekor qilingan (shu kun)', "-10 000 so'm"],
+      ['Ofitsiantlarga berildi', "45 000 so'm"],
+      ['Chiqim', "205 000 so'm"],
+      ['Shundan naqd', "205 000 so'm"],
+      ['Shundan karta', "0 so'm"],
+    ]);
+    expect(c.parts).toEqual([
+      { label: 'Kiritilgan', amount: '170000' },
+      { label: 'Bekor qilingan (shu kun)', amount: '-10000' },
+      { label: 'Ofitsiantlarga berildi', amount: '45000' },
+    ]);
+    // The parts sum to Chiqim; the printed rows above it do too.
+    expect(c.parts.reduce((sum, p) => sum + Number(p.amount), 0)).toBe(205000);
+    const [gross, reversal, payouts, jami, naqd, karta] = c.rows.map((r) => parse(r.value));
+    expect(gross! + reversal! + payouts!).toBe(jami);
     expect(naqd! + karta!).toBe(jami);
   });
 
@@ -54,9 +93,10 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
       outflow: { expenseGross: '170000', expenseSameDayReversal: '0', waiterPayouts: '-5000' },
       money: { ...LEDGER.money, chiqim: { naqd: '165000', karta: '0', jami: '165000' } },
     };
-    const rows = ledgerBlocks(day).chiqim.rows;
-    expect(rows[2]).toMatchObject({ label: 'Ofitsiantlarga berildi', value: "-5 000 so'm" });
-    expect(170000 - 5000).toBe(165000);
+    const c = ledgerBlocks(day).chiqim;
+    expect(c.rows[2]).toMatchObject({ label: 'Ofitsiantlarga berildi', value: "-5 000 so'm" });
+    expect(c.rows[2]!.value).not.toMatch(/--/);
+    expect(c.parts.reduce((sum, p) => sum + Number(p.amount), 0)).toBe(Number(day.money.chiqim.jami));
   });
 
   it('Foyda hisobi: Sotuv - Tan narx - Xarajat = Foyda', () => {
@@ -78,5 +118,54 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
 
   it('no value is grouped with a comma', () => {
     for (const block of Object.values(b)) for (const r of block.rows) expect(r.value).not.toMatch(/\d,\d{3}/);
+  });
+});
+
+// Dish table of the tested day. Hand computed: 160 000 + 11 000 = 171 000 = Ovqat jami (before the
+// 6 000 discount); the day's Sotuv is 165 000, so the column must not be called Sotuv.
+describe('dishTable (money rules D17, X2)', () => {
+  const meals = [
+    { mealName: 'Osh', categoryName: 'Taomlar', qtyOrdered: 8, ordersCount: 5, grossSales: '160000', avgPerOrder: '32000' },
+    { mealName: 'Choy', categoryName: null, qtyOrdered: 5, ordersCount: 3, grossSales: '11000', avgPerOrder: '3667' },
+  ];
+  const t = dishTable(meals, LEDGER.sales, { qty: 13, orders: 8 });
+
+  it('names the money column Ovqat jami, in the header, the footer and the subtitle', () => {
+    expect(t.headers).toEqual(['Taom', 'Turkum', 'Miqdor', 'Buyurtmalarda', 'Ovqat jami', "O'rt. 1 buyurtma"]);
+    expect(t.subtitle).toBe("Har bir taom necha marta va qancha summaga (chegirmadan oldin) sotilgan");
+    expect(t.subtitle).not.toMatch(/Sotuv/);
+    expect(t.footer).toEqual(['JAMI (2 ta turdagi taom)', '', '13 dona', '8 ta', '171 000', '']);
+  });
+
+  it('prints each dish row from the payload, the footer from the ledger', () => {
+    expect(t.rows.map((r) => r.map((c) => (typeof c === 'string' ? c : c.text)))).toEqual([
+      ['Osh', 'Taomlar', '8', '5', '160 000', '32 000'],
+      ['Choy', '—', '5', '3', '11 000', '3 667'],
+    ]);
+    expect(t.footer[4]).toBe('171 000');
+  });
+});
+
+describe('sign display (minors a)', () => {
+  const foyda = (over: Partial<PdfLedger['money']>) => ledgerBlocks({ ...LEDGER, money: { ...LEDGER.money, ...over } }).foyda.rows;
+  it('a zero is printed without a sign', () => {
+    expect(foyda({ tanNarx: '0', xarajat: '0' }).slice(1, 3).map((r) => r.value)).toEqual(["0 so'm", "0 so'm"]);
+  });
+  it('a minus is shown once, whatever the sign of the figure', () => {
+    expect(foyda({ tanNarx: '73000' })[1]!.value).toBe("-73 000 so'm");
+    expect(foyda({ tanNarx: '-73000' })[1]!.value).toBe("-73 000 so'm");
+    expect(ledgerBlocks({ ...LEDGER, sales: { ...LEDGER.sales, discount: '0' } }).sotuv.rows[1]!.value).toBe("0 so'm");
+  });
+});
+
+describe('PDF vocabulary (minors b, d)', () => {
+  it('table headings use the ledger words or plain descriptions', () => {
+    expect(PDF_TEXT.ordersMoney).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
+    expect(PDF_TEXT.waiterMoney).toBe('Sotuv');
+    expect(PDF_TEXT.expenseList).toBe("Chiqimlar — to'liq ro'yxat");
+  });
+  it('Kassa is only named for the cash-only figure', () => {
+    expect(PDF_TEXT.moneySubtitle).toBe("Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.");
+    expect(PDF_TEXT.moneySubtitle).not.toMatch(/^Kassa/);
   });
 });

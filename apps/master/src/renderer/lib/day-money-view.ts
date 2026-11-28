@@ -1,10 +1,10 @@
 import type { DayMoney } from '@/api/reports';
+import type { FinanceDaily, WriteOffRow } from '@/api/finance';
 import { formatMoney } from './format';
 
 /**
  * What Bugun and Kunlik moliya print, in the ledger's words (money rules D17).
- * Every figure is read from `money`; the only subtraction here is the panel's
- * "boshqa" sub-line, Chiqim (naqd) less Mahsulot xaridi.
+ * Every figure is read from `money` or a named payload field; nothing is subtracted here.
  */
 
 export type Figure = { label: string; value: string; note: string };
@@ -39,14 +39,110 @@ export function financeTiles(money: DayMoney, portions: number): Figure[] {
   ];
 }
 
-/** The drawer panel's figures that are not a plain read of one field. */
-export function drawerFigures(money: DayMoney, purchasesTotal: number | string, waiterPayouts: number | string = 0) {
-  // Naqd Chiqim = Mahsulot xaridi + Ofitsiantlarga berildi (its own row) + boshqa.
-  const other = Number(money.chiqim.naqd) - Number(purchasesTotal) - Number(waiterPayouts);
+/**
+ * The drawer panel's figures that are not a plain read of one field. Chiqim (naqd) is shown as three
+ * indented rows that add up to it: Mahsulot xaridi and Boshqa, both sent by the server from the expense
+ * loop that builds the Naqd/Karta split, and Ofitsiantlarga berildi, the day's net waiter payouts that
+ * the ledger adds to naqd Chiqim (D16). Nothing is subtracted here; each row is signed as money out.
+ */
+export function drawerFigures(
+  money: DayMoney,
+  naqdParts: { cashOutNaqdIngredient: string; cashOutNaqdOther: string },
+  waiterPayouts: string,
+) {
   return {
-    kassa: formatMoney(money.kassa),
-    chiqimSub: `Mahsulot xaridi ${formatMoney(purchasesTotal)} · boshqa ${formatMoney(other)}`,
+    mahsulotXaridi: signedOut(naqdParts.cashOutNaqdIngredient),
+    ofitsiantlarga: signedOut(waiterPayouts),
+    boshqa: signedOut(naqdParts.cashOutNaqdOther),
     kartaKirim: formatMoney(money.kirim.karta),
     kartaChiqim: formatMoney(money.chiqim.karta),
   };
 }
+
+/**
+ * Money paid out, shown with a minus; zero is a plain `0`, never `-0`. A negative figure is money that
+ * came back (more payout taken back than paid): `+`, never a doubled minus.
+ */
+export function signedOut(value: string | number): string {
+  const n = Number(value);
+  if (n > 0) return `-${formatMoney(n)}`;
+  if (n < 0) return `+${formatMoney(-n)}`;
+  return formatMoney(n);
+}
+
+/** The Xizmat haqi row under the dish table: the waiters' money, not part of the food `Jami`. */
+export function xizmatRow(serviceLine: { qty: number; amount: string }): { label: string; sub: string; value: string } | null {
+  if (serviceLine.qty <= 0) return null;
+  return { label: 'Xizmat haqi', sub: `ofitsiantlarniki · ${serviceLine.qty} kishi`, value: formatMoney(serviceLine.amount) };
+}
+
+/** The Chegirma row between the dish `Jami` (gross food) and the Sotuv tile (net): read from the payload, on a discount day only. */
+export function chegirmaRow(discounts: string): { label: string; sub: string; value: string } | null {
+  if (!(Number(discounts) > 0)) return null;
+  return { label: 'Chegirma', sub: 'Sotuv = Ovqat jami − Chegirma', value: signedOut(discounts) };
+}
+
+export type XarajatWriteOffRow = { key: string; label: string; name: string; amount: string };
+export type XarajatExpense = FinanceDaily['operatingExpenses'][number];
+/** An Xarajat row at what it contributes. A same-day cancelled expense is one `cancelled` row at 0. */
+export type XarajatRow = {
+  id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
+  amount: string; cancelled: boolean;
+};
+/** An avans row at its full amount (Chiqim); `CANCELLED` when it was undone, which counts 0 in the block. */
+export type AvansRow = {
+  id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
+  amount: string; status: XarajatExpense['repayStatus'] | 'CANCELLED';
+};
+
+/**
+ * Kunlik moliya's Xarajat section. Every row is shown at the contribution the server computed for it
+ * (`operating`, lib/expense-contribution); nothing is recomputed here. The rows plus the write-off
+ * losses add up to `money.xarajat`. An avans is Chiqim, not Xarajat, so it goes to its own block; an
+ * expense and its undo row from the same day fold into one cancelled row at 0.
+ */
+export function xarajatSection(data: {
+  money: DayMoney;
+  operatingExpenses: XarajatExpense[];
+  writeOffs: WriteOffRow[];
+}): { rows: XarajatRow[]; writeOffRows: XarajatWriteOffRow[]; total: string; count: number; avansRows: AvansRow[]; avansTotal: string } {
+  const byId = new Map(data.operatingExpenses.map((e) => [e.id, e]));
+  // An undo row whose original is in the same list is folded into that original.
+  const foldedUndo = new Set(
+    data.operatingExpenses.filter((e) => e.status === 'REVERSAL' && e.reversedExpenseId && byId.has(e.reversedExpenseId)).map((e) => e.id),
+  );
+  const undoneToday = new Set(
+    data.operatingExpenses.filter((e) => e.status === 'REVERSAL' && e.reversedExpenseId && byId.has(e.reversedExpenseId)).map((e) => e.reversedExpenseId as string),
+  );
+  const rows: XarajatRow[] = [];
+  const avansRows: AvansRow[] = [];
+  let avansTotal = 0;
+  for (const e of data.operatingExpenses) {
+    if (foldedUndo.has(e.id) && !e.isAvans) continue;
+    const base = { id: e.id, reason: e.reason, occurredAt: e.occurredAt, categoryName: e.categoryName, paymentMethod: e.paymentMethod };
+    if (e.isAvans) {
+      if (foldedUndo.has(e.id)) continue;
+      // Undone avans: `CANCELLED`. It counts in the block only when its undo is on a later day (the money did leave today).
+      const cancelled = e.status !== 'ACTIVE';
+      const counts = e.status === 'ACTIVE' || (e.status === 'REVERSED' && !undoneToday.has(e.id));
+      if (counts) avansTotal += Number(e.amount);
+      avansRows.push({ ...base, amount: e.status === 'REVERSAL' ? '0' : e.amount, status: cancelled ? 'CANCELLED' : e.repayStatus });
+      continue;
+    }
+    if (undoneToday.has(e.id)) rows.push({ ...base, amount: '0', cancelled: true });
+    else rows.push({ ...base, amount: e.operating, cancelled: false });
+  }
+  const writeOffRows = data.writeOffs.map((w) => ({
+    key: `${w.kind}-${w.id}`,
+    label: w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz',
+    name: w.name,
+    amount: w.amount,
+  }));
+  return { rows, writeOffRows, total: data.money.xarajat, count: rows.length + writeOffRows.length, avansRows, avansTotal: String(avansTotal) };
+}
+
+/**
+ * Kunlik moliya's dish table head. The last column is a dish's own margin (revenue less tan narx):
+ * Ustama. Foyda is the day's profit (Sotuv - Tan narx - Xarajat) and stays on the tile.
+ */
+export const MEAL_TABLE_HEAD = ['Ovqat / Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama'] as const;

@@ -3,6 +3,18 @@ import type { DailyLedger, DayMoney } from './reports';
 
 export type { DailyLedger, DayMoney };
 
+/** A nasiya or an avans written off on the day: a loss of that day (money rules D14). */
+export type WriteOffRow = {
+  kind: 'NASIYA' | 'AVANS';
+  id: string;
+  /** The debtor, or what the avans was for. */
+  name: string;
+  reason: string;
+  amount: string;
+  writtenOffAt: string;
+  writtenOffByName: string | null;
+};
+
 export type FinanceDaily = {
   date: string;
   /** The day in the ledger's words (money rules §3.9). Every figure on Bugun and Kunlik moliya is read from here. */
@@ -35,7 +47,10 @@ export type FinanceDaily = {
     expensesNet: string;
     operatingExpense: string;
     pendingRepayable: string;
-    // Cash that actually left the till today (drives "Jami ketgan" + drawer).
+    /** Naqd Chiqim from ingredient-category rows (Mahsulot xaridi), net of a same-day undo; with `cashOutNaqdOther` it is `money.chiqim.naqd`. */
+    cashOutNaqdIngredient: string;
+    cashOutNaqdOther: string;
+    // Cash that actually left the till today (Chiqim; its naqd part drives Kassa).
     cashOut: string;
     totalOut: string;
   };
@@ -109,12 +124,24 @@ export type FinanceDaily = {
     repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
     paymentMethod: 'CASH' | 'CARD';
+    /** The row an undo row takes back. */
+    reversedExpenseId: string | null;
+    /** What this row contributes to Xarajat (the server's per-row rule; 0 for an avans, -amount for an undo of an ordinary expense). */
+    operating: string;
+    /** The row is an avans, or the undo of one: it is Chiqim, never Xarajat. */
+    isAvans: boolean;
   }>;
   operatingExpensesTotal: {
     count: number;
     gross: string;
     operating: string;
   };
+  /**
+   * The day's write-off losses, one row each: the same rows (and amounts) the ledger counts into
+   * `money.xarajat` (write-off.service lossesForRange). `operating` of the expense rows plus these
+   * amounts is Xarajat.
+   */
+  writeOffs: WriteOffRow[];
   ingredientPurchases: Array<{
     id: string;
     occurredAt: string;

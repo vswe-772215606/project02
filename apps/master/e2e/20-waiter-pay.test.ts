@@ -292,4 +292,35 @@ describe("Chiqimlar' Chiqim (D17)", () => {
     expect(admin.ledger.lines.waiterPayouts).toHaveLength(1);
     expect(admin.ledger.lines.waiterPayouts[0]).toMatchObject({ waiterName: 'Aziz', amount: '5000' });
   });
+
+  it("[D16][D17] Kunlik moliya's three parts of naqd Chiqim add up: Mahsulot xaridi + Ofitsiantlarga berildi + Boshqa", async () => {
+    // 2026-11-03: a Keldi of osh paid 30 000 naqd, a plain 12 000 naqd expense, 8 000 paid to Aziz.
+    // Chiqim (naqd) = 30 000 + 8 000 + 12 000 = 50 000. Boshqa is built from expense rows only, so it holds
+    // the 12 000 and never the payout.
+    await clock('2026-11-03T10:00');
+    expect((await w.admin.call('POST', `/api/stock/${w.items.osh}/restock`, { qty: 2, paidUzs: 30000 })).status).toBe(201);
+    expect((await w.admin.call('POST', '/api/expenses', { amount: 12000, reason: 'Gaz', occurredAt: at('2026-11-03T10:30').toISOString() })).status).toBe(201);
+    expect((await pay({ waiterId: w.waiterIds.w1, amount: 8000 })).status).toBe(201);
+    const d = await w.admin.get('/api/finance/daily?date=2026-11-03');
+    const parts = {
+      mahsulotXaridi: n(d.outflow.cashOutNaqdIngredient),
+      ofitsiantlarga: n(d.ledger.outflow.waiterPayouts),
+      boshqa: n(d.outflow.cashOutNaqdOther),
+    };
+    expect(parts, JSON.stringify(d.outflow)).toEqual({ mahsulotXaridi: 30000, ofitsiantlarga: 8000, boshqa: 12000 });
+    expect(parts.mahsulotXaridi + parts.ofitsiantlarga + parts.boshqa).toBe(n(d.money.chiqim.naqd));
+    expect(n(d.money.chiqim.naqd)).toBe(50000);
+  });
+
+  it('[D16] on a day whose net payout is negative the three parts still add up to naqd Chiqim', async () => {
+    // 2026-11-04: a 20 000 naqd expense and 6 000 taken back from Aziz. Chiqim (naqd) = 0 + (-6 000) + 20 000 = 14 000.
+    await clock('2026-11-04T10:00');
+    expect((await w.admin.call('POST', '/api/expenses', { amount: 20000, reason: 'Svet', occurredAt: at('2026-11-04T09:30').toISOString() })).status).toBe(201);
+    expect((await pay({ waiterId: w.waiterIds.w1, amount: -6000, note: 'Qaytardi' })).status).toBe(201);
+    const d = await w.admin.get('/api/finance/daily?date=2026-11-04');
+    const parts = [n(d.outflow.cashOutNaqdIngredient), n(d.ledger.outflow.waiterPayouts), n(d.outflow.cashOutNaqdOther)];
+    expect(parts).toEqual([0, -6000, 20000]);
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(n(d.money.chiqim.naqd));
+    expect(n(d.money.chiqim.naqd)).toBe(14000);
+  });
 });

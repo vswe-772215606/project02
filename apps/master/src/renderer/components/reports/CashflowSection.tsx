@@ -1,70 +1,50 @@
 import { Wallet } from 'lucide-react';
 import type { DailyReport } from '@/api/reports';
 import { FieldLabel } from '@/components/blocks';
-import { formatMoney } from '@/lib/format';
-import { Row, Section, toneClass } from './report-helpers';
+import { cashflowView, rowValue, type RowSpec } from '@/lib/report-day-view';
+import { Row, Section, toneClass, type Tone } from './report-helpers';
 import { cn } from '@/lib/utils';
 
+const ROW_TONE: Partial<Record<NonNullable<RowSpec['tone']>, Tone>> = { muted: 'muted', good: 'good', danger: 'danger' };
+
+/**
+ * Kirim va chiqim. Kirim and Chiqim are split Naqd / Karta; Kassa is the drawer's cash alone and
+ * Karta has its own strip (money rules D9, D17). Every figure is read from the day ledger's `money`.
+ */
 export function CashflowSection({ report }: { report: DailyReport }) {
-  // Canonical drawer movement = realCashIn − cashOut (cashOut excludes cross-day
-  // reversals). Using report.expenses.net (gross − ALL reversals) here was the
-  // bug that inflated the drawer. See docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md.
-  const drawerDelta = BigInt(report.results.cashflowBasedNet || '0');
-  const drawerTone = drawerDelta > 0n ? 'good' : drawerDelta < 0n ? 'danger' : 'neutral';
+  const v = cashflowView(report);
+  const spec = (r: RowSpec) => (
+    <Row
+      key={r.label}
+      label={r.label}
+      value={rowValue(r)}
+      bold={r.emphasis === 'bold'}
+      tone={r.tone === 'good' && Number(r.value) <= 0 ? 'muted' : r.tone ? ROW_TONE[r.tone] : undefined}
+    />
+  );
 
   return (
-    <Section title="Pul oqimi">
+    <Section title="Kirim va chiqim">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
         <div>
           <FieldLabel className="mb-1">Kirim</FieldLabel>
-          <Row label="Naqd (buyurtmalardan)" value={formatMoney(report.cashflow.orderCash)} />
-          <Row label="Karta (buyurtmalardan)" value={formatMoney(report.cashflow.orderCard)} />
-          <Row
-            label="Qarz qaytimi (naqd)"
-            value={formatMoney(report.cashflow.debtRepaymentsCash)}
-            tone={Number(report.cashflow.debtRepaymentsCash) > 0 ? 'good' : 'muted'}
-          />
-          <Row
-            label="Qarz qaytimi (karta)"
-            value={formatMoney(report.cashflow.debtRepaymentsCard)}
-            tone={Number(report.cashflow.debtRepaymentsCard) > 0 ? 'good' : 'muted'}
-          />
-          {Number(report.cashflow.expenseReturns) > 0 && (
-            <Row
-              label="Avans qaytimi"
-              value={formatMoney(report.cashflow.expenseReturns)}
-              tone="good"
-            />
-          )}
-          <Row
-            label="Jami kelgan pul"
-            value={formatMoney(report.cashflow.realCashIn)}
-            bold
-          />
+          {v.kirim.map(spec)}
         </div>
         <div>
           <FieldLabel className="mb-1">Chiqim</FieldLabel>
-          <Row label="Kiritilgan chiqim" value={formatMoney(report.checks.expenses.recordedExpense)} />
-          <Row
-            label="Bekor qilingan (shu kun)"
-            value={formatMoney(report.checks.expenses.sameDayReversalAmount)}
-            tone={Number(report.checks.expenses.sameDayReversalAmount) > 0 ? 'warning' : 'muted'}
-          />
-          <Row label="Ofitsiantlarga berildi" value={formatMoney(report.ledger.outflow.waiterPayouts)} />
-          <Row label="Jami ketgan pul" value={formatMoney(report.cashflow.cashOut)} bold />
+          {v.chiqim.map(spec)}
+          <div className="pt-1.5 text-[13px] text-muted-foreground">{v.chiqimNote}</div>
         </div>
       </div>
 
       <div className="mt-4 flex items-center justify-between bg-field-raised px-4 py-3">
         <FieldLabel className="flex items-center gap-2">
           <Wallet className="h-3.5 w-3.5" />
-          Kassa o&apos;zgarishi
+          {v.kassa.label}
         </FieldLabel>
-        <div className={cn('text-lg font-semibold tabular-nums', toneClass(drawerTone))}>
-          {drawerDelta >= 0n ? '+' : '-'}
-          {formatMoney((drawerDelta < 0n ? -drawerDelta : drawerDelta).toString())}
-        </div>
+        <div className={cn('text-lg font-semibold tabular-nums', toneClass(v.kassa.tone))}>{v.kassa.value}</div>
       </div>
+      <div className="mt-1 bg-field-raised px-4 py-2 text-[13px] tabular-nums text-muted-foreground">{v.karta}</div>
     </Section>
   );
 }

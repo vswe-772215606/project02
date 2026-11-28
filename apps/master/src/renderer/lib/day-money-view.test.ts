@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { bugunFigures, drawerFigures, financeTiles, signedKassa } from './day-money-view';
+import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow, type XarajatExpense } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -46,24 +46,139 @@ describe('financeTiles', () => {
 });
 
 describe('drawerFigures', () => {
-  it('splits naqd Chiqim into Mahsulot xaridi and the rest, and keeps Karta out of Kassa', () => {
-    // 170 000 naqd Chiqim = Mahsulot xaridi 80 000 + boshqa 90 000.
-    const f = drawerFigures(day, 80000);
-    expect(f.chiqimSub).toBe(`Mahsulot xaridi 80${NB}000 · boshqa 90${NB}000`);
-    expect(f.kassa).toBe(`-40${NB}000`);
+  it('shows the server-sent parts of naqd Chiqim, which add up to it, and keeps Karta out of Kassa', () => {
+    // 170 000 naqd Chiqim = Mahsulot xaridi 80 000 + Ofitsiantlarga berildi 0 + Boshqa 90 000.
+    const f = drawerFigures(day, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '90000' }, '0');
+    expect({ a: f.mahsulotXaridi, p: f.ofitsiantlarga, b: f.boshqa }).toEqual({ a: `-80${NB}000`, p: '0', b: `-90${NB}000` });
+    expect(80000 + 0 + 90000).toBe(Number(day.chiqim.naqd));
     expect(f.kartaKirim).toBe(`50${NB}000`);
     expect(f.kartaChiqim).toBe('0');
+    expect('kassa' in f).toBe(false);
+  });
+  it('does not derive Boshqa from a stock-entry figure: a Keldi undone the same day leaves Mahsulot xaridi 0 and Boshqa the whole naqd', () => {
+    const f = drawerFigures({ ...day, chiqim: { naqd: '30000', karta: '0', jami: '30000' } }, { cashOutNaqdIngredient: '0', cashOutNaqdOther: '30000' }, '0');
+    expect({ a: f.mahsulotXaridi, b: f.boshqa }).toEqual({ a: '0', b: `-30${NB}000` });
+  });
+});
+
+describe('signedOut', () => {
+  it('puts a minus before money paid out, and prints a quiet day as 0, never -0', () => {
+    expect([signedOut('170000'), signedOut('0'), signedOut(0)]).toEqual([`-170${NB}000`, '0', '0']);
+  });
+  it('prints money that came back (a negative out) with +, never a doubled minus', () => {
+    expect(signedOut('-20000')).toBe(`+20${NB}000`);
+  });
+});
+
+describe('xizmatRow', () => {
+  it("is the waiters' money under a short name, with the count in the sub-line; none without Xizmat haqi", () => {
+    expect(xizmatRow({ qty: 5, amount: '25000' })).toEqual({ label: 'Xizmat haqi', sub: 'ofitsiantlarniki · 5 kishi', value: `25${NB}000` });
+    expect(xizmatRow({ qty: 0, amount: '0' })).toBeNull();
+  });
+});
+
+describe('chegirmaRow', () => {
+  it('reads the payload discount so Ovqat jami - Chegirma = Sotuv; no row without a discount', () => {
+    // 171 000 Ovqat jami - 6 000 Chegirma = 165 000 Sotuv (the day above).
+    expect(chegirmaRow('6000')).toEqual({ label: 'Chegirma', sub: 'Sotuv = Ovqat jami − Chegirma', value: `-6${NB}000` });
+    expect(171000 - 6000).toBe(Number(day.sotuv));
+    expect(chegirmaRow('0')).toBeNull();
+  });
+});
+
+describe('xarajatSection', () => {
+  const wo = (kind: 'AVANS' | 'NASIYA', id: string, name: string, amount: string) =>
+    ({ kind, id, name, reason: 'Topilmadi', amount, writtenOffAt: '2026-10-01T08:00:00.000Z', writtenOffByName: 'Admin' });
+  let seq = 0;
+  const exp = (o: Partial<XarajatExpense> & { amount: string; operating: string }): XarajatExpense => ({
+    id: `e${++seq}`, occurredAt: '2026-10-01T05:00:00.000Z', reason: 'Sabab', categoryName: 'Operatsion',
+    repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE', paymentMethod: 'CASH',
+    isAvans: false, reversedExpenseId: null, ...o,
+  });
+  const sum = (xs: Array<string | number>) => xs.reduce<number>((a, x) => a + Number(x), 0);
+
+  it('the walkthrough write-off day: one expense row 30 000 plus the nasiya loss 100 000 add up to Xarajat 130 000', () => {
+    const s = xarajatSection({
+      money: { ...day, xarajat: '130000' },
+      operatingExpenses: [exp({ amount: '30000', operating: '30000' })],
+      writeOffs: [wo('NASIYA', 'd1', 'Karim aka', '100000')],
+    });
+    expect(s.writeOffRows).toEqual([
+      { key: 'NASIYA-d1', label: 'Hisobdan chiqarilgan qarz', name: 'Karim aka', amount: '100000' },
+    ]);
+    expect(s.total).toBe('130000');
+    expect(s.count).toBe(2);
+    expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(Number(s.total));
+  });
+
+  it('an avans given and written off the same day: one loss row, the avans row stays in its block and adds nothing to Xarajat', () => {
+    const avans = exp({ id: 'av', reason: 'Oshpazga avans', amount: '200000', operating: '0', repayable: true, repayStatus: 'WRITTEN_OFF', isAvans: true });
+    const s = xarajatSection({
+      money: { ...day, xarajat: '230000' },
+      operatingExpenses: [exp({ amount: '30000', operating: '30000' }), avans],
+      writeOffs: [wo('AVANS', 'av', 'Oshpazga avans', '200000')],
+    });
+    expect(s.rows.map((r) => r.id)).toHaveLength(1);
+    expect(s.writeOffRows.map((r) => r.amount)).toEqual(['200000']);
+    expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(230000);
+    expect(s.avansRows).toEqual([expect.objectContaining({ id: 'av', amount: '200000', status: 'WRITTEN_OFF' })]);
+    expect(s.avansTotal).toBe('200000');
+    expect(s.count).toBe(2);
+  });
+
+  it('an avans cancelled the same day is one Bekor qilingan row in the avans block and counts 0 in its total', () => {
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
+    const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, reversedExpenseId: 'a' });
+    const s = xarajatSection({ money: { ...day, xarajat: '0' }, operatingExpenses: [a, ar], writeOffs: [] });
+    expect(s.rows).toEqual([]);
+    expect(s.avansRows.map((r) => [r.id, r.status])).toEqual([['a', 'CANCELLED']]);
+    expect(s.avansTotal).toBe('0');
+  });
+
+  it('a same-day cancelled expense is one struck row contributing 0; the sum still equals Xarajat', () => {
+    const e = exp({ id: 'x', reason: 'Taksi', amount: '20000', operating: '20000', status: 'REVERSED' });
+    const er = exp({ id: 'xr', reason: 'REVERSAL: Taksi', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'x' });
+    const gaz = exp({ id: 'g', reason: 'Gaz', amount: '30000', operating: '30000' });
+    const s = xarajatSection({ money: { ...day, xarajat: '30000' }, operatingExpenses: [e, er, gaz], writeOffs: [] });
+    expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['x', '0', true], ['g', '30000', false]]);
+    expect(s.count).toBe(2);
+    expect(sum(s.rows.map((r) => r.amount))).toBe(30000);
+  });
+
+  it("an undo of an earlier day's expense is shown at its own contribution (-amount), not hidden", () => {
+    const er = exp({ id: 'xr', amount: '20000', operating: '-20000', status: 'REVERSAL', reversedExpenseId: 'old' });
+    const s = xarajatSection({ money: { ...day, xarajat: '-20000' }, operatingExpenses: [er], writeOffs: [] });
+    expect(s.rows.map((r) => [r.id, r.amount, r.cancelled])).toEqual([['xr', '-20000', false]]);
+  });
+
+  it('a day with nothing has no rows and no avans block', () => {
+    expect(xarajatSection({ money: day, operatingExpenses: [], writeOffs: [] })).toEqual({
+      rows: [], writeOffRows: [], total: '40000', count: 0, avansRows: [], avansTotal: '0',
+    });
+  });
+});
+
+describe('MEAL_TABLE_HEAD', () => {
+  it("names the per-dish margin Ustama; Foyda stays the day's profit tile", () => {
+    expect(MEAL_TABLE_HEAD).toEqual(['Ovqat / Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama']);
+    expect(MEAL_TABLE_HEAD).not.toContain('Foyda');
   });
 });
 
 describe('drawerFigures with waiter payouts', () => {
-  // 215 000 naqd Chiqim = Mahsulot xaridi 80 000 + Ofitsiantlarga berildi 45 000 + boshqa 90 000.
-  it('keeps the three parts of naqd Chiqim adding up', () => {
+  // 215 000 naqd Chiqim = Mahsulot xaridi 80 000 + Ofitsiantlarga berildi 45 000 + Boshqa 90 000.
+  it('shows the payout as its own part of naqd Chiqim, read from the payload, and the three parts add up', () => {
     const paid: DayMoney = { ...day, chiqim: { naqd: '215000', karta: '0', jami: '215000' }, kassa: '-85000' };
-    expect(drawerFigures(paid, 80000, 45000).chiqimSub).toBe(`Mahsulot xaridi 80${NB}000 · boshqa 90${NB}000`);
+    const f = drawerFigures(paid, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '90000' }, '45000');
+    expect({ a: f.mahsulotXaridi, p: f.ofitsiantlarga, b: f.boshqa }).toEqual({ a: `-80${NB}000`, p: `-45${NB}000`, b: `-90${NB}000` });
+    expect(80000 + 45000 + 90000).toBe(Number(paid.chiqim.naqd));
   });
-  it('without payouts nothing changes', () => {
-    expect(drawerFigures(day, 80000).chiqimSub).toBe(`Mahsulot xaridi 80${NB}000 · boshqa 90${NB}000`);
+  it('a day whose net payout is negative reads as money coming back, never a doubled minus', () => {
+    // 150 000 naqd Chiqim = 80 000 + (-20 000 taken back) + 90 000.
+    const back: DayMoney = { ...day, chiqim: { naqd: '150000', karta: '0', jami: '150000' }, kassa: '-20000' };
+    const f = drawerFigures(back, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '90000' }, '-20000');
+    expect(f.ofitsiantlarga).toBe(`+20${NB}000`);
+    expect(f.ofitsiantlarga).not.toContain('--');
+    expect(80000 - 20000 + 90000).toBe(Number(back.chiqim.naqd));
   });
 });
-

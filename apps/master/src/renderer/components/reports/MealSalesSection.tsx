@@ -42,7 +42,7 @@ export function MealSalesSection({ report }: { report: DailyReport }) {
     },
     {
       key: 'gross',
-      header: 'Sotuv',
+      header: 'Ovqat jami',
       align: 'right',
       cell: (row) => <RowMoney>{formatMoney(row.grossSales)}</RowMoney>,
     },
@@ -67,7 +67,7 @@ export function MealSalesSection({ report }: { report: DailyReport }) {
           <Totaled label="Taom turlari" value={`${report.mealSales.length} ta`} />
           <Totaled label="Jami sotilgan" value={`${totals.qty} dona`} />
           <Totaled label="Buyurtmalarda" value={`${totals.ordersCount} ta`} />
-          <Totaled label="Jami sotuv" value={formatMoney(totals.gross)} bold />
+          <Totaled label="Ovqat jami" value={formatMoney(totals.gross)} bold />
         </div>
       )}
     </Section>

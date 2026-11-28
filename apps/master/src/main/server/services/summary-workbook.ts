@@ -1,5 +1,6 @@
 import type { Worksheet } from 'exceljs';
 import type { DayMoney } from '../lib/day-money';
+import { formatDayKeyUZ } from '../lib/format';
 
 /**
  * The /excel workbook of the Telegram bot, built from `reportsService.summary()` (money rules D9,
@@ -20,10 +21,12 @@ export type WorkbookSummary = {
   to: string;
   incomes: {
     byMenuCategory: Array<{ categoryName: string; qty: number; revenue: string; cogs: string; profit: string }>;
-    totals: { qty: number; revenue: string; cogs: string };
+    /** `profit` is the Ustama of the rows above, the server's own total (it can differ from the rows' sum by rounding). */
+    totals: { qty: number; revenue: string; cogs: string; profit: string };
   };
   pnl: { expensesByCategory: Array<{ categoryName: string; amount: string }>; grossRevenue: string; discount: string };
-  cash: { expensesByCategory: Array<{ categoryName: string; amount: string }> };
+  /** The Chiqim line's breakdown; adds up to `money.chiqim.jami` with `waiterPayouts`. */
+  chiqimByCategory: Array<{ categoryName: string; amount: string }>;
   /** What waiters were paid in the period: naqd Chiqim beside the expense categories (D16). */
   waiterPayouts: string;
   money: DayMoney;
@@ -53,7 +56,7 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   };
 
   // 1) Sotuv — by menu category
-  const sotuv = sheetOf('Sotuv', [28, 8, 16, 16, 22], ['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Foyda (chegirmagacha)']);
+  const sotuv = sheetOf('Sotuv', [28, 8, 16, 16, 22], ['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama (chegirmagacha)']);
   const addSotuvRow = (label: string, qty: number, revenue: string, cogs: string, profit: string, isBold = false) => {
     const row = sotuv.addRow([label, qty, num(revenue), num(cogs), num(profit)]);
     for (const c of [3, 4, 5]) row.getCell(c).numFmt = SOM_NUM_FMT;
@@ -61,8 +64,10 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   };
   for (const r of report.incomes.byMenuCategory) addSotuvRow(r.categoryName, r.qty, r.revenue, r.cogs, r.profit);
   const t = report.incomes.totals;
-  // The category rows carry their own profit; the total's is the same difference, in whole so'm.
-  addSotuvRow('JAMI', t.qty, t.revenue, t.cogs, (BigInt(t.revenue) - BigInt(t.cogs)).toString(), true);
+  // The server's total, read as it is: it is rounded once from the unrounded cost, so it can differ by
+  // a so'm from Ovqat jami - Tan narx as printed (the cost can end in .5). The cell says so.
+  addSotuvRow('JAMI', t.qty, t.revenue, t.cogs, t.profit, true);
+  sotuv.lastRow!.getCell(5).note = "Yaxlitlash: umumiy ustama yaxlitlanmagan tan narxdan hisoblangan, shuning uchun 'Ovqat jami - Tan narx' dan 1 so'mga farq qilishi mumkin.";
 
   // 2) Xarajat — operating expense and the Foyda line
   const xarajat = sheetOf('Xarajat', [30, 18], ['Kategoriya', 'Summa']);
@@ -81,7 +86,8 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   money(kc, 'Kirim (karta)', m.kirim.karta);
   money(kc, 'Kirim', m.kirim.jami, { bold: true });
   kc.addRow([]);
-  for (const r of report.cash.expensesByCategory) money(kc, r.categoryName, r.amount);
+  kc.addRow(['Chiqim turkumlari']).font = bold;
+  for (const r of report.chiqimByCategory) money(kc, r.categoryName, r.amount);
   // The categories and this row add up to Chiqim.
   if (num(report.waiterPayouts) !== 0) money(kc, 'Ofitsiantlarga berildi', report.waiterPayouts);
   money(kc, 'Chiqim (naqd)', m.chiqim.naqd);
@@ -92,8 +98,8 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
 
   // 4) Yakun
   const yakun = sheetOf('Yakun', [30, 18], ["Ko'rsatkich", 'Summa']);
-  yakun.addRow(['Davr boshi', report.from]);
-  yakun.addRow(['Davr oxiri', report.to]);
+  yakun.addRow(['Davr boshi', formatDayKeyUZ(report.from)]);
+  yakun.addRow(['Davr oxiri', formatDayKeyUZ(report.to)]);
   money(yakun, 'Sotuv', m.sotuv);
   money(yakun, 'Xizmat haqi', m.xizmatHaqi);
   money(yakun, 'Tan narx', m.tanNarx);

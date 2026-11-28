@@ -1,36 +1,19 @@
+import type { DayMoney } from '@/api/reports';
 import { MoneyField, Seam } from '@/components/blocks';
-import { formatMoney } from '@/lib/format';
-
-type PnlSummaryTilesProps = {
-  /** = netSales — same canonical field the detail sections below prove. */
-  revenue: string;
-  cogs: string;
-  operatingExpense: string;
-  profit: string;
-};
+import { pnlTiles } from '@/lib/report-day-view';
 
 /**
- * The headline P&L figures, led at the top of the report.
+ * The headline figures, led at the top of the report: Sotuv, Tan narx, Xarajat, Foyda.
  *
- * The daily and the Umumiy (range) tabs share the exact same `pnl` shape
- * server-side (`{ revenue, cogs, operatingExpense, profit }`), so one tile
- * row serves both. Values are pass-through display of fields the server
- * already computed — `GrandSummarySection` (daily) and the P&L card
- * (Umumiy) below derive from the same source and must always agree; this
- * component performs no arithmetic of its own.
+ * The Kunlik and Umumiy tabs both carry the ledger's `money`, so one tile row serves both. Every
+ * value is read from it; this component performs no arithmetic (money rules D17).
  */
-export function PnlSummaryTiles({ revenue, cogs, operatingExpense, profit }: PnlSummaryTilesProps) {
+export function PnlSummaryTiles({ money }: { money: DayMoney }) {
   return (
     <Seam direction="row" wrap className="content-start">
-      <MoneyField label="Sof savdo" value={formatMoney(revenue)} unit="so'm" />
-      <MoneyField label="Tan narx" value={formatMoney(cogs)} unit="so'm" />
-      <MoneyField label="Operatsion" value={formatMoney(operatingExpense)} unit="so'm" />
-      <MoneyField
-        label="Sof foyda"
-        value={formatMoney(profit)}
-        unit="so'm"
-        note="Sotuv − tan narxi − chiqim"
-      />
+      {pnlTiles(money).map((t) => (
+        <MoneyField key={t.label} label={t.label} value={t.value} unit="so'm" note={t.note} />
+      ))}
     </Seam>
   );
 }

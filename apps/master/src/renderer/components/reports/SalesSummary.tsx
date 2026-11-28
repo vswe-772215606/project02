@@ -17,26 +17,26 @@ export function SalesSummary({ report }: { report: DailyReport }) {
         icon={ShoppingBag}
       />
       <StatTile
-        label="Yalpi sotuv"
+        label="Ovqat jami"
         value={formatMoney(report.sales.grossSales)}
         hint={`Chegirma: ${formatMoney(report.sales.discounts)}`}
         icon={Receipt}
       />
       <StatTile
-        label="Sof sotuv"
-        value={formatMoney(report.sales.netSales)}
+        label="Sotuv"
+        value={formatMoney(report.ledger.money.sotuv)}
         hint="Xizmat haqisiz"
         icon={Banknote}
       />
       <StatTile
         label="Xizmat haqi"
-        value={formatMoney(report.sales.serviceCharge)}
-        hint="Ofitsiantlarga"
+        value={formatMoney(report.ledger.money.xizmatHaqi)}
+        hint="Ofitsiantlarniki"
         icon={Sparkles}
-        tone={Number(report.sales.serviceCharge) > 0 ? 'good' : 'neutral'}
+        tone={Number(report.ledger.money.xizmatHaqi) > 0 ? 'good' : 'neutral'}
       />
       <StatTile
-        label="Qarzga sotildi"
+        label="Nasiyaga sotildi"
         value={formatMoney(report.sales.debtSales)}
         hint={`Chek: ${formatMoney(report.checks.salesVsPayments.billedTotal)}`}
         icon={HandCoins}

@@ -117,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod'>;
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'reversedExpenseId'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -138,21 +138,25 @@ const expensesReversal = sum(operatingExpensesReversals.map((e) => e.amount));
 const expensesSameDayReversal = expensesReversal;
 const operatingExpenseNet = expensesGross - expensesReversal;
 const pendingRepayable = 200000; // x-10, still fully outstanding
-
 // Waiter payouts today (naqd Chiqim, never Xarajat): Botir paid 50 000, Aziza gave 10 000 back.
 const waiterPayoutRows: DailyLedger['lines']['waiterPayouts'] = [
   { id: 'wp-1', waiterId: 'u-waiter-botir', waiterName: 'Botir Nazarov', amount: '50000', note: 'Avans', paidAt: hoursAgo(3) },
   { id: 'wp-2', waiterId: 'u-waiter-aziza', waiterName: 'Aziza Karimova', amount: '-10000', note: 'Qaytarib oldi', paidAt: hoursAgo(1) },
 ];
 const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
-// One nasiya written off today: a loss of today, Xarajat (inside operatingExpense), no cash moves.
-const writeOffRows: DailyLedger['lines']['writeOffs'] = [
+// Today's write-offs, each a loss of today (money rules D14) booked in Xarajat: one avans, one nasiya.
+// No cash moves today (the avans left the till when it was given, the nasiya never came in), so Chiqim,
+// Kassa and cashOut do not change. The same rows are the ledger's `lines.writeOffs` and the panel's `writeOffs`.
+const writeOffs: FinanceDaily['writeOffs'] = [
+  { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
   { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
 ];
-const debtWriteOffsToday = sum(writeOffRows.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
-const avansWriteOffsToday = sum(writeOffRows.filter((r) => r.kind === 'AVANS').map((r) => r.amount));
-// Xarajat of the day: the expense rows' operating figure plus today's write-off losses.
-const xarajatToday = operatingExpenseNet + debtWriteOffsToday + avansWriteOffsToday;
+const writeOffLoss = sum(writeOffs.map((w) => w.amount));
+const debtWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
+const avansWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'AVANS').map((r) => r.amount));
+// Xarajat as the ledger counts it (lib/expense-contribution): the expense rows less the avans still
+// waiting to come back (x-10 is cash out, not Xarajat), plus the day's write-off losses. Payouts never.
+const xarajatToday = operatingExpenseNet - pendingRepayable + writeOffLoss;
 
 const purchasesTotal = 100000; // matches stock.ts's se-13 restock — today's only ingredient buy
 const purchasesCount = 1;
@@ -164,7 +168,11 @@ const expenseReturns = 40000;
 
 const cashOutKarta = sum(operatingExpensesActive.filter((e) => methodOf(e.id) === 'CARD').map((e) => e.amount))
   - sum(operatingExpensesReversals.filter((e) => methodOf(e.id.replace(/r$/, '')) === 'CARD').map((e) => e.amount));
-const cashOutNaqd = cashOut - cashOutKarta;
+// The three parts of naqd Chiqim, as the server sends them: the Keldi purchase (ingredient category, paid
+// in cash), the other expense rows paid in cash (expense loop only, no payouts), and the net payouts.
+const cashOutNaqdIngredient = purchasesTotal;
+const cashOutNaqdOther = operatingExpenseNet - cashOutKarta;
+const cashOutNaqd = cashOutNaqdIngredient + cashOutNaqdOther + waiterPayoutsTotal;
 
 const totalIn = sum([orderCash, orderCard, debtRepaidCash, debtRepaidCard, expenseReturns]);
 const totalOut = sum([purchasesTotal, operatingExpenseNet, waiterPayoutsTotal]);
@@ -302,6 +310,11 @@ export function syntheticDayNumbers(dateKey: string): SyntheticDayNumbers {
   };
 }
 
+/** The day in the ledger's words for any date: today's own ledger, or the synthetic day's top-line numbers. */
+export function moneyOfDay(dateKey: string): DayMoney {
+  return isToday(dateKey) ? todayMoney : thinMoney(syntheticDayNumbers(dateKey));
+}
+
 function thinMoney(d: SyntheticDayNumbers): DayMoney {
   return moneyWords({
     sotuv: d.net, xizmat: d.service, tanNarx: d.cogs, xarajat: d.operating, foyda: d.net - d.cogs - d.operating,
@@ -398,7 +411,7 @@ export function buildDailyLedger(date: string): DailyLedger {
       mealSales: ledgerMealSales,
       debtRepayments,
       waiterPayouts: waiterPayoutRows,
-      writeOffs: writeOffRows,
+      writeOffs,
     },
   };
 }
@@ -424,6 +437,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
       totalIn: String(d.cash + d.card + d.debtRepay + d.expenseReturn),
     },
     outflow: {
+      cashOutNaqdIngredient: '0', cashOutNaqdOther: money.chiqim.naqd,
       purchasesTotal: '0', purchasesCount: 0, expensesGross: String(d.operating), expensesReversal: '0',
       expensesSameDayReversal: '0', expensesNet: String(d.operating), operatingExpense: String(d.operating),
       pendingRepayable: '0', cashOut: String(d.operating), totalOut: String(d.operating),
@@ -437,6 +451,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
     mealSalesTotal: { qty: 0, revenue: '0', cogs: '0', profit: '0' },
     operatingExpenses: [],
     operatingExpensesTotal: { count: 0, gross: String(d.operating), operating: String(d.operating) },
+    writeOffs: [],
     ingredientPurchases: [],
     ingredientPurchasesTotal: { count: 0, amount: '0' },
     debtToday: {
@@ -472,6 +487,9 @@ function buildFinanceDaily(date: string): FinanceDaily {
       totalIn: String(totalIn),
     },
     outflow: {
+      // The Keldi purchase (paid in cash) is the ingredient share of naqd Chiqim; the rest is the other cash expenses.
+      cashOutNaqdIngredient: String(cashOutNaqdIngredient),
+      cashOutNaqdOther: String(cashOutNaqdOther),
       purchasesTotal: String(purchasesTotal),
       purchasesCount,
       expensesGross: String(expensesGross),
@@ -534,12 +552,20 @@ function buildFinanceDaily(date: string): FinanceDaily {
       cogs: String(foodSalesTotal.cogs),
       profit: String(foodSalesTotal.profit),
     },
-    operatingExpenses: operatingExpenses.map((e) => ({ ...e, paymentMethod: methodOf(e.id.replace(/r$/, '')) })),
+    operatingExpenses: operatingExpenses.map((e) => ({
+      ...e,
+      paymentMethod: methodOf(e.id.replace(/r$/, '')),
+      reversedExpenseId: e.status === 'REVERSAL' ? e.id.replace(/r$/, '') : null,
+      // The server's per-row contribution: an avans 0, an undo -amount, the rest +amount (x-15 and x-15r cancel).
+      operating: e.repayable ? '0' : e.status === 'REVERSAL' ? `-${e.amount}` : e.amount,
+      isAvans: e.repayable,
+    })),
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),
-      operating: String(operatingExpenseNet),
+      operating: String(xarajatToday), // the ledger's operating figure: the expense rows' contribution plus the write-off loss
     },
+    writeOffs,
     ingredientPurchases: [
       { id: 'x-5', occurredAt: hoursAgo(3), ingredientName: 'Patir non', quantityBuyUnit: '40', buyUnit: 'dona', totalCostUzs: '100000', supplierNote: 'Tandirdan yangi' },
     ],
@@ -584,7 +610,12 @@ export const dayFacts = {
   expensesReversal,
   expensesSameDayReversal,
   operatingExpenseNet,
+  methodOf,
   xarajatToday,
+  writeOffLoss,
+  waiterPayoutsTotal,
+  cashOutNaqdIngredient,
+  cashOutNaqdOther,
   pendingRepayable,
   purchasesTotal,
   purchasesCount,

@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
+import { MONTH_TABLE_HEAD, monthlyRowCells, monthlyTotalsRow } from '@/lib/report-range-view';
 
 type Props = {
   report: MonthlyReport;
@@ -29,81 +30,76 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
   // Every day in the month, including days with no activity — a blank row is
   // how a closed day shows up, so filtering them out would hide it.
   const rows = report.daily;
+  const totalsRow = monthlyTotalsRow(report);
 
   const columns: DataTableColumn<MonthlyDayRow>[] = [
     {
       key: 'date',
-      header: 'Sana',
-      cell: (row) => (
-        <div className="font-medium tabular-nums">
-          {dayLabel(row.date)}{' '}
-          <span className="text-[13px] font-normal text-muted-foreground">
-            {weekdayLabel(row.date)}
-          </span>
-        </div>
-      ),
+      header: MONTH_TABLE_HEAD[0],
+      cell: (row) =>
+        row === totalsRow ? (
+          <div className="font-semibold">Oy jami</div>
+        ) : (
+          <div className="font-medium tabular-nums">
+            {dayLabel(row.date)}{' '}
+            <span className="text-[13px] font-normal text-muted-foreground">
+              {weekdayLabel(row.date)}
+            </span>
+          </div>
+        ),
       width: '6rem',
     },
     {
       key: 'orders',
-      header: 'Buyurtmalar',
+      header: MONTH_TABLE_HEAD[1],
       align: 'right',
       cell: (row) => <span className="tabular-nums">{row.sales.closedOrders}</span>,
     },
     {
-      key: 'gross',
-      header: 'Yalpi sotuv',
+      key: 'sotuv',
+      header: MONTH_TABLE_HEAD[2],
       align: 'right',
-      cell: (row) => <RowMoney>{formatMoney(row.sales.grossSales)}</RowMoney>,
+      cell: (row) => <RowMoney>{monthlyRowCells(row).sotuv}</RowMoney>,
     },
     {
-      key: 'discount',
-      header: 'Chegirma',
+      key: 'tanNarx',
+      header: MONTH_TABLE_HEAD[3],
       align: 'right',
-      cell: (row) => (
-        <RowMoney className={Number(row.sales.discounts) > 0 ? 'text-muted-foreground' : ''}>
-          {formatMoney(row.sales.discounts)}
-        </RowMoney>
-      ),
+      cell: (row) => <RowMoney className="text-muted-foreground">{monthlyRowCells(row).tanNarx}</RowMoney>,
     },
     {
-      key: 'net',
-      header: 'Sof sotuv',
+      key: 'xarajat',
+      header: MONTH_TABLE_HEAD[4],
       align: 'right',
-      cell: (row) => <RowMoney>{formatMoney(row.sales.netSales)}</RowMoney>,
+      cell: (row) => <RowMoney className="text-muted-foreground">{monthlyRowCells(row).xarajat}</RowMoney>,
     },
     {
-      key: 'service',
-      header: 'Xizmat haqi',
-      align: 'right',
-      cell: (row) => (
-        <RowMoney className={Number(row.sales.serviceCharge) > 0 ? 'text-success' : 'text-muted-foreground'}>
-          {formatMoney(row.sales.serviceCharge)}
-        </RowMoney>
-      ),
-    },
-    {
-      key: 'expenses',
-      header: 'Chiqim',
-      align: 'right',
-      cell: (row) => <RowMoney className="text-warning">{formatMoney(row.expenses.net)}</RowMoney>,
-    },
-    {
-      key: 'profit',
-      header: 'Foyda',
+      key: 'foyda',
+      header: MONTH_TABLE_HEAD[5],
       align: 'right',
       cell: (row) => {
-        const v = Number(row.results.salesBasedProfit);
-        return (
-          <RowMoney className={v >= 0 ? 'text-success' : 'text-destructive'}>
-            {formatMoney(row.results.salesBasedProfit)}
-          </RowMoney>
-        );
+        const c = monthlyRowCells(row);
+        return <RowMoney className={c.foydaSign === 'good' ? 'text-success' : 'text-destructive'}>{c.foyda}</RowMoney>;
+      },
+    },
+    {
+      key: 'chiqim',
+      header: MONTH_TABLE_HEAD[6],
+      align: 'right',
+      cell: (row) => <RowMoney className="text-warning">{monthlyRowCells(row).chiqim}</RowMoney>,
+    },
+    {
+      key: 'kassa',
+      header: MONTH_TABLE_HEAD[7],
+      align: 'right',
+      cell: (row) => {
+        const c = monthlyRowCells(row);
+        return <RowMoney className={c.kassaSign === 'good' ? undefined : 'text-destructive'}>{c.kassa}</RowMoney>;
       },
     },
     {
       key: 'outstanding',
-      header: "Qarz qoldig'i",
+      header: MONTH_TABLE_HEAD[8],
       align: 'right',
       cell: (row) => {
         const v = Number(row.debtSnapshot.outstandingTotal);
@@ -130,6 +126,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
           data={rows}
           rowKey={(row) => row.date}
           onRowClick={onSelectDay}
+          footer={totalsRow}
           emptyState="Bu oyda ma'lumot yo'q."
         />
       </CardContent>

@@ -4,6 +4,7 @@ import { DateTimeCell } from '@/components/data/DateCell';
 import { FieldLabel, RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { expenseSummaryNote, expenseSummaryRows, paymentLabel } from '@/lib/report-day-view';
 import { Row, Section } from './report-helpers';
 
 type ExpenseItem = DailyReport['expenses']['items'][number];
@@ -27,6 +28,12 @@ export function ExpensesSection({ report }: { report: DailyReport }) {
       cell: (row) => <span className="text-muted-foreground">{row.reason}</span>,
     },
     {
+      key: 'payment',
+      header: "To'lov",
+      cell: (row) => <span className="text-muted-foreground">{paymentLabel(row.paymentMethod)}</span>,
+      width: '90px',
+    },
+    {
       key: 'amount',
       header: 'Summa',
       align: 'right',
@@ -39,7 +46,7 @@ export function ExpensesSection({ report }: { report: DailyReport }) {
   ];
 
   return (
-    <Section title="Xarajatlar">
+    <Section title="Chiqimlar">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)]">
         <DataTable
           columns={columns}
@@ -51,13 +58,10 @@ export function ExpensesSection({ report }: { report: DailyReport }) {
         <div className="space-y-4">
           <div>
             <FieldLabel className="mb-1">Qisqa hisob</FieldLabel>
-            <Row label="Kiritilgan" value={formatMoney(report.checks.expenses.recordedExpense)} />
-            <Row
-              label="Bekor qilingan"
-              value={formatMoney(report.checks.expenses.reversalAmount)}
-              tone={Number(report.checks.expenses.reversalAmount) > 0 ? 'warning' : 'muted'}
-            />
-            <Row label="Jami chiqim" value={formatMoney(report.expenses.net)} bold />
+            {expenseSummaryRows(report).map((r) => (
+              <Row key={r.label} label={r.label} value={r.value} bold={r.bold} />
+            ))}
+            <div className="pt-1.5 text-[13px] text-muted-foreground">{expenseSummaryNote(report)}</div>
           </div>
 
           <div>

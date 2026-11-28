@@ -11,10 +11,10 @@ const DAY: WorkbookSummary = {
       { categoryName: 'Taomlar', qty: 8, revenue: '160000', cogs: '70000', profit: '90000' },
       { categoryName: 'Choy va non', qty: 5, revenue: '11000', cogs: '3000', profit: '8000' },
     ],
-    totals: { qty: 13, revenue: '171000', cogs: '73000' },
+    totals: { qty: 13, revenue: '171000', cogs: '73000', profit: '98000' },
   },
   pnl: { expensesByCategory: [{ categoryName: 'Operatsion', amount: '40000' }], grossRevenue: '171000', discount: '6000' },
-  cash: { expensesByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }] },
+  chiqimByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }],
   waiterPayouts: '0',
   money: {
     sotuv: '165000', xizmatHaqi: '25000', tanNarx: '73000',
@@ -46,10 +46,83 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(new Set(yakun.map((r) => r.numFmt))).toEqual(new Set([SOM_NUM_FMT]));
   });
 
-  it('no money cell anywhere is formatted with a comma', async () => {
+  it("the Sotuv sheet's per-category margin is Ustama; Foyda is only the day's profit", async () => {
     const wb = await buildSummaryWorkbook(DAY);
-    const formats = wb.worksheets.flatMap((s) => rowsOf(s).map((r) => r.numFmt ?? ''));
-    expect(formats.filter((f) => f.includes(','))).toEqual([]);
+    const head = wb.getWorksheet('Sotuv')!.getRow(1).values as unknown[];
+    expect(head.slice(1)).toEqual(['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama (chegirmagacha)']);
+  });
+
+  // Two-day range 16-17 Nov: Gaz 15 000 Naqd on the 16th undone on the 17th (the cash left on the 16th, so
+  // the undo offsets nothing), an avans 50 000 Naqd, Servis 7 000 Karta undone the same day.
+  //   Chiqim = Naqd 15 000 + 50 000 + (7 000 - 7 000 on karta) = 65 000. Per category (same rule): Operatsion 65 000.
+  // The list's own sum is what the sheet must show under 'Chiqim turkumlari'.
+  it("range sheet: the 'Chiqim turkumlari' rows sum to Chiqim", async () => {
+    const range: WorkbookSummary = {
+      ...DAY,
+      from: '2026-11-16', to: '2026-11-17',
+      chiqimByCategory: [{ categoryName: 'Operatsion', amount: '55000' }, { categoryName: 'Avans', amount: '10000' }],
+      money: { ...DAY.money, chiqim: { naqd: '65000', karta: '0', jami: '65000' }, kassa: '65000' },
+    };
+    const rows = rowsOf((await buildSummaryWorkbook(range)).getWorksheet('Kirim va chiqim')!);
+    const labels = rows.map((r) => r.label);
+    const head = labels.indexOf('Chiqim turkumlari');
+    const naqd = labels.indexOf('Chiqim (naqd)');
+    expect(head).toBeGreaterThan(-1);
+    const listed = rows.slice(head + 1, naqd);
+    expect(listed.map((r) => [r.label, r.value])).toEqual([['Operatsion', 55000], ['Avans', 10000]]);
+    expect(listed.reduce((sum, r) => sum + (r.value as number), 0)).toBe(rows[labels.indexOf('Chiqim')]!.value);
+  });
+
+  // Hand-computed: Taomlar cost 70 000.5 (shown 70 001), profit 160 000 - 70 000.5 = 89 999.5 -> 90 000; Choy 8 000.
+  // Total cost 73 000.5 -> 73 001; total Ustama 171 000 - 73 000.5 = 97 999.5 -> 98 000 (the server's own rounding).
+  // Subtracting the printed columns would give 171 000 - 73 001 = 97 999, one so'm off.
+  it("the Sotuv JAMI row is the server's totals, Ustama read from incomes.totals.profit", async () => {
+    const tie: WorkbookSummary = {
+      ...DAY,
+      incomes: {
+        byMenuCategory: [
+          { categoryName: 'Taomlar', qty: 8, revenue: '160000', cogs: '70001', profit: '90000' },
+          { categoryName: 'Choy va non', qty: 5, revenue: '11000', cogs: '3000', profit: '8000' },
+        ],
+        totals: { qty: 13, revenue: '171000', cogs: '73001', profit: '98000' },
+      },
+    };
+    const ws = (await buildSummaryWorkbook(tie)).getWorksheet('Sotuv')!;
+    const rows = [2, 3, 4].map((i) => ws.getRow(i).values as unknown[]);
+    expect(rows.map((r) => r.slice(1))).toEqual([
+      ['Taomlar', 8, 160000, 70001, 90000],
+      ['Choy va non', 5, 11000, 3000, 8000],
+      ['JAMI', 13, 171000, 73001, 98000],
+    ]);
+    expect(ws.getRow(4).getCell(5).numFmt).toBe(SOM_NUM_FMT);
+    // It can differ from Ovqat jami - Tan narx by rounding, and the cell says so.
+    expect(String((ws.getRow(4).getCell(5).note as { texts?: Array<{ text: string }> } | string))).toMatch(/yaxlit/i);
+  });
+
+  it('Sotuv hand-computed day: category rows and JAMI', async () => {
+    const ws = (await buildSummaryWorkbook(DAY)).getWorksheet('Sotuv')!;
+    expect([2, 3, 4].map((i) => (ws.getRow(i).values as unknown[]).slice(1))).toEqual([
+      ['Taomlar', 8, 160000, 70000, 90000],
+      ['Choy va non', 5, 11000, 3000, 8000],
+      ['JAMI', 13, 171000, 73000, 98000],
+    ]);
+  });
+
+  it('a money cell is a number with the literal-space format; a negative keeps its own sign', async () => {
+    const wb = await buildSummaryWorkbook(DAY);
+    const kassa = wb.getWorksheet('Yakun')!.getRows(1, 20)!.map((r) => r.getCell(1).value === 'Kassa (naqd)' ? r.getCell(2) : null).find(Boolean)!;
+    expect(kassa.value).toBe(-40000);
+    expect(kassa.numFmt).toBe('# ### ### ##0');
+    // One section only: Excel prefixes the minus itself, so -40 000 shows as "-40 000", with no comma anywhere.
+    const sotuv = wb.getWorksheet('Xarajat')!.getRows(1, 20)!.map((r) => r.getCell(1).value === 'Tan narx' ? r.getCell(2) : null).find(Boolean)!;
+    expect([sotuv.value, sotuv.numFmt]).toEqual([-73000, '# ### ### ##0']);
+    expect(kassa.numFmt).not.toMatch(/[,;]/);
+  });
+
+  it('Davr boshi and Davr oxiri read as dd.mm.yyyy like the PDF and Telegram', async () => {
+    const wb = await buildSummaryWorkbook({ ...DAY, from: '2026-09-28', to: '2026-09-29' });
+    const rows = Object.fromEntries(rowsOf(wb.getWorksheet('Yakun')!).map((r) => [r.label, r.value]));
+    expect([rows['Davr boshi'], rows['Davr oxiri']]).toEqual(['28.09.2026', '29.09.2026']);
   });
 
   it('Kirim va chiqim ends with the cash-only Kassa', async () => {

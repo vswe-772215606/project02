@@ -37,7 +37,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
   // Qarz
   DEBT_CREATED: 'Qarz ochildi',
-  DEBT_PAYMENT_RECORDED: 'Qarz qaytimi qabul qilindi',
+  DEBT_PAYMENT_RECORDED: 'Qarz to‘lovi qabul qilindi',
   DEBT_CLOSED: 'Qarz yopildi',
   DEBT_WRITTEN_OFF: 'Qarz hisobdan chiqarildi',
 

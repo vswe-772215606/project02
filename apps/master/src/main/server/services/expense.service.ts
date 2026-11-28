@@ -127,6 +127,12 @@ export const expenseService = {
     let operating = new Prisma.Decimal(0);
     let pendingRepayable = new Prisma.Decimal(0);
 
+    // Per-row view of the same rule, for Kunlik moliya's Xarajat section (additive, read-only).
+    const rowContributions: Record<string, { operating: string; isAvans: boolean }> = {};
+    // The two parts of naqd Chiqim: ingredient-category rows (Mahsulot xaridi, Keldi) and the rest.
+    let cashOutNaqdIngredient = new Prisma.Decimal(0);
+    let cashOutNaqdOther = new Prisma.Decimal(0);
+
     const byCategoryMap = new Map<string, { categoryId: string; categoryName: string; amount: Prisma.Decimal }>();
 
     for (const item of items) {
@@ -158,6 +164,10 @@ export const expenseService = {
         operating = operating.plus(contribution.operating);
       }
       pendingRepayable = pendingRepayable.plus(contribution.pending);
+      rowContributions[item.id] = {
+        operating: decimalToString(item.categoryId !== INGREDIENT_EXPENSE_CATEGORY_ID ? contribution.operating : new Prisma.Decimal(0)),
+        isAvans: item.repayable || !!item.reversedExpense?.repayable,
+      };
 
       // Cash "where money went" breakdown: cross-day reversals contribute 0
       // (their original cash belongs to an earlier day), so the per-category
@@ -169,6 +179,8 @@ export const expenseService = {
         cashOutKarta = cashOutKarta.plus(sign);
       } else {
         cashOutNaqd = cashOutNaqd.plus(sign);
+        if (item.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID) cashOutNaqdIngredient = cashOutNaqdIngredient.plus(sign);
+        else cashOutNaqdOther = cashOutNaqdOther.plus(sign);
       }
       const existing = byCategoryMap.get(item.categoryId) ?? {
         categoryId: item.categoryId,
@@ -202,10 +214,13 @@ export const expenseService = {
         cashOut: decimalToString(gross.minus(sameDayReversal)),
         cashOutNaqd: decimalToString(cashOutNaqd),
         cashOutKarta: decimalToString(cashOutKarta),
+        cashOutNaqdIngredient: decimalToString(cashOutNaqdIngredient),
+        cashOutNaqdOther: decimalToString(cashOutNaqdOther),
         operating: decimalToString(operating),
         pendingRepayable: decimalToString(pendingRepayable),
         writeOffLoss: decimalToString(writeOffLoss),
       },
+      rowContributions,
       writeOffs: writeOffs.map((loss) => ({
         kind: loss.kind,
         id: loss.id,

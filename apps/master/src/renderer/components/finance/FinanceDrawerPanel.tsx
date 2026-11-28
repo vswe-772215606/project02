@@ -1,8 +1,7 @@
 import { Panel } from '@/components/layout/Screen';
-import { Field, FieldLabel, Row, RowMoney, RowSub, Seam } from '@/components/blocks';
+import { Field, FieldLabel, Row, RowMoney, Seam } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { drawerFigures, signedKassa } from '@/lib/day-money-view';
-import { payoutAmountText } from '@/lib/payout-view';
+import { drawerFigures, signedKassa, signedOut } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
 
 const ROW_COLUMNS = '1fr 130px';
@@ -24,7 +23,8 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
   }
 
   const { money } = data;
-  const figures = drawerFigures(money, data.outflow.purchasesTotal, data.ledger.outflow.waiterPayouts);
+  // Mahsulot xaridi + Ofitsiantlarga berildi + Boshqa = Chiqim (naqd), each read from the payload.
+  const figures = drawerFigures(money, data.outflow, data.ledger.outflow.waiterPayouts);
 
   return (
     <Panel
@@ -62,21 +62,21 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
             <RowMoney className="text-settled">+{formatMoney(money.kirim.naqd)}</RowMoney>
           </Row>
           <Row columns={ROW_COLUMNS}>
-            <span>
-              Chiqim (naqd)
-              <RowSub>{figures.chiqimSub}</RowSub>
-            </span>
-            <RowMoney className="text-owed">-{formatMoney(money.chiqim.naqd)}</RowMoney>
+            <span>Chiqim (naqd)</span>
+            <RowMoney className="text-owed">{signedOut(money.chiqim.naqd)}</RowMoney>
           </Row>
-          {Number(data.ledger.outflow.waiterPayouts) !== 0 ? (
-            <Row columns={ROW_COLUMNS}>
-              <span>
-                Ofitsiantlarga berildi
-                <RowSub>Chiqim (naqd) ichida</RowSub>
-              </span>
-              <RowMoney>{payoutAmountText(data.ledger.outflow.waiterPayouts)}</RowMoney>
-            </Row>
-          ) : null}
+          <Row columns={ROW_COLUMNS}>
+            <span className="pl-4 text-muted-foreground">Mahsulot xaridi</span>
+            <RowMoney className="text-muted-foreground">{figures.mahsulotXaridi}</RowMoney>
+          </Row>
+          <Row columns={ROW_COLUMNS}>
+            <span className="pl-4 text-muted-foreground">Ofitsiantlarga berildi</span>
+            <RowMoney className="text-muted-foreground">{figures.ofitsiantlarga}</RowMoney>
+          </Row>
+          <Row columns={ROW_COLUMNS}>
+            <span className="pl-4 text-muted-foreground">Boshqa</span>
+            <RowMoney className="text-muted-foreground">{figures.boshqa}</RowMoney>
+          </Row>
           <Field tone="raised" className="py-2">
             <FieldLabel>Karta — kassaga kirmaydi</FieldLabel>
           </Field>

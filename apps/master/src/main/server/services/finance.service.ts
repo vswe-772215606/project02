@@ -21,7 +21,7 @@ function decStr(value: Prisma.Decimal | null | undefined): string {
 
 /**
  * Admin-facing daily money flow: what came in, what went out, the drawer's
- * Kassa, debt outstanding. ADMIN sees Foyda, tan narx and per-dish Foyda too
+ * Kassa, debt outstanding. ADMIN sees Foyda, tan narx and per-dish Ustama too
  * (money rules D18). `drawer.movement` is Kassa, the drawer's cash alone (D9);
  * card money is `money.kirim.karta`.
  */
@@ -135,6 +135,9 @@ export const financeService = {
         pendingRepayable: ledger.outflow.pendingRepayable,
         // Cash that actually left the till today (drives "Jami ketgan" + drawer).
         cashOut: ledger.cashflow.cashOut,
+        // The two parts of naqd Chiqim, from the loop that builds its Naqd/Karta split (they add up to money.chiqim.naqd).
+        cashOutNaqdIngredient: expenseSummary.totals.cashOutNaqdIngredient,
+        cashOutNaqdOther: expenseSummary.totals.cashOutNaqdOther,
         totalOut: money.chiqim.jami,
         // What the day gave up on: avans and nasiya written off today. Both are
         // losses in the P&L (inside operatingExpense), never cash out.
@@ -244,6 +247,10 @@ export const financeService = {
         repayStatus: e.repayStatus,
         status: e.status,
         paymentMethod: e.paymentMethod,
+        reversedExpenseId: e.reversedExpenseId,
+        // What this row contributes to Xarajat and whether it belongs to an avans (expense.service rule).
+        operating: operatingExpenseSummary.rowContributions[e.id]?.operating ?? '0',
+        isAvans: operatingExpenseSummary.rowContributions[e.id]?.isAvans ?? false,
       })),
       operatingExpensesTotal: {
         count: operatingExpenseSummary.items.length,

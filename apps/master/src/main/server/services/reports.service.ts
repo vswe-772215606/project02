@@ -4,6 +4,7 @@ import { writeOffService, type WriteOffLoss } from './write-off.service';
 import { waiterPayService } from './waiter-pay.service';
 import { cogsForProfit, dayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
 import { expenseContribution } from '../lib/expense-contribution';
+import { reversalOffsetsCashOut } from '../lib/reversal-day';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
@@ -610,7 +611,7 @@ export const reportsService = {
         const originalDay = expense.reversedExpenseId
           ? expenseDayById.get(expense.reversedExpenseId)
           : undefined;
-        if (originalDay === dayKey) {
+        if (reversalOffsetsCashOut(originalDay, dayKey)) {
           agg.expenseSameDayReversal = agg.expenseSameDayReversal.plus(expense.amount);
           if (isCard) agg.cashOutKarta = agg.cashOutKarta.minus(expense.amount);
           else agg.cashOutNaqd = agg.cashOutNaqd.minus(expense.amount);
@@ -992,6 +993,7 @@ export const reportsService = {
     let operatingTotalAll = new Prisma.Decimal(0);
     let cashOutNaqd = new Prisma.Decimal(0);
     let cashOutKarta = new Prisma.Decimal(0);
+    const chiqimCatMap = new Map<string, { categoryName: string; amount: Prisma.Decimal }>();
 
     // A REVERSAL only offsets cash-out if its ORIGINAL also occurred inside this
     // range. A prior-range purchase reversed/deleted inside the range unwinds
@@ -1025,8 +1027,12 @@ export const reportsService = {
       let moneyDelta = cashDelta;
       if (e.status === ExpenseStatus.REVERSAL) {
         const originalDay = e.reversedExpenseId ? expenseDayById.get(e.reversedExpenseId) : undefined;
-        moneyDelta = originalDay === tradingDayOf(e.occurredAt) ? e.amount.neg() : new Prisma.Decimal(0);
+        moneyDelta = reversalOffsetsCashOut(originalDay, tradingDayOf(e.occurredAt)) ? e.amount.neg() : new Prisma.Decimal(0);
       }
+      // The Chiqim bullets under `money`: the same moneyDelta, per category (D17).
+      const chiqimRow = chiqimCatMap.get(e.categoryId) ?? { categoryName: e.category.name, amount: new Prisma.Decimal(0) };
+      chiqimRow.amount = chiqimRow.amount.plus(moneyDelta);
+      chiqimCatMap.set(e.categoryId, chiqimRow);
       if (e.paymentMethod === ExpensePaymentMethod.CARD) cashOutKarta = cashOutKarta.plus(moneyDelta);
       else cashOutNaqd = cashOutNaqd.plus(moneyDelta);
 
@@ -1078,6 +1084,12 @@ export const reportsService = {
       }))
       .sort((a, b) => Number(b.amount) - Number(a.amount));
 
+    // The Chiqim breakdown that adds up to `money.chiqim.jami` (same rule as the split above).
+    const chiqimByCategory = Array.from(chiqimCatMap.values())
+      .filter((r) => !r.amount.isZero())
+      .map((r) => ({ categoryName: r.categoryName, amount: r.amount.toFixed(0) }))
+      .sort((a, b) => Number(b.amount) - Number(a.amount));
+
     const writeOffLoss = losses.reduce((sum, loss) => sum.plus(loss.amount), new Prisma.Decimal(0));
     if (!writeOffLoss.isZero()) {
       expensesByCategoryPnl.push({
@@ -1120,6 +1132,8 @@ export const reportsService = {
           qty: foodQty,
           revenue: totalRevenue.toFixed(0),
           cogs: totalCogs.toFixed(0),
+          // The Ustama of the categories above, read by Hisobot so its Jami row adds nothing up on screen.
+          profit: totalRevenue.minus(totalCogs).toFixed(0),
         },
         // Non-sales inflows (only relevant to cash basis but useful for both)
         other: {
@@ -1165,6 +1179,9 @@ export const reportsService = {
       }),
       // What waiters were paid in the range; a row of the Chiqim breakdown (D16).
       waiterPayouts: waiterPayouts.toFixed(0),
+
+      // The Chiqim line's breakdown, on the same rule as `money.chiqim` (sums to chiqim.jami).
+      chiqimByCategory,
 
       // Cash basis — haqiqiy pul harakati
       cash: {

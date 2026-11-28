@@ -9,6 +9,9 @@ import type { DayMoney } from './server/lib/day-money';
 
 export type KvRow = { label: string; value: string; bold?: boolean; tone?: 'good' | 'danger' | 'warn' | 'muted' };
 export type KvBlock = { title: string; rows: KvRow[] };
+/** A signed line of an add-up: the parts' amounts sum to the total printed under them. */
+export type SumPart = { label: string; amount: string };
+export type SumBlock = KvBlock & { parts: SumPart[] };
 
 /** The structural subset of `reportsService.daily().ledger` the blocks read. */
 export type PdfLedger = {
@@ -19,10 +22,28 @@ export type PdfLedger = {
 };
 
 const som = (value: string): string => `${formatUZS(value)} so'm`;
-const minus = (value: string): string => `-${som(value)}`;
+/** A figure shown as taken away: one minus, none at zero, whatever the sign it arrives with. */
+const minus = (value: string): string => (Number(value) === 0 ? som(value) : `-${som(value.replace(/^-/, ''))}`);
 const signTone = (value: string): 'good' | 'danger' => (Number(value) >= 0 ? 'good' : 'danger');
 
-export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBlock; kirim: KvBlock; chiqim: KvBlock; natija: KvBlock } {
+/** Sign display only: the same amount with a minus in front; zero stays unsigned. */
+const negated = (value: string): string => (Number(value) === 0 ? value : `-${value.replace(/^-/, '')}`);
+
+/** The parts add up to the Chiqim line; the Naqd/Karta lines are that same total split by payment method. */
+function chiqimBlock(parts: SumPart[], chiqim: DayMoney['chiqim']): SumBlock {
+  return {
+    title: 'Chiqim',
+    parts,
+    rows: [
+      ...parts.map((p) => ({ label: p.label, value: som(p.amount), ...(Number(p.amount) < 0 ? { tone: 'muted' as const } : {}) })),
+      { label: 'Chiqim', value: som(chiqim.jami), bold: true },
+      { label: 'Shundan naqd', value: som(chiqim.naqd), tone: 'muted' as const },
+      { label: 'Shundan karta', value: som(chiqim.karta), tone: 'muted' as const },
+    ],
+  };
+}
+
+export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBlock; kirim: KvBlock; chiqim: SumBlock; natija: KvBlock } {
   const { money: m, sales, cashflow, outflow } = ledger;
   return {
     foyda: {
@@ -56,18 +77,15 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
         { label: 'Kirim', value: som(m.kirim.jami), bold: true },
       ],
     },
-    chiqim: {
-      title: 'Chiqim',
-      rows: [
-        { label: 'Kiritilgan', value: som(outflow.expenseGross) },
-        { label: 'Bekor qilingan (shu kun)', value: minus(outflow.expenseSameDayReversal), tone: 'muted' },
-        // Naqd Chiqim, never Xarajat (D16): Kiritilgan - Bekor qilingan + this = Chiqim.
-        { label: 'Ofitsiantlarga berildi', value: som(outflow.waiterPayouts) },
-        { label: 'Naqd', value: som(m.chiqim.naqd) },
-        { label: 'Karta', value: som(m.chiqim.karta) },
-        { label: 'Chiqim', value: som(m.chiqim.jami), bold: true },
+    chiqim: chiqimBlock(
+      [
+        { label: 'Kiritilgan', amount: outflow.expenseGross },
+        { label: 'Bekor qilingan (shu kun)', amount: negated(outflow.expenseSameDayReversal) },
+        // Naqd Chiqim, never Xarajat (D16), on a payout day only: the three parts sum to Chiqim.
+        ...(Number(outflow.waiterPayouts) !== 0 ? [{ label: 'Ofitsiantlarga berildi', amount: outflow.waiterPayouts }] : []),
       ],
-    },
+      m.chiqim,
+    ),
     natija: {
       title: 'Yakuniy natija',
       rows: [
@@ -78,3 +96,42 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
     },
   };
 }
+
+export type DishMeal = { mealName: string; categoryName: string | null; qtyOrdered: number; ordersCount: number; grossSales: string; avgPerOrder: string };
+export type DishCell = string | { text: string; bold?: boolean; tone?: 'muted' };
+export type DishTable = { title: string; subtitle: string; headers: string[]; rows: DishCell[][]; footer: string[] };
+
+/**
+ * The dish table. Its money column is what the dishes were rung up at before the bill's discount,
+ * which is the ledger's Ovqat jami (not Sotuv, which is net of discount). The footer is the
+ * ledger's Ovqat jami, read, not re-summed. `counts` are quantities, not money.
+ */
+export function dishTable(meals: DishMeal[], sales: Pick<PdfLedger['sales'], 'gross'>, counts: { qty: number; orders: number }): DishTable {
+  return {
+    title: "Taomlar bo'yicha sotuv",
+    subtitle: 'Har bir taom necha marta va qancha summaga (chegirmadan oldin) sotilgan',
+    headers: ['Taom', 'Turkum', 'Miqdor', 'Buyurtmalarda', 'Ovqat jami', "O'rt. 1 buyurtma"],
+    rows: meals.map((m) => [
+      m.mealName,
+      m.categoryName ?? '—',
+      `${m.qtyOrdered}`,
+      `${m.ordersCount}`,
+      { text: formatUZS(m.grossSales), bold: true },
+      { text: formatUZS(m.avgPerOrder), tone: 'muted' },
+    ]),
+    footer: [`JAMI (${meals.length} ta turdagi taom)`, '', `${counts.qty} dona`, `${counts.orders} ta`, formatUZS(sales.gross), ''],
+  };
+}
+
+/**
+ * Fixed PDF wording that is not a money block. Each money column says what it holds: Ovqat jami
+ * is food before the bill's discount, Sotuv is food net of discount, 'Chegirmadan keyin' is a
+ * single order's food net of discount (the orders table also lists canceled orders, so its column
+ * is not the day's Sotuv).
+ */
+export const PDF_TEXT = {
+  ordersMoney: ['Ovqat jami', 'Chegirmadan keyin'],
+  waiterMoney: 'Sotuv',
+  expenseList: "Chiqimlar — to'liq ro'yxat",
+  moneySubtitle: "Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.",
+} as const;

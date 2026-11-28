@@ -157,6 +157,8 @@ export interface ExpenseReportItem {
   note: string | null;
   occurredAt: string;
   status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+  /** Naqd or Karta (money rules D10). An undo carries its original's method. */
+  paymentMethod: 'CASH' | 'CARD';
   reversedExpenseId: string | null;
   createdById: string;
   createdByName: string;
@@ -344,6 +346,8 @@ export interface MonthlyDayRow {
   debtSnapshot: {
     outstandingTotal: string;
   };
+  /** The day in the ledger's words (money rules D17); the month table reads every figure from here. */
+  money: DayMoney;
 }
 
 export interface MonthlyReport {
@@ -361,6 +365,8 @@ export interface MonthlyReport {
     salesBasedProfit: string;
     cashflowBasedNet: string;
     outstandingDebtEndOfMonth: string;
+    /** The month in the ledger's words: the sum of its days. */
+    money: DayMoney;
   };
   daily: MonthlyDayRow[];
 }
@@ -381,6 +387,8 @@ export interface SummaryReport {
       qty: number;
       revenue: string;
       cogs: string;
+      /** Ustama of the categories above, before Chegirma (revenue less cogs, read from the server). */
+      profit: string;
     };
     other: {
       debtRepaid: string;
@@ -405,6 +413,10 @@ export interface SummaryReport {
     operatingExpense: string;
     profit: string;
   };
+  /** The period in the day's words (money rules D17); every figure on the range view is read from here. */
+  money: DayMoney;
+  /** The Chiqim line's breakdown, on the same rule as `money.chiqim`: it adds up to `money.chiqim.jami`. */
+  chiqimByCategory: Array<{ categoryName: string; amount: string }>;
   cash: {
     expensesByCategory: Array<{
       categoryId: string;
