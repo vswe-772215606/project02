@@ -78,4 +78,10 @@ export const Errors = {
     new AppError('FUTURE_DAY', 400, "Kelgusi kunga chiqim yozib bo'lmaydi"),
   ExpenseReversalInvalid: (msg = 'Chiqimni bekor qilish so\'rovi noto\'g\'ri') =>
     new AppError('EXPENSE_REVERSAL_INVALID', 400, msg),
+  DayAlreadyClosed: () =>
+    new AppError('DAY_ALREADY_CLOSED', 409, 'Bu kun allaqachon yopilgan'),
+  DayCloseStale: (expected: number) =>
+    new AppError('DAY_CLOSE_STALE', 409, `Kassa o'zgardi: Kutilgan endi ${formatUZS(expected)}. Qayta tekshiring.`, { expected }),
+  DayCloseNotLatest: () =>
+    new AppError('DAY_CLOSE_NOT_LATEST', 409, 'Faqat oxirgi yopishni tuzatish mumkin'),
 };

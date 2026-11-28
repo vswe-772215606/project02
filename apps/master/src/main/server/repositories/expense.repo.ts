@@ -66,6 +66,11 @@ export const expenseRepo = {
 
   async listForDate(date: Date, tx?: Tx) {
     const { start, end } = tradingDayRangeAt(date);
+    return this.listForRange(start, end, tx);
+  },
+
+  /** Every expense row with occurredAt in the half-open window [start, end). */
+  async listForRange(start: Date, end: Date, tx?: Tx) {
     return (tx ?? getPrisma()).expense.findMany({
       where: {
         occurredAt: {

@@ -1227,8 +1227,19 @@ export const reportsService = {
    * `money` is the day in the vocabulary of money rules §3.9 — read it, don't recompute it.
    */
   async dailyLedger(localDay: string) {
-    const { start: dayStart, end: dayEnd } = tradingDayRange(localDay);
-    const dayAnchor = tradingDayStart(localDay);
+    const { start, end } = tradingDayRange(localDay);
+    return this.ledgerForRange(start, end, localDay);
+  },
+
+  /**
+   * The day ledger over any half-open window [start, end). A cash count
+   * (DayClose) is a moment, not a day: its Kutilgan sums the window from the
+   * previous count to this one. Nothing below depends on the window being a
+   * day; the cash-out rule's "same day" is "same window".
+   */
+  async ledgerForRange(start: Date, end: Date, label: string) {
+    const dayStart = start;
+    const dayEnd = end;
     const prisma = getPrisma();
 
     // ─── Single parallel fetch of every event source we need ────────────
@@ -1285,8 +1296,8 @@ export const reportsService = {
         where: { receivedAt: { gte: dayStart, lt: dayEnd } },
         _sum: { amount: true },
       }),
-      expenseService.listByDate(dayAnchor),
-      expenseService.listByDate(dayAnchor, {
+      expenseService.summaryForRange(start, end),
+      expenseService.summaryForRange(start, end, {
         excludeCategoryIds: [INGREDIENT_EXPENSE_CATEGORY_ID],
       }),
       stockEntryRepo.aggregateMoneyForRange(dayStart, dayEnd),
@@ -1299,7 +1310,7 @@ export const reportsService = {
         where: { paidAt: { gte: dayStart, lt: dayEnd } },
         _sum: { amount: true },
       }),
-      debtRepo.sumOutstandingAsOf(dayAnchor),
+      debtRepo.sumOutstandingBefore(end),
       writeOffService.lossesForRange(dayStart, dayEnd),
       waiterPayService.payoutsForRange(dayStart, dayEnd),
     ]);
@@ -1481,7 +1492,7 @@ export const reportsService = {
     });
 
     return {
-      date: localDay,
+      date: label,
       sales: {
         closedCount: closedOrders.length,
         canceledCount: canceledOrders.length,

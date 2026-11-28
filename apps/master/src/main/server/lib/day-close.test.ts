@@ -60,4 +60,26 @@ describe('reportDaysDue (D21 catch-up)', () => {
     expect(reportDaysDue('2026-09-30', '2026-10-02')).toEqual(['2026-10-01']);
     expect(reportDaysDue('2026-12-30', '2027-01-01')).toEqual(['2026-12-31']);
   });
+  it('lastDone = yesterday owes nothing', () => {
+    expect(reportDaysDue('2026-09-29', '2026-09-30')).toEqual([]);
+  });
+  it('a lastDone in the future owes nothing', () => {
+    expect(reportDaysDue('2026-10-05', '2026-09-30')).toEqual([]);
+    expect(reportDaysDue('2026-09-30', '2026-09-30')).toEqual([]);
+  });
+  it('exactly 7 days back owes 6 days, and 8 days back owes 7', () => {
+    // currentDay 09-30, yesterday 09-29. lastDone 09-22: 23..29 is 7 days; 09-23 leaves 24..29 (6).
+    expect(reportDaysDue('2026-09-23', '2026-09-30')).toEqual(['2026-09-24', '2026-09-25', '2026-09-26', '2026-09-27', '2026-09-28', '2026-09-29']);
+    expect(reportDaysDue('2026-09-22', '2026-09-30')).toEqual(['2026-09-23', '2026-09-24', '2026-09-25', '2026-09-26', '2026-09-27', '2026-09-28', '2026-09-29']);
+    expect(reportDaysDue('2026-09-21', '2026-09-30')).toHaveLength(7);
+    expect(reportDaysDue('2026-09-21', '2026-09-30')[0]).toBe('2026-09-23');
+  });
+  it('a cap of 0 or less owes nothing, and a custom cap is honoured', () => {
+    expect(reportDaysDue('2026-09-01', '2026-09-30', 0)).toEqual([]);
+    expect(reportDaysDue(null, '2026-09-30', -1)).toEqual([]);
+    expect(reportDaysDue('2026-09-01', '2026-09-30', 2)).toEqual(['2026-09-28', '2026-09-29']);
+  });
+  it('a very old lastDone is still cheap and still gives the 7 latest', () => {
+    expect(reportDaysDue('2000-01-01', '2026-09-30')).toHaveLength(7);
+  });
 });

@@ -119,6 +119,7 @@ export async function boot(name: string) {
     telegram: (await import('../src/main/server/services/telegram-bot.service')).telegramBotService,
     financeReport: (await import('../src/main/server/services/finance-report.service')).financeReportService,
     scheduler: await import('../src/main/server/lib/scheduler'),
+    dayClose: (await import('../src/main/server/services/day-close.service')).dayCloseService,
     time: await import('../src/main/server/lib/time'),
     settings: settingsService,
   };

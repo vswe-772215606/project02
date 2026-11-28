@@ -21,9 +21,13 @@ export function closeInputError(i: { counted: number; carryOver: number; opening
 
 /** Trading days that have ended and still owe the owner their report (D21). */
 export function reportDaysDue(lastDone: string | null, currentDay: string, cap = 7): string[] {
+  if (cap <= 0) return [];
   const lastEnded = shiftTradingDay(currentDay, -1);
   if (!lastDone) return [lastEnded];
+  // Only the `cap` latest ended days can be reported, so never walk further back than that.
+  const oldest = shiftTradingDay(lastEnded, -(cap - 1));
+  const afterDone = shiftTradingDay(lastDone, 1);
   const days: string[] = [];
-  for (let d = shiftTradingDay(lastDone, 1); d <= lastEnded; d = shiftTradingDay(d, 1)) days.push(d);
-  return days.slice(-cap);
+  for (let d = afterDone > oldest ? afterDone : oldest; d <= lastEnded; d = shiftTradingDay(d, 1)) days.push(d);
+  return days;
 }
