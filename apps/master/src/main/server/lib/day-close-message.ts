@@ -44,3 +44,20 @@ export function closeBlockLines(b: CloseBlock): string[] {
   if (b.unpaidService !== 0) lines.push(`  Ofitsiantlar qoldig'i: ${som(b.unpaidService)}`);
   return lines;
 }
+
+/** The figures a correction of a close can move: what was typed and what follows from it. */
+export type CountFigures = { counted: number; diff: number; carryOver: number; handedOver: number };
+
+const COUNT_LABELS: Array<[keyof CountFigures, string]> = [
+  ['counted', 'Sanaldi'],
+  ['diff', 'Farq'],
+  ['carryOver', 'Ertaga qoladi'],
+  ['handedOver', 'Egasiga berildi'],
+];
+
+/** One line per figure that changed, before → after, in the close's own order. */
+export function countChangeLines(before: CountFigures, after: CountFigures): string[] {
+  return COUNT_LABELS
+    .filter(([key]) => before[key] !== after[key])
+    .map(([key, label]) => `${label}: <b>${formatUZS(before[key])}</b> → <b>${formatUZS(after[key])}</b> so'm`);
+}

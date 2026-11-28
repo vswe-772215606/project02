@@ -1,9 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
-import { tradingDayOf } from '../lib/time';
+import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { Errors } from '../lib/errors';
 import { createSerialRunner } from '../lib/serial-runner';
 import type { DaySnapshot } from '../lib/day-correction-message';
+import { isCountedMoment } from '../lib/expense-day';
+import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { userRepo } from '../repositories/user.repo';
 import { auditRepo } from '../repositories/audit.repo';
 import { alertService } from './alert.service';
@@ -11,12 +13,23 @@ import { alertService } from './alert.service';
 type Tx = Prisma.TransactionClient;
 const serial = createSerialRunner();
 
-/** The day's figures a correction reports: the ledger's Foyda for the trading-day key. P5 adds expected and difference. */
+/**
+ * The day's figures a correction reports: the ledger's Foyda for the trading-day key, and the
+ * Kutilgan and Farq of the count that holds the day's cash. Global client: never inside a transaction.
+ */
 async function snapshot(tradingDay: string): Promise<DaySnapshot> {
-  // Lazy: reports.service imports expense.service, which imports this file.
+  // Lazy: reports.service imports expense.service, which imports this file; day-close.service
+  // imports reports.service.
   const { reportsService } = await import('./reports.service');
+  const { dayCloseService } = await import('./day-close.service');
   const ledger = await reportsService.dailyLedger(tradingDay);
-  return { profit: ledger.pnl.profit };
+  // The close that counted this day's cash covers the day's 05:00: its own close if it has one
+  // (whose window runs from the previous count, made on an earlier trading day, to this day's
+  // count), else the next close, whose window holds the whole day. None yet: no count to report.
+  const count = await dayCloseService.figuresCovering(tradingDayRange(tradingDay).start);
+  return count
+    ? { profit: ledger.pnl.profit, expected: String(count.expected), difference: String(count.diff) }
+    : { profit: ledger.pnl.profit };
 }
 
 export const dayCorrectionService = {
@@ -25,6 +38,20 @@ export const dayCorrectionService = {
   /** Every trading day before today's, before and after P5. */
   async isClosedDay(tradingDay: string): Promise<boolean> {
     return tradingDay < tradingDayOf(new Date());
+  },
+
+  /**
+   * Whether money at `at` in `tradingDay` is a correction: a past day (`isClosedDay`), or a moment
+   * a close has already counted (`isCountedMoment`). Without `at` only the day decides. Reads the
+   * latest close through `tx` when given, so a caller re-checks inside its own transaction.
+   */
+  async isCounted(tradingDay: string, at?: Date, tx?: Tx): Promise<boolean> {
+    const pastDayClosed = await dayCorrectionService.isClosedDay(tradingDay);
+    if (!at) return pastDayClosed;
+    const latest = await dayCloseRepo.latest(tx);
+    return isCountedMoment({
+      day: tradingDay, today: tradingDayOf(new Date()), pastDayClosed, at, latestCloseAt: latest?.closedAt ?? null,
+    });
   },
 
   /**
@@ -50,9 +77,11 @@ export const dayCorrectionService = {
     entityType: string;
     write: (tx: Tx) => Promise<T>;
     entityIdOf?: (result: T) => string;
+    /** The money's own moment: today's money before today's count is a correction too. */
+    at?: Date;
   }): Promise<{ result: T; before: DaySnapshot; after: DaySnapshot }> {
-    // A correction is for a closed day. Today's (or a later) day takes ordinary writes.
-    if (!(await dayCorrectionService.isClosedDay(input.tradingDay))) {
+    // A correction is for a closed day, or for a moment a close has counted. Anything else takes ordinary writes.
+    if (!(await dayCorrectionService.isCounted(input.tradingDay, input.at))) {
       throw Errors.Validation("Tuzatish faqat o'tgan kun uchun");
     }
     const done = await serial(async () => {

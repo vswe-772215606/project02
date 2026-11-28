@@ -2,7 +2,6 @@ import { json, splitPath, type RouteHandler } from './util';
 
 export let settings: Record<string, string> = {
   daily_report_telegram_enabled: 'true',
-  daily_report_telegram_time: '23:30',
   monthly_report_telegram_enabled: 'true',
   monthly_report_telegram_time: '09:00',
   // Synthetic — never a real credential, just long enough to stress the field.

@@ -22,6 +22,9 @@ import { Keypad } from './Keypad';
  * work and for the on-screen pad to get out of the way. The input is the
  * source of truth now; the pad is an optional companion for finger use.
  *
+ * The pad is a touch companion: its keys are out of the Tab order, so Tab from the input goes to the
+ * next field, not through twelve buttons.
+ *
  * Integer so'm only. There is no sub-so'm amount in this product, and a stray
  * decimal point reached the server's integer schema as an opaque 500.
  */
@@ -93,7 +96,7 @@ export function AmountField({
           re-created the clipping one level down — a row sliced through the
           middle, just inside a nested scrollbar. The pad renders at its full
           270px and the surrounding container does the scrolling. */}
-      {showKeypad ? <Keypad onKey={handleKey} className="w-full shrink-0 [&>*]:w-full" /> : null}
+      {showKeypad ? <Keypad onKey={handleKey} tabbable={false} className="w-full shrink-0 [&>*]:w-full" /> : null}
     </div>
   );
 }

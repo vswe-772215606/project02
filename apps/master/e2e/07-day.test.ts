@@ -94,6 +94,15 @@ describe('The day ledger (C29–C39)', () => {
     }).toEqual({ closed: 1, card: 50000, cash: 0, cashOut: 0 });
   });
 
+  it('control: a window reads naqd Kirim and the nasiya outstanding at its own end', async () => {
+    // 11:30–16:30: no cash bill; avans back 20 000 at 16:00 is the only naqd Kirim. Dilshod's
+    // 30 000 nasiya (12:00) is outstanding at 16:30, and was not yet at 11:30.
+    const later = await env.svc.reports.ledgerForRange(at(`${D}T11:30`), at(`${D}T16:30`), D);
+    const earlier = await env.svc.reports.ledgerForRange(at(`${D}T10:30`), at(`${D}T11:30`), D);
+    expect({ naqd: n(later.money.kirim.naqd), outstanding: n(later.debt.outstandingAsOfEod), before: n(earlier.debt.outstandingAsOfEod) })
+      .toEqual({ naqd: 20000, outstanding: 30000, before: 0 });
+  });
+
   it('control: the day in the ledger\'s words — Sotuv, Xizmat haqi, Kirim, Chiqim, Xarajat, Kassa, Foyda (§3.9)', () => {
     expect(moneyWords(ledger.money)).toEqual({
       sotuv: 165000,

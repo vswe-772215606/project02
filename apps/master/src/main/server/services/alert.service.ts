@@ -1,5 +1,6 @@
 import { escapeHtml } from '../lib/escape-html';
-import { formatUZS } from '../lib/format';
+import { formatDayKeyUZ, formatUZS } from '../lib/format';
+import { countChangeLines, type CountFigures } from '../lib/day-close-message';
 import { formatDayCorrection } from '../lib/day-correction-message';
 import { settingsService } from './settings.service';
 
@@ -173,6 +174,16 @@ export const alertService = {
   /** A past trading day was corrected (money rules D13). Always sent; the caller awaits it. */
   async dayCorrected(m: DayCorrectionInput): Promise<void> {
     await send(formatDayCorrection(m));
+  },
+
+  /** The latest close's count was corrected (money rules D12). Always sent; the caller awaits it. */
+  async dayCloseCorrected(p: { day: string; who: string; before: CountFigures; after: CountFigures }): Promise<void> {
+    const lines = [
+      `<b>Kun yopilishi tuzatildi</b> — ${formatDayKeyUZ(p.day)}`,
+      `Kim: ${escapeHtml(p.who)}`,
+      ...countChangeLines(p.before, p.after),
+    ];
+    await send(lines.join('\n'));
   },
 
   /** A sale drove an item's counted stock to zero. Gated by alert_low_stock_enabled. */

@@ -89,7 +89,8 @@ export const expenseController = {
         amount: body.amount,
         reason: body.reason,
         note: body.note,
-        occurredAt: body.occurredAt ? new Date(body.occurredAt) : new Date(),
+        // No time sent: the server books it now, inside the writing transaction.
+        occurredAt: body.occurredAt ? new Date(body.occurredAt) : undefined,
         kind: body.kind,
         correction: body.correction,
         repayable: body.repayable,
@@ -121,8 +122,8 @@ export const expenseController = {
       res.status(201).json(await expenseService.recordReturn({
         expenseId: req.params.id,
         amount: body.amount,
-        // Booked at the moment of the request, never at a client-sent time: receivedAt decides the trading day of the Kirim.
-        receivedAt: new Date(),
+        // No receivedAt: never a client-sent time. The service stamps it inside its transaction,
+        // and it decides the trading day of the Kirim.
         note: body.note,
         actorUserId: req.user!.id,
       }));

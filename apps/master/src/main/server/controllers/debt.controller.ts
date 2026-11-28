@@ -51,7 +51,6 @@ export const debtController = {
         debtId: req.params.id,
         amount: body.amount,
         method: body.method,
-        paidAt: new Date(),
         note: body.note,
         actorUserId: req.user!.id,
       }));

@@ -48,7 +48,7 @@ export const stockController = {
         paidUzs: body.paidUzs ?? null,
         setCostFromPaid: body.setCostFromPaid ?? false,
         note: body.note,
-        occurredAt: new Date(),
+        // No occurredAt: the service stamps the Keldi inside its transaction.
         actorUserId: req.user!.id,
       });
       res.status(201).json(entry);

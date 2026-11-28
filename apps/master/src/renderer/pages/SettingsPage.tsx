@@ -126,11 +126,11 @@ export function SettingsPage() {
               <div className="flex flex-col gap-pad">
                 <SettingsGroup title="Telegram bot sozlamalari" icon={Send}>
                   <SettingField
-                    label="Kunlik hisobot (Telegram)"
+                    label="Kun yopilganda egasiga hisobot"
                     readonly={!isOwner}
                   >
                     <SettingsToggle
-                      value={getVal('daily_report_telegram_enabled') === 'true'}
+                      value={getVal('daily_report_telegram_enabled') !== 'false'}
                       onChange={(v) => handleChange('daily_report_telegram_enabled', v ? 'true' : 'false')}
                       disabled={!isOwner}
                     />
@@ -157,18 +157,6 @@ export function SettingsPage() {
                       onChange={(e) => handleChange('owner_telegram_chat_id', e.target.value)}
                       disabled={!isOwner}
                       placeholder="123456789"
-                    />
-                  </SettingField>
-                  <SettingField
-                    label="Hisobot vaqti"
-                    readonly={!isOwner}
-                  >
-                    <Input
-                      type="time"
-                      value={getVal('daily_report_telegram_time')}
-                      onChange={(e) => handleChange('daily_report_telegram_time', e.target.value)}
-                      disabled={!isOwner}
-                      numeric
                     />
                   </SettingField>
                 </SettingsGroup>

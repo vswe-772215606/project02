@@ -31,6 +31,8 @@ type KeypadProps = {
   onKey: (key: KeypadKey) => void;
   /** Sums in so'm are whole numbers, so the decimal key is off by default. */
   showDecimal?: boolean;
+  /** Keys sit in the Tab order (default). Off when a field above owns the keyboard and Tab must skip the pad. */
+  tabbable?: boolean;
   className?: string;
 };
 
@@ -42,16 +44,17 @@ const DIGITS = ['7', '8', '9', '4', '5', '6', '1', '2', '3'] as const;
  * Fixed three columns of 66px keys with 2px seams, which is the layout every
  * till uses and the one a hand learns without looking.
  */
-export function Keypad({ onKey, showDecimal = false, className }: KeypadProps) {
+export function Keypad({ onKey, showDecimal = false, tabbable = true, className }: KeypadProps) {
+  const tabIndex = tabbable ? undefined : -1;
   return (
     <Seam columns="repeat(3, var(--h-key))" className={cn('w-max', className)}>
       {DIGITS.map((digit) => (
-        <Key key={digit} onClick={() => onKey(digit)} aria-label={digit}>
+        <Key key={digit} onClick={() => onKey(digit)} aria-label={digit} tabIndex={tabIndex}>
           {digit}
         </Key>
       ))}
       {showDecimal ? (
-        <Key onClick={() => onKey('decimal')} aria-label="Kasr">
+        <Key onClick={() => onKey('decimal')} aria-label="Kasr" tabIndex={tabIndex}>
           ,
         </Key>
       ) : (
@@ -60,14 +63,14 @@ export function Keypad({ onKey, showDecimal = false, className }: KeypadProps) {
            components have handled a '000' key since the C1 rebuild and the pad
            never drew one, so all three branches were dead code — and a
            1 500 000 entry cost seven taps. */
-        <Key onClick={() => onKey('000')} aria-label="Uch nol" className="text-[18px]">
+        <Key onClick={() => onKey('000')} aria-label="Uch nol" className="text-[18px]" tabIndex={tabIndex}>
           000
         </Key>
       )}
-      <Key onClick={() => onKey('0')} aria-label="0">
+      <Key onClick={() => onKey('0')} aria-label="0" tabIndex={tabIndex}>
         0
       </Key>
-      <Key onClick={() => onKey('backspace')} aria-label="O'chirish">
+      <Key onClick={() => onKey('backspace')} aria-label="O'chirish" tabIndex={tabIndex}>
         ←
       </Key>
     </Seam>
