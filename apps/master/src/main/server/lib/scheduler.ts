@@ -35,15 +35,15 @@ export function startScheduler(): void {
   void runDraftCleanup();
   draftCleanupInterval = setInterval(() => void runDraftCleanup(), 6 * 60 * 60 * 1000);
 
-  void financeReportService.runScheduledDailyTelegram().catch((error) => {
-    console.error('[scheduler] daily report send failed:', error);
+  void financeReportService.runOwnerDayReports().catch((error) => {
+    console.error('[scheduler] owner day report failed:', error);
   });
   void financeReportService.runScheduledMonthlyTelegram().catch((error) => {
     console.error('[scheduler] monthly report send failed:', error);
   });
   financeInterval = setInterval(() => {
-    void financeReportService.runScheduledDailyTelegram().catch((error) => {
-      console.error('[scheduler] daily report send failed:', error);
+    void financeReportService.runOwnerDayReports().catch((error) => {
+      console.error('[scheduler] owner day report failed:', error);
     });
     void financeReportService.runScheduledMonthlyTelegram().catch((error) => {
       console.error('[scheduler] monthly report send failed:', error);

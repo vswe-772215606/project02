@@ -116,8 +116,7 @@ async function main() {
   });
 
   for (const setting of [
-    { key: 'daily_report_telegram_enabled', value: 'false' },
-    { key: 'daily_report_telegram_time', value: '23:30' },
+    { key: 'daily_report_telegram_enabled', value: 'true' },
     { key: 'monthly_report_telegram_enabled', value: 'false' },
     { key: 'monthly_report_telegram_time', value: '09:00' },
     { key: 'telegram_bot_token', value: '' },

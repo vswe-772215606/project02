@@ -19,6 +19,7 @@ import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { orderRepo } from '../repositories/order.repo';
 import { alertService } from './alert.service';
 import { auditService } from './audit.service';
+import { financeReportService } from './finance-report.service';
 import { reportsService } from './reports.service';
 import { waiterPayService } from './waiter-pay.service';
 
@@ -149,9 +150,9 @@ export const dayCloseService = {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw Errors.DayAlreadyClosed();
       throw error;
     }
-    // Task 9 sends the owner's report here, after the commit, and returns its outcome. Until then
-    // nothing is sent, and the answer says so ('OFF' would claim the owner's report is switched off).
-    return { close: await this.dto(saved), report: 'NOT_SENT' as const };
+    // The owner's report goes after the commit, bounded and never fatal (D21).
+    const report = await financeReportService.reportAfterClose(saved.id);
+    return { close: await this.dto(saved), report };
   },
 
   /**
