@@ -32,9 +32,12 @@ describe('debtStatusAfterRepayment', () => {
 
 describe('debtLedgerRow', () => {
   // Karim aka: 100 000 opened on 05.10, written off on 10.10 at 11:00, 40 000 paid on 25.10
-  // and 60 000 on 26.10 — the P6 table, viewed on each of the four days.
+  // and 60 000 on 26.10 — the P6 table, viewed on each of the four days. Today he owes nothing
+  // (remainingAmount 0), so the write-off day's loss as it stands is 0 (C4: the loss the ledger
+  // books on 10.10, write-off.service lossesForRange).
   const karim = {
     originalAmount: d(100000),
+    remainingAmount: d(0),
     writtenOffAt: at('2026-10-10T11:00'),
     repayments: [
       { amount: d(40000), paidAt: at('2026-10-25T12:00') },
@@ -44,7 +47,7 @@ describe('debtLedgerRow', () => {
 
   it.each([
     ['2026-10-05', { repaidToday: 0, totalRepaid: 0, remaining: 100000, writtenOff: 0, status: 'OPEN' }],
-    ['2026-10-10', { repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff: 100000, status: 'WRITTEN_OFF' }],
+    ['2026-10-10', { repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff: 0, status: 'WRITTEN_OFF' }],
     ['2026-10-25', { repaidToday: 40000, totalRepaid: 40000, remaining: 0, writtenOff: 60000, status: 'WRITTEN_OFF' }],
     ['2026-10-26', { repaidToday: 60000, totalRepaid: 100000, remaining: 0, writtenOff: 0, status: 'WRITTEN_OFF' }],
   ])('Karim aka on %s', (key, expected) => {
@@ -52,10 +55,21 @@ describe('debtLedgerRow', () => {
     expect(numbers(debtLedgerRow(karim, start, end))).toEqual(expected);
   });
 
+  // C4: after only the 40 000 late payment Karim aka still owes 60 000. The write-off day's row shows
+  // the loss as it stands, 60 000, the figure that day's Xarajat books; before the payment it was 100 000.
+  it.each([
+    ['before the late payment', d(100000), 100000],
+    ['after the 40 000 late payment', d(60000), 60000],
+  ])("the write-off day's row reads the loss as it stands, %s", (_name, remainingAmount, writtenOff) => {
+    const { start, end } = day('2026-10-10');
+    const row = debtLedgerRow({ ...karim, remainingAmount, repayments: remainingAmount.eq(100000) ? [] : karim.repayments.slice(0, 1) }, start, end);
+    expect(numbers(row)).toEqual({ repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff, status: 'WRITTEN_OFF' });
+  });
+
   it('a debt never written off: 45 000 with 5 000 paid is PARTIAL with 40 000 left', () => {
     const { start, end } = day('2026-10-05');
     const row = debtLedgerRow(
-      { originalAmount: d(45000), writtenOffAt: null, repayments: [{ amount: d(5000), paidAt: at('2026-10-05T12:00') }] },
+      { originalAmount: d(45000), remainingAmount: d(40000), writtenOffAt: null, repayments: [{ amount: d(5000), paidAt: at('2026-10-05T12:00') }] },
       start,
       end,
     );
@@ -64,9 +78,9 @@ describe('debtLedgerRow', () => {
 
   it('a debt never written off and never paid is OPEN; paid in full it is PAID', () => {
     const { start, end } = day('2026-10-05');
-    const open = debtLedgerRow({ originalAmount: d(45000), writtenOffAt: null, repayments: [] }, start, end);
+    const open = debtLedgerRow({ originalAmount: d(45000), remainingAmount: d(45000), writtenOffAt: null, repayments: [] }, start, end);
     const paid = debtLedgerRow(
-      { originalAmount: d(45000), writtenOffAt: null, repayments: [{ amount: d(45000), paidAt: at('2026-10-05T12:00') }] },
+      { originalAmount: d(45000), remainingAmount: d(0), writtenOffAt: null, repayments: [{ amount: d(45000), paidAt: at('2026-10-05T12:00') }] },
       start,
       end,
     );
@@ -80,6 +94,7 @@ describe('debtLedgerRow', () => {
     const row = debtLedgerRow(
       {
         originalAmount: d(100000),
+        remainingAmount: d(95000),
         writtenOffAt: at('2026-10-10T11:00'),
         repayments: [{ amount: d(5000), paidAt: at('2026-10-10T10:00') }],
       },

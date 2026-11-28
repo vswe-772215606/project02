@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { alertService } from '../src/main/server/services/alert.service';
 import { debtRepo } from '../src/main/server/repositories/debt.repo';
 import { expenseRepo } from '../src/main/server/repositories/expense.repo';
+import { writeOffService } from '../src/main/server/services/write-off.service';
 import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
@@ -229,6 +230,13 @@ describe('Payment on an older write-off', () => {
     expect(messages[0]).toContain('Karim aka');
     // The payment's own audit row is saved with the change.
     expect(await env.prisma.auditLog.count({ where: { action: 'DEBT_PAYMENT_RECORDED', entityId: karim.id } })).toBe(1);
+    // C4: W's NASIYA row agrees with W's loss as it now stands: 100 000 written off, 40 000 paid later = 60 000.
+    const wReport = await env.svc.reports.daily(env.svc.time.tradingDayStart(W));
+    const karimRow = wReport.debtLedger.find((d: any) => d.debtId === karim.id);
+    expect(karimRow).toMatchObject({ status: 'WRITTEN_OFF', writtenOffAmount: '60000' });
+    const wLoss = (await writeOffService.lossesForRange(env.svc.time.tradingDayStart(W), env.svc.time.tradingDayStart(P)))
+      .find((l: any) => l.id === karim.id);
+    expect(n(karimRow!.writtenOffAmount)).toBe(n(wLoss!.amount));
   });
 
   it("[D24] the written-off debt stays out of Qarz qoldig'i, and Qarzlar' open balances still add up to it", async () => {
