@@ -314,7 +314,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
     },
     outflow: {
       expenseGross: String(d.operating), expenseReversal: '0', expenseSameDayReversal: '0', expenseNet: String(d.operating),
-      operatingExpense: String(d.operating), pendingRepayable: '0', ingredientPurchases: '0', ingredientPurchasesCount: 0,
+      operatingExpense: String(d.operating), pendingRepayable: '0', waiterPayouts: '0', ingredientPurchases: '0', ingredientPurchasesCount: 0,
     },
     pnl: { revenue: String(d.net), cogs: String(d.cogs), operatingExpense: String(d.operating), profit: String(profit) },
     debt: {
@@ -323,7 +323,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
     },
     perWaiter: [],
     incidents: { cancellations: [] },
-    lines: { closedOrders: [], mealSales: [], debtRepayments: [] },
+    lines: { closedOrders: [], mealSales: [], debtRepayments: [], waiterPayouts: [] },
   };
 }
 
@@ -358,6 +358,7 @@ export function buildDailyLedger(date: string): DailyLedger {
       expenseNet: String(operatingExpenseNet),
       operatingExpense: String(operatingExpenseNet),
       pendingRepayable: String(pendingRepayable),
+      waiterPayouts: '0',
       ingredientPurchases: String(purchasesTotal),
       ingredientPurchasesCount: purchasesCount,
     },
@@ -379,6 +380,7 @@ export function buildDailyLedger(date: string): DailyLedger {
       closedOrders: ledgerClosedOrders,
       mealSales: ledgerMealSales,
       debtRepayments,
+      waiterPayouts: [],
     },
   };
 }

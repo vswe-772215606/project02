@@ -2,7 +2,7 @@
 // Xizmat haqi is the waiter's pay (money rules D16, D25): a payout is recorded,
 // a negative one is cash taken back, and Maoshlar gives each waiter's month.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { at, boot, buildWorld, n, sale, setClock, type Env, type World } from './harness';
+import { at, boot, buildWorld, moneyWords, n, sale, setClock, type Env, type World } from './harness';
 
 let env: Env;
 let w: World;
@@ -87,6 +87,68 @@ describe('Waiter pay', () => {
     expect(figures(oct.by.Aziz)).toMatchObject({ paid: 35000, owed: 0 });
   });
 
+  it('[D16] a payout lowers Kassa and leaves Xarajat and Foyda alone', async () => {
+    // 2026-10-31 holds three Aziz payouts so far: 15 000 + 20 000 - 10 000 = 25 000 of naqd Chiqim, Kassa -25 000.
+    const day = '2026-10-31';
+    const read = async () => {
+      const l = await env.svc.reports.dailyLedger(day);
+      return {
+        cashOut: n(l.cashflow.cashOut), drawerMovement: n(l.cashflow.drawerMovement), money: moneyWords(l.money),
+        operatingExpense: n(l.pnl.operatingExpense), profit: n(l.pnl.profit), realCashIn: n(l.cashflow.realCashIn),
+        waiterPayouts: n(l.outflow.waiterPayouts), rows: l.lines.waiterPayouts.length,
+      };
+    };
+    const before = await read();
+    expect(before).toMatchObject({ cashOut: 25000, drawerMovement: -25000, waiterPayouts: 25000, rows: 3 });
+    expect(before.money).toMatchObject({ chiqim: { naqd: 25000, karta: 0, jami: 25000 }, kassa: -25000, xarajat: 0, foyda: 0 });
+
+    await clock('2026-10-31T21:00');
+    expect((await pay({ waiterId: w.waiterIds.w1, amount: 5000 })).status).toBe(201);
+    const after = await read();
+    expect({
+      cashOut: after.cashOut - before.cashOut, drawerMovement: after.drawerMovement - before.drawerMovement,
+      naqd: after.money.chiqim.naqd - before.money.chiqim.naqd, jami: after.money.chiqim.jami - before.money.chiqim.jami,
+      kassa: after.money.kassa - before.money.kassa, xarajat: after.money.xarajat - before.money.xarajat,
+      foyda: after.money.foyda - before.money.foyda, operatingExpense: after.operatingExpense - before.operatingExpense,
+      profit: after.profit - before.profit, realCashIn: after.realCashIn - before.realCashIn,
+    }).toEqual({ cashOut: 5000, drawerMovement: -5000, naqd: 5000, jami: 5000, kassa: -5000, xarajat: 0, foyda: 0, operatingExpense: 0, profit: 0, realCashIn: 0 });
+    expect(after.waiterPayouts).toBe(30000); // 15 000 + 20 000 - 10 000 + 5 000
+    expect(after.rows).toBe(4);
+  });
+
+  it('control: the day, the month and the period agree on a payout day', async () => {
+    const day = '2026-10-31';
+    const ownerDay = (await w.owner.get(`/api/reports/daily?date=${day}`)).ledger;
+    const adminDay = await w.admin.get(`/api/finance/daily?date=${day}`);
+    const row = (await w.owner.get('/api/reports/monthly?month=2026-10')).daily.find((r: any) => r.date === day);
+    const period = await w.owner.get(`/api/reports/summary?from=${day}&to=${day}`);
+    const words = moneyWords(ownerDay.money);
+    expect(words).toMatchObject({ chiqim: { naqd: 30000, jami: 30000 }, kassa: -30000, xarajat: 0, foyda: 0 });
+    expect({ admin: moneyWords(adminDay.ledger.money), row: moneyWords(row.money), period: moneyWords(period.money) })
+      .toEqual({ admin: words, row: words, period: words });
+    expect(n(adminDay.drawer.movement)).toBe(words.kassa);
+    // No card that day: the cash-basis net of the month's row and the period's Farq are the drawer movement.
+    expect(n(row.results.cashflowBasedNet)).toBe(n(ownerDay.cashflow.drawerMovement));
+    expect(n(period.cash.farq)).toBe(n(ownerDay.cashflow.drawerMovement));
+    expect({ owner: n(ownerDay.pnl.profit), row: n(row.pnl.profit), period: n(period.pnl.profit), money: words.foyda }).toEqual({ owner: 0, row: 0, period: 0, money: 0 });
+    // The payout total travels beside `money` on all three.
+    expect([n(ownerDay.outflow.waiterPayouts), n(row.waiterPayouts), n(period.waiterPayouts)]).toEqual([30000, 30000, 30000]);
+  });
+
+  it('[D16] a payout taken back raises Kassa again, on the day, the month and the period', async () => {
+    const day = '2026-10-31';
+    const kassa = async () => ({
+      day: n((await env.svc.reports.dailyLedger(day)).money.kassa),
+      month: n((await w.owner.get('/api/reports/monthly?month=2026-10')).totals.money.kassa),
+      period: n((await w.owner.get(`/api/reports/summary?from=2026-10-01&to=${day}`)).money.kassa),
+    });
+    const before = await kassa();
+    await clock('2026-10-31T21:30');
+    expect((await pay({ waiterId: w.waiterIds.w1, amount: -5000, note: 'Qaytarib oldi' })).status).toBe(201);
+    const after = await kassa();
+    expect({ day: after.day - before.day, month: after.month - before.month, period: after.period - before.period }).toEqual({ day: 5000, month: 5000, period: 5000 });
+  });
+
   it('[D11] a payout at 03:00 on 1 November belongs to October', async () => {
     await clock('2026-11-01T03:00');
     expect((await pay({ waiterId: w.waiterIds.w2, amount: 20000 })).status).toBe(201);
@@ -94,6 +156,35 @@ describe('Waiter pay', () => {
     expect(figures(oct.by.Bekzod)).toMatchObject({ paid: 20000, owed: 0 });
     const nov = await month('2026-11');
     expect(n(nov.by.Bekzod.paid)).toBe(0);
+  });
+
+  it('[D16] every breakdown of Chiqim carries Ofitsiantlarga berildi and still adds up', async () => {
+    // 2026-10-31 now holds 15 000 + 20 000 - 10 000 + 5 000 - 5 000 (Aziz) + 20 000 (Bekzod, 03:00 on 1 Nov) = 45 000
+    // of payouts, and no expense: Chiqim 45 000.
+    const day = '2026-10-31';
+    const anchor = env.svc.time.tradingDayStart(day);
+    const amount = (msg: string, label: string) => {
+      const hit = msg.match(new RegExp(`${label}: <b>(-?[\\d ]+)</b>`));
+      return hit ? Number(hit[1]!.replace(/ /g, '')) : null;
+    };
+    const ledger = await env.svc.reports.dailyLedger(day);
+    expect([n(ledger.money.chiqim.jami), n(ledger.outflow.waiterPayouts)]).toEqual([45000, 45000]);
+
+    // /xarajatlar: Kiritilgan - Bekor qilingan + Ofitsiantlarga berildi = Chiqim.
+    const expenses: string = await env.svc.telegram.buildExpensesMessage(day);
+    expect({ kiritilgan: amount(expenses, 'Kiritilgan'), payouts: amount(expenses, 'Ofitsiantlarga berildi'), chiqim: amount(expenses, 'Chiqim') })
+      .toEqual({ kiritilgan: 0, payouts: 45000, chiqim: 45000 });
+    expect(expenses).toContain('Naqd: 45 000 so\'m · Karta: 0 so\'m');
+
+    // /bugun, /umumiy and /oylik: the row sits under Chiqim with the ledger's figure.
+    const daily: string = env.svc.telegram.formatReportMessage(anchor, await env.svc.reports.daily(anchor));
+    const summary: string = env.svc.telegram.formatSummaryMessage(await env.svc.reports.summary({ from: anchor, to: anchor }));
+    const monthly: string = env.svc.telegram.formatMonthlyMessage(await env.svc.reports.monthly(anchor));
+    // The month also holds Aziz's 10 000 of 5 Oct: 10 000 + 45 000 = 55 000.
+    for (const [name, msg, total] of [['bugun', daily, 45000], ['umumiy', summary, 45000], ['oylik', monthly, 55000]] as const) {
+      expect(amount(msg, 'Ofitsiantlarga berildi'), name).toBe(total);
+      expect(amount(msg, 'Chiqim'), name).toBe(total);
+    }
   });
 
   it("[PRD 14 G3] a payout is whole so'm, not zero, and only to a waiter", async () => {

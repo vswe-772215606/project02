@@ -612,6 +612,10 @@ export const telegramBotService = {
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push(`📤 <b>Chiqim</b>`);
     lines.push(`  Naqd: <b>${formatMoney(money.chiqim.naqd)}</b> so'm`);
+    // Part of Naqd: a payout is naqd Chiqim, never Xarajat (D16).
+    if (Number(L.outflow.waiterPayouts) !== 0) {
+      lines.push(`    • Ofitsiantlarga berildi: <b>${formatMoney(L.outflow.waiterPayouts)}</b> so'm`);
+    }
     if (Number(money.chiqim.karta) > 0) {
       lines.push(`  Karta: <b>${formatMoney(money.chiqim.karta)}</b> so'm`);
     }
@@ -683,6 +687,9 @@ export const telegramBotService = {
     for (const r of report.cash.expensesByCategory) {
       lines.push(`    • ${esc(r.categoryName)}: ${formatMoney(r.amount)} so'm`);
     }
+    if (Number(report.waiterPayouts) !== 0) {
+      lines.push(`    • Ofitsiantlarga berildi: <b>${formatMoney(report.waiterPayouts)}</b> so'm`);
+    }
     lines.push(`  💵 Kassa: <b>${formatMoney(money.kassa)}</b> so'm (naqd)`);
 
     return lines.join('\n');
@@ -717,6 +724,9 @@ export const telegramBotService = {
     lines.push(`📥 <b>Kirim va chiqim</b>`);
     lines.push(splitLine('Kirim', money.kirim));
     lines.push(splitLine('Chiqim', money.chiqim));
+    if (Number(totals.waiterPayouts) !== 0) {
+      lines.push(`    • Ofitsiantlarga berildi: <b>${formatMoney(totals.waiterPayouts)}</b> so'm`);
+    }
     lines.push('');
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
@@ -780,11 +790,20 @@ export const telegramBotService = {
   async buildExpensesMessage(dayKey: string): Promise<string> {
     const anchor = tradingDayStart(dayKey);
     const summary = await expenseService.listByDate(anchor);
-    const { money } = await reportsService.dailyLedger(dayKey);
-    return this.formatExpensesMessage(anchor, summary, money);
+    const { money, outflow } = await reportsService.dailyLedger(dayKey);
+    return this.formatExpensesMessage(anchor, summary, money, outflow.waiterPayouts);
   },
 
-  formatExpensesMessage(date: Date, summary: any, money: { xarajat: string }): string {
+  /**
+   * Chiqim, Naqd and Karta are the ledger's (they include what waiters were paid), so the lines
+   * Kiritilgan - Bekor qilingan + Ofitsiantlarga berildi add up to the Chiqim printed under them.
+   */
+  formatExpensesMessage(
+    date: Date,
+    summary: any,
+    money: { xarajat: string; chiqim: { naqd: string; karta: string; jami: string } },
+    waiterPayouts = '0',
+  ): string {
     const t = summary.totals;
     const lines: string[] = [];
     lines.push(`📤 <b>${formatDateLabel(date)} — chiqimlar</b>`);
@@ -794,8 +813,11 @@ export const telegramBotService = {
     if (Number(t.sameDayReversal) > 0) {
       lines.push(`  Bekor qilingan (shu kun): <b>-${formatMoney(t.sameDayReversal)}</b> so'm`);
     }
-    lines.push(`  Chiqim: <b>${formatMoney(t.cashOut)}</b> so'm`);
-    lines.push(`  Naqd: ${formatMoney(t.cashOutNaqd)} so'm · Karta: ${formatMoney(t.cashOutKarta)} so'm`);
+    if (Number(waiterPayouts) !== 0) {
+      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(waiterPayouts)}</b> so'm`);
+    }
+    lines.push(`  Chiqim: <b>${formatMoney(money.chiqim.jami)}</b> so'm`);
+    lines.push(`  Naqd: ${formatMoney(money.chiqim.naqd)} so'm · Karta: ${formatMoney(money.chiqim.karta)} so'm`);
     lines.push(`  Xarajat: <b>${formatMoney(money.xarajat)}</b> so'm (foydani kamaytiradi)`);
     if (Number(t.pendingRepayable) > 0) {
       lines.push(`  ⏳ Qaytishi kutilayotgan avans: <b>${formatMoney(t.pendingRepayable)}</b> so'm`);

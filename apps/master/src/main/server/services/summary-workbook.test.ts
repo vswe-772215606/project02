@@ -15,6 +15,7 @@ const DAY: WorkbookSummary = {
   },
   pnl: { expensesByCategory: [{ categoryName: 'Operatsion', amount: '40000' }], grossRevenue: '171000', discount: '6000' },
   cash: { expensesByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }] },
+  waiterPayouts: '0',
   money: {
     sotuv: '165000', xizmatHaqi: '25000', tanNarx: '73000',
     kirim: { naqd: '130000', karta: '50000', jami: '180000' },
@@ -70,5 +71,31 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(kc['Chiqim (naqd)'] as number + (kc['Chiqim (karta)'] as number)).toBe(kc['Chiqim']);
     const sotuv = rowsOf(wb.getWorksheet('Sotuv')!).at(-1)!;
     expect(sotuv.label).toBe('JAMI');
+  });
+});
+
+// Hand-computed: expense categories 80 000 + 90 000 = 170 000, and 45 000 paid to waiters, so Chiqim
+// (naqd) = 215 000 and the rows above it add up to it.
+describe('buildSummaryWorkbook, a period with waiter payouts (D16)', () => {
+  const PAID: WorkbookSummary = {
+    ...DAY,
+    waiterPayouts: '45000',
+    money: { ...DAY.money, chiqim: { naqd: '215000', karta: '0', jami: '215000' }, kassa: '-85000' },
+  };
+
+  it('Kirim va chiqim lists Ofitsiantlarga berildi between the categories and Chiqim, and the rows add up', async () => {
+    const wb = await buildSummaryWorkbook(PAID);
+    const rows = rowsOf(wb.getWorksheet('Kirim va chiqim')!);
+    const labels = rows.map((r) => r.label);
+    expect(labels.indexOf('Ofitsiantlarga berildi')).toBeGreaterThan(labels.indexOf('Operatsion'));
+    expect(labels.indexOf('Ofitsiantlarga berildi')).toBeLessThan(labels.indexOf('Chiqim (naqd)'));
+    const kc = Object.fromEntries(rows.map((r) => [r.label, r.value]));
+    expect(kc['Ofitsiantlarga berildi']).toBe(45000);
+    expect((kc['Mahsulot xaridi'] as number) + (kc['Operatsion'] as number) + (kc['Ofitsiantlarga berildi'] as number)).toBe(kc['Chiqim']);
+  });
+
+  it('a day without payouts shows no such row', async () => {
+    const wb = await buildSummaryWorkbook(DAY);
+    expect(rowsOf(wb.getWorksheet('Kirim va chiqim')!).map((r) => r.label)).not.toContain('Ofitsiantlarga berildi');
   });
 });

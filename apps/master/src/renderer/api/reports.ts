@@ -55,6 +55,8 @@ export interface DailyLedger {
     expenseNet: string;
     operatingExpense: string;
     pendingRepayable: string;
+    /** What waiters were paid today (net of cash taken back): naqd Chiqim, never Xarajat. */
+    waiterPayouts: string;
     ingredientPurchases: string;
     ingredientPurchasesCount: number;
   };
@@ -119,6 +121,15 @@ export interface DailyLedger {
       orderNumber: string;
       paidAt: string;
       receivedByName: string;
+    }>;
+    /** The day's waiter payouts, newest first; a negative amount is cash taken back. */
+    waiterPayouts: Array<{
+      id: string;
+      waiterId: string;
+      waiterName: string;
+      amount: string;
+      note: string | null;
+      paidAt: string;
     }>;
   };
 }

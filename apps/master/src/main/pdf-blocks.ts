@@ -14,7 +14,7 @@ export type KvBlock = { title: string; rows: KvRow[] };
 export type PdfLedger = {
   sales: { gross: string; discount: string; debtSales: string };
   cashflow: { orderCash: string; orderCard: string; debtRepaidCash: string; debtRepaidCard: string; expenseReturns: string };
-  outflow: { expenseGross: string; expenseSameDayReversal: string };
+  outflow: { expenseGross: string; expenseSameDayReversal: string; waiterPayouts: string };
   money: DayMoney;
 };
 
@@ -61,6 +61,8 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
       rows: [
         { label: 'Kiritilgan', value: som(outflow.expenseGross) },
         { label: 'Bekor qilingan (shu kun)', value: minus(outflow.expenseSameDayReversal), tone: 'muted' },
+        // Naqd Chiqim, never Xarajat (D16): Kiritilgan - Bekor qilingan + this = Chiqim.
+        { label: 'Ofitsiantlarga berildi', value: som(outflow.waiterPayouts) },
         { label: 'Naqd', value: som(m.chiqim.naqd) },
         { label: 'Karta', value: som(m.chiqim.karta) },
         { label: 'Chiqim', value: som(m.chiqim.jami), bold: true },

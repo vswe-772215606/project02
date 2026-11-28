@@ -24,6 +24,8 @@ export type WorkbookSummary = {
   };
   pnl: { expensesByCategory: Array<{ categoryName: string; amount: string }>; grossRevenue: string; discount: string };
   cash: { expensesByCategory: Array<{ categoryName: string; amount: string }> };
+  /** What waiters were paid in the period: naqd Chiqim beside the expense categories (D16). */
+  waiterPayouts: string;
   money: DayMoney;
 };
 
@@ -80,6 +82,8 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   money(kc, 'Kirim', m.kirim.jami, { bold: true });
   kc.addRow([]);
   for (const r of report.cash.expensesByCategory) money(kc, r.categoryName, r.amount);
+  // The categories and this row add up to Chiqim.
+  if (num(report.waiterPayouts) !== 0) money(kc, 'Ofitsiantlarga berildi', report.waiterPayouts);
   money(kc, 'Chiqim (naqd)', m.chiqim.naqd);
   money(kc, 'Chiqim (karta)', m.chiqim.karta);
   money(kc, 'Chiqim', m.chiqim.jami, { bold: true });

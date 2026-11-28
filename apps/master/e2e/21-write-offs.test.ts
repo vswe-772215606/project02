@@ -14,7 +14,7 @@ const S = '2026-10-05';
 const W = '2026-10-10';
 const P = '2026-10-25';
 const ledger = (day: string) => env.svc.reports.dailyLedger(day);
-const expenseOf = async (day: string) => n((await ledger(day)).pnl.operatingExpense);
+const expenseOf = async (day: string) => n((await ledger(day)).money.xarajat);
 const answer = (r: { status: number; body: any }) => [r.status, r.body?.error?.code ?? null];
 const nameOf = async (username: string) => (await env.prisma.user.findFirstOrThrow({ where: { username } })).fullName;
 const avansOf = async (reason: string) => (await env.prisma.expense.findFirstOrThrow({ where: { reason } })).id;
@@ -185,8 +185,9 @@ describe('Debt write-off', () => {
 // Karim aka (100 000, sold on S) is written off whole on W; Salim aka's write-off the same day is
 // already booked, so every check below is a difference against a reading taken just before.
 describe('Payment on an older write-off', () => {
-  const profitOf = async (day: string) => n((await ledger(day)).pnl.profit);
-  const cashInOf = async (day: string) => n((await ledger(day)).cashflow.realCashIn);
+  const profitOf = async (day: string) => n((await ledger(day)).money.foyda);
+  const cashInOf = async (day: string) => n((await ledger(day)).money.kirim.naqd);
+  const kassaOf = async (day: string) => n((await ledger(day)).money.kassa);
   const corrections = () => env.prisma.auditLog.findMany({ where: { action: 'DAY_CORRECTED' }, orderBy: { createdAt: 'asc' } });
   const pay = async (name: string, amount: number) => w.admin.call('POST', `/api/debts/${(await debtOf(name)).id}/repayments`, { amount, method: 'CASH' });
   const messagesDuring = async (fn: () => Promise<unknown>) => {
@@ -206,12 +207,13 @@ describe('Payment on an older write-off', () => {
     expect((await w.admin.call('POST', `/api/debts/${karim.id}/write-off`, { reason: 'Topilmadi' })).status).toBe(200);
     setClock(at(`${P}T12:00`));
     await w.relogin();
-    const [cashP, profitP, profitW, lossW, rows] = [await cashInOf(P), await profitOf(P), await profitOf(W), await expenseOf(W), (await corrections()).length];
+    const [cashP, kassaP, profitP, profitW, lossW, rows] = [await cashInOf(P), await kassaOf(P), await profitOf(P), await profitOf(W), await expenseOf(W), (await corrections()).length];
     let r: { status: number; body: any } | undefined;
     const messages = await messagesDuring(async () => { r = await pay('Karim aka', 40000); });
     expect(r!.status).toBe(201);
     // Kirim on P, not P's profit; W's loss 40 000 smaller and W's profit 40 000 bigger.
     expect(await cashInOf(P)).toBe(cashP + 40000);
+    expect(await kassaOf(P)).toBe(kassaP + 40000); // a cash repayment raises Kassa
     expect(await profitOf(P)).toBe(profitP);
     expect(await profitOf(W)).toBe(profitW + 40000);
     expect(await expenseOf(W)).toBe(lossW - 40000);
