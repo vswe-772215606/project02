@@ -301,14 +301,20 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     expect(marker()).toEqual(['2026-11-05']);
   });
 
-  it('BOT_OFF: no audit row, no marker; the next minute tries again', async () => {
+  it('BOT_OFF: one bot_off audit row for the day however many minutes it lasts, no marker; the next minute tries again', async () => {
     m.settings.set('daily_report_last_sent_date', '2026-11-07');
     m.ledger = busyDay;
     m.sendMessage.mockResolvedValue('BOT_OFF');
     await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:01:00Z'));
-    expect({ audit: m.audit.mock.calls.length, marker: marker() }).toEqual({ audit: 0, marker: [] });
-    m.sendMessage.mockResolvedValue('SENT');
     await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:02:00Z'));
+    await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:03:00Z'));
+    expect({ actions: actions(), metadata: metadata(), marker: marker() }).toEqual({
+      actions: ['REPORT_SEND_FAILED'],
+      metadata: [{ date: '2026-11-08', kind: 'day', channel: 'telegram', reason: 'bot_off' }],
+      marker: [],
+    });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:04:00Z'));
     expect(marker()).toEqual(['2026-11-08']);
   });
 

@@ -46,7 +46,8 @@ export type CloseReportOutcome = DeliveryResult | 'OFF' | 'PENDING';
 /** One owner report at a time: the close and the 05:00 run must never send the same day twice. */
 const serial = createSerialRunner();
 
-type ReportKind = 'closed' | 'late' | 'unclosed';
+/** `day`: a due day's report, whichever kind, that could not go because the bot is off. */
+type ReportKind = 'closed' | 'late' | 'unclosed' | 'day';
 type DayCloseRow = NonNullable<Awaited<ReturnType<typeof dayCloseRepo.findById>>>;
 
 /**
@@ -170,6 +171,18 @@ const retryNotBefore = new Map<string, number>();
 /** Days of a late/unclosed report that Telegram accepted after its send had timed out: their duty is done. */
 const acceptedLate = new Set<string>();
 let dayReportsInFlight = false;
+/** Days whose "bot is off" row is written: one per trading day, however many minutes it lasts. */
+const botOffNoted = new Set<string>();
+
+/**
+ * The bot is off (it could not start, K3) and a due report could not go: one REPORT_SEND_FAILED
+ * `bot_off` row for that trading day, so Amallar tarixi shows it. Never throws.
+ */
+async function noteBotOff(day: string): Promise<void> {
+  if (botOffNoted.has(day)) return;
+  botOffNoted.add(day);
+  await logDelivery(day, 'day', 'BOT_OFF', true);
+}
 const monthlyRetryNotBefore = new Map<string, number>();
 
 /**
@@ -265,7 +278,10 @@ export const financeReportService = {
         const key = `close:${c.id}`;
         if ((retryNotBefore.get(key) ?? 0) > now.getTime()) return;
         const result = await sendCloseReportNow(c, false);
-        if (result === 'BOT_OFF') return;
+        if (result === 'BOT_OFF') {
+          await noteBotOff(c.day);
+          return;
+        }
         if (result === 'FAILED') {
           retryNotBefore.set(key, now.getTime() + RETRY_AFTER_FAILURE_MS);
           return;
@@ -277,7 +293,11 @@ export const financeReportService = {
     for (const day of due) {
       if ((retryNotBefore.get(day) ?? 0) > now.getTime()) return;
       const result = await dayDuty(day);
-      if (result === 'BOT_OFF') return; // the bot is still starting; try next minute
+      if (result === 'BOT_OFF') {
+        // The bot is still starting (or retrying, K3): try next minute, and say so once for the day.
+        await noteBotOff(day);
+        return;
+      }
       if (result === 'FAILED') {
         retryNotBefore.set(day, now.getTime() + RETRY_AFTER_FAILURE_MS);
         return;

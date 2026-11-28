@@ -156,8 +156,9 @@ async function startServer(): Promise<void> {
     registerHttpServer(httpServer);
     attachSocket(httpServer);
     
-    // Start bot in background to not block UI/Server startup
-    telegramBotService.start().catch((err) => {
+    // Start bot in background to not block UI/Server startup. A till that boots before its network
+    // keeps retrying (30 s, 1 min, 2 min, then every 5 min) until Telegram answers.
+    telegramBotService.startWithRetry().catch((err) => {
       logger.error(`[TelegramBot] Startup failed: ${err.message}`);
     });
 
