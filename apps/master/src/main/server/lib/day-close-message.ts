@@ -103,3 +103,14 @@ export function countChangeLines(before: CountFigures, after: CountFigures): str
       return key === 'diff' ? `${line} (${farqWord(after.diff)})` : line;
     });
 }
+
+/**
+ * The day report's corrections (K4): how many DAY_CORRECTED and DAY_CLOSE_CORRECTED rows the trading
+ * day holds, and how many of their messages did not reach the owner. Counts, read by the repository.
+ */
+export function correctionLines(t: { total: number; notDelivered: number }): string[] {
+  if (t.total <= 0) return [];
+  const lines = [`Tuzatishlar: ${t.total} ta`];
+  if (t.notDelivered > 0) lines.push(`Shundan egasiga yetib bormagan: ${t.notDelivered} ta`);
+  return lines;
+}

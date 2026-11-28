@@ -52,6 +52,26 @@ export const dayCloseRepo = {
     });
   },
 
+  /**
+   * The corrections made in [start, end) (a trading day): DAY_CORRECTED and DAY_CLOSE_CORRECTED audit
+   * rows, and how many of them have a failed owner message (REPORT_SEND_FAILED rows of entityType
+   * CorrectionMessage, keyed by the correction's audit id). Counts only.
+   */
+  async correctionTally(start: Date, end: Date, tx?: Tx): Promise<{ total: number; notDelivered: number }> {
+    const client = tx ?? getPrisma();
+    const rows = await client.auditLog.findMany({
+      where: { action: { in: ['DAY_CORRECTED', 'DAY_CLOSE_CORRECTED'] }, createdAt: { gte: start, lt: end } },
+      select: { id: true },
+    });
+    if (rows.length === 0) return { total: 0, notDelivered: 0 };
+    const failed = await client.auditLog.findMany({
+      where: { action: 'REPORT_SEND_FAILED', entityType: 'CorrectionMessage', entityId: { in: rows.map((r) => r.id) } },
+      select: { entityId: true },
+      distinct: ['entityId'],
+    });
+    return { total: rows.length, notDelivered: failed.length };
+  },
+
   async create(data: Prisma.DayCloseUncheckedCreateInput, tx: Tx) {
     return tx.dayClose.create({ data, include });
   },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeBlockLines, countChangeLines, afterCountLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from './day-close-message';
+import { closeBlockLines, correctionLines, countChangeLines, afterCountLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from './day-close-message';
 
 /*
  * Hand-worked day: 200 000 in the till in the morning, 110 000 naqd in, 40 000
@@ -117,5 +117,17 @@ describe('afterCountLines', () => {
       "  Chiqim naqd: <b>3 000</b> so'm",
       '  Yopilgan buyurtmalar: <b>2</b> ta',
     ]);
+  });
+});
+
+describe('correctionLines (K4: the day report names its corrections)', () => {
+  it('no corrections: no line', () => {
+    expect(correctionLines({ total: 0, notDelivered: 0 })).toEqual([]);
+  });
+  it('corrections that all reached the owner: one line', () => {
+    expect(correctionLines({ total: 2, notDelivered: 0 })).toEqual(['Tuzatishlar: 2 ta']);
+  });
+  it('some did not reach the owner: the second line says how many', () => {
+    expect(correctionLines({ total: 3, notDelivered: 1 })).toEqual(['Tuzatishlar: 3 ta', 'Shundan egasiga yetib bormagan: 1 ta']);
   });
 });

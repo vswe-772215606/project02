@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   findByDay: vi.fn<(day: string) => Promise<unknown>>(),
   markReportSent: vi.fn<(id: string, at: Date) => Promise<boolean>>(),
   unreported: vi.fn<(from: string, to: string) => Promise<unknown[]>>(),
+  correctionTally: vi.fn<(start: Date, end: Date) => Promise<{ total: number; notDelivered: number }>>(),
   upsert: vi.fn<(key: string, value: string) => Promise<void>>(),
   figuresCorrected: false,
   ledger: { sales: { closedCount: 0 }, money: { kirim: { naqd: '0', karta: '0', jami: '0' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } },
@@ -42,7 +43,7 @@ vi.mock('./day-close.service', () => ({
   dayCloseService: { figures: async () => ({ cashIn: 45000, cashOut: 0, expected: 145000, diff: -5000, handedOver: 100000, corrected: m.figuresCorrected }) },
 }));
 vi.mock('../repositories/dayClose.repo', () => ({
-  dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent, unreported: m.unreported },
+  dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent, unreported: m.unreported, correctionTally: m.correctionTally },
 }));
 vi.mock('../repositories/setting.repo', () => ({ settingRepo: { upsert: m.upsert } }));
 vi.mock('../repositories/user.repo', () => ({
@@ -73,6 +74,7 @@ beforeEach(() => {
   m.findByDay.mockReset().mockResolvedValue(null);
   m.markReportSent.mockReset().mockResolvedValue(true);
   m.unreported.mockReset().mockResolvedValue([]);
+  m.correctionTally.mockReset().mockResolvedValue({ total: 0, notDelivered: 0 });
   m.upsert.mockReset().mockResolvedValue(undefined);
 });
 
@@ -135,6 +137,16 @@ describe('sendCloseReport: the close consumes what Telegram answered', () => {
     expect(text).toContain("  Sanoq oralig'i: 27.09 05:00 — 27.09 23:00"); // a first close: from the day's 05:00
     expect(text).not.toContain('Davr:');
     expect(text).not.toContain('Tuzatilgan');
+  });
+
+  it('K4: a day with corrections says how many, and how many did not reach the owner, under the day report', async () => {
+    m.correctionTally.mockResolvedValue({ total: 3, notDelivered: 1 });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.sendCloseReport('close-1');
+    const text = m.sendMessage.mock.calls[0]![0];
+    expect(text.startsWith("Savdo kuni: 27.09 05:00 — 28.09 05:00\nDAY REPORT\nTuzatishlar: 3 ta\nShundan egasiga yetib bormagan: 1 ta\n\n━━━━")).toBe(true);
+    // The trading day's own range is what is counted.
+    expect(m.correctionTally).toHaveBeenCalledWith(new Date('2026-09-27T00:00:00Z'), new Date('2026-09-28T00:00:00Z'));
   });
 
   it('a close made after another count names its own span, always', async () => {

@@ -15,6 +15,7 @@ import { closeDayFor, closeFigures, closeInputError } from '../lib/day-close';
 import { Errors } from '../lib/errors';
 import { getPrisma } from '../lib/prisma';
 import { shiftTradingDay, tradingDayOf, tradingDayRange } from '../lib/time';
+import { auditRepo } from '../repositories/audit.repo';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { expenseRepo } from '../repositories/expense.repo';
 import { orderRepo } from '../repositories/order.repo';
@@ -199,6 +200,7 @@ export const dayCloseService = {
       ({ opening: r.opening, ...closeFigures({ opening: r.opening, cashIn, cashOut, counted: r.counted, carryOver: r.carryOver }), counted: r.counted, carryOver: r.carryOver });
     let before!: ReturnType<typeof figuresOf>;
     let changed = false;
+    let auditId = '';
     await getPrisma().$transaction(async (tx) => {
       if (await dayCloseRepo.hasNext(c.id, tx)) throw Errors.DayCloseNotLatest();
       const cur = await dayCloseRepo.findById(c.id, tx);
@@ -210,10 +212,12 @@ export const dayCloseService = {
       const after = figuresOf({ opening, counted: input.counted, carryOver: input.carryOver });
       await dayCloseRepo.update(c.id, { counted: input.counted, carryOver: input.carryOver, opening }, tx);
       const pick = (f: typeof before) => ({ opening: f.opening, counted: f.counted, carryOver: f.carryOver, diff: f.diff, handedOver: f.handedOver });
-      await auditService.log({
-        userId: input.actorUserId, action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
+      auditId = (await auditRepo.create({
+        user: { connect: { id: input.actorUserId } },
+        action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
+        createdAt: new Date(), // the JS clock: the day report counts the day's corrections by it
         metadata: { day: c.day, before: pick(before), after: pick(after) },
-      }, tx);
+      }, tx)).id;
     });
     // Committed. The owner's message is bounded and never fatal.
     const fresh = await dayCloseRepo.findById(c.id);
@@ -221,7 +225,7 @@ export const dayCloseService = {
     if (changed) {
       const after = figuresOf({ opening: Number(fresh.opening), counted: Number(fresh.counted), carryOver: Number(fresh.carryOver) });
       try {
-        await alertService.dayCloseCorrected({ day: c.day, who: input.actorName, before, after });
+        await alertService.dayCloseCorrected({ day: c.day, who: input.actorName, before, after }, { auditId, userId: input.actorUserId });
       } catch (error) {
         console.error('[day-close] owner message failed:', error);
       }

@@ -1,6 +1,6 @@
 import { UserRole } from '@prisma/client';
 import { reportDaysDue } from '../lib/day-close';
-import { afterCountLines, closeBlockLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
+import { afterCountLines, closeBlockLines, correctionLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
 import { formatDateTimeUZ, formatDayMonthTimeUZ } from '../lib/format';
 import { createSerialRunner } from '../lib/serial-runner';
 import { within } from '../lib/within';
@@ -106,7 +106,9 @@ async function dayReportText(day: string): Promise<string> {
   const anchor = tradingDayStart(day);
   const { start, end } = tradingDayRange(day);
   const span = `Savdo kuni: ${formatDayMonthTimeUZ(start)} — ${formatDayMonthTimeUZ(end)}`;
-  return `${span}\n${telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor))}`;
+  // K4: the corrections made in the day, and how many of their messages did not reach the owner.
+  const corrections = correctionLines(await dayCloseRepo.correctionTally(start, end));
+  return [span, telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor)), ...corrections].join('\n');
 }
 
 /** The close block, its figures read live from the ledger and the stored close row. */

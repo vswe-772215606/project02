@@ -206,4 +206,33 @@ describe("The owner's day report (D21)", () => {
     const row = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: '2026-10-04' } });
     expect(!!row.reportSentAt).toBe(true);
   });
+  // K4: two corrections made on 05.10, one of whose messages Telegram refused. 05.10's close report
+  // counts both and says one did not reach the owner; the refusal is in Amallar tarixi.
+  it('[K4] the close report names the day\'s corrections and the one whose message did not arrive', async () => {
+    setClock(at('2026-10-05T10:00'));
+    await w.relogin();
+    const correct = (reason: string) => w.admin.call('POST', '/api/expenses', {
+      amount: 1000, reason, paymentMethod: 'CASH', occurredAt: at('2026-10-03T12:00').toISOString(), correction: true,
+    });
+    const refuse = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('FAILED');
+    const a = await correct('Unutilgan non');
+    refuse.mockRestore();
+    const accept = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    const b = await correct('Unutilgan choy');
+    accept.mockRestore();
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const failed = await env.prisma.auditLog.findMany({ where: { action: 'REPORT_SEND_FAILED', entityType: 'CorrectionMessage' } });
+    const first = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CORRECTED' }, orderBy: { createdAt: 'asc' } });
+    expect(failed.map((r) => [r.entityId, (r.metadata as any).reason])).toEqual([[first.id, 'telegram_failed']]);
+
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    setClock(at('2026-10-05T23:00'));
+    await w.relogin();
+    const r = await closeDay({ counted: 52000, carryOver: 52000, expectedSeen: 52000 });
+    const msgs = spy.mock.calls.map((c) => String(c[0]));
+    spy.mockRestore();
+    expect([r.status, r.body.close?.day, r.body.report]).toEqual([201, '2026-10-05', 'SENT']);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toContain('Tuzatishlar: 2 ta\nShundan egasiga yetib bormagan: 1 ta');
+  });
 });
