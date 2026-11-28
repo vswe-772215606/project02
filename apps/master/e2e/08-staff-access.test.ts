@@ -125,9 +125,11 @@ describe('Who sees profit (D18, D22)', () => {
     expect({
       admin: n(admin.ledger.money.foyda),
       owner: foyda,
+      // the new word is still the core figure: Foyda is the profit the admin's own P&L shows
+      adminProfit: n(admin.pnl.profit),
       terms: n(admin.ledger.money.sotuv) - n(admin.ledger.money.tanNarx) - n(admin.ledger.money.xarajat),
       dishes: admin.mealSales.length > 0 && admin.mealSales.every((r: any) => r.profit !== undefined),
-    }).toEqual({ admin: foyda, owner: foyda, terms: foyda, dishes: true });
+    }).toEqual({ admin: foyda, owner: foyda, adminProfit: foyda, terms: foyda, dishes: true });
   });
 });
 

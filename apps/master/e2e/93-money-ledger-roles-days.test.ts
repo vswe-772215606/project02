@@ -178,9 +178,6 @@ function diff(before: any, after: any): Record<string, number | string> {
     const x = a[key];
     const y = b[key];
     if (x === y) continue;
-    // `money` only restates the sums above in the ledger's words (money rules 3.9); it moves exactly
-    // when they do. It is pinned against hand-computed days in 07-day and 17-kassa-karta.
-    if (key.startsWith('money.')) continue;
     const nx = Number(x);
     const ny = Number(y);
     moved[key] = x !== undefined && y !== undefined && Number.isFinite(nx) && Number.isFinite(ny) ? ny - nx : `${String(x)} → ${String(y)}`;
@@ -205,7 +202,7 @@ const pick = (msg: string, label: string) => {
   const m = msg.match(new RegExp(`${esc(label)}: <b>([^<]+)</b>`));
   return m ? Number(m[1]!.replace(/[^\d]/g, '')) : NaN;
 };
-const LEAK_KEY = /costPrice|unitCost|cogs|profit|tan[_ ]?narx|consumptionSnapshot/i;
+const LEAK_KEY = /costPrice|unitCost|cogs|profit|foyda|tan[_ ]?narx|consumptionSnapshot/i;
 /** Every key in a payload that names a cost, a margin or a profit: `path=value`, first occurrence per key. */
 function scanLeaks(value: any, path: string, seen: Map<string, string>): void {
   if (Array.isArray(value)) {
@@ -309,12 +306,18 @@ describe('Drift: after the five sales, one action at a time; only the fields the
       'outflow.expenseGross': 30000, 'outflow.expenseNet': 30000, 'outflow.operatingExpense': 30000,
       'cashflow.cashOut': 30000, 'cashflow.drawerMovement': -30000,
       'pnl.operatingExpense': 30000, 'pnl.profit': -30000,
+      // Ledger words: Gaz is paid in cash (the default) and is an operating expense.
+      // Chiqim naqd 0 + 30 000, jami 30 000; Xarajat +30 000; Kassa = naqd Kirim - naqd Chiqim = 0 - 30 000; Foyda = Sotuv - Tan narx - Xarajat = 0 - 0 - 30 000.
+      'money.chiqim.naqd': 30000, 'money.chiqim.jami': 30000, 'money.xarajat': 30000, 'money.kassa': -30000, 'money.foyda': -30000,
     }));
 
   it('E2: 40 000 in the Mahsulot xaridi category leaves the till but not the profit', () =>
     step('E2 ingredients 40 000', () => w.admin.post('/api/expenses', { categoryId: 'seed-cat-ingredients', amount: 40000, reason: 'Guruch', occurredAt: at(`${D}T12:10`).toISOString() }), {
       'outflow.expenseGross': 40000, 'outflow.expenseNet': 40000,
       'cashflow.cashOut': 40000, 'cashflow.drawerMovement': -40000,
+      // Mahsulot xaridi is paid in cash: Chiqim naqd and jami +40 000, Kassa 0 - 40 000.
+      // It is not Xarajat (it becomes Tan narx when the goods are sold), so Xarajat and Foyda do not move.
+      'money.chiqim.naqd': 40000, 'money.chiqim.jami': 40000, 'money.kassa': -40000,
     }));
 
   it('E3: an operating expense of 20 000', () =>
@@ -324,6 +327,8 @@ describe('Drift: after the five sales, one action at a time; only the fields the
       'outflow.expenseGross': 20000, 'outflow.expenseNet': 20000, 'outflow.operatingExpense': 20000,
       'cashflow.cashOut': 20000, 'cashflow.drawerMovement': -20000,
       'pnl.operatingExpense': 20000, 'pnl.profit': -20000,
+      // Same shape as E1 with 20 000: Chiqim naqd/jami +20 000, Xarajat +20 000, Kassa -20 000, Foyda -20 000.
+      'money.chiqim.naqd': 20000, 'money.chiqim.jami': 20000, 'money.xarajat': 20000, 'money.kassa': -20000, 'money.foyda': -20000,
     }));
 
   it('E3 reversed the same day: the cash is back in the till and the profit is back; gross keeps the row', () =>
@@ -331,6 +336,8 @@ describe('Drift: after the five sales, one action at a time; only the fields the
       'outflow.expenseReversal': 20000, 'outflow.expenseSameDayReversal': 20000, 'outflow.expenseNet': -20000, 'outflow.operatingExpense': -20000,
       'cashflow.cashOut': -20000, 'cashflow.drawerMovement': 20000,
       'pnl.operatingExpense': -20000, 'pnl.profit': 20000,
+      // The mirror of E3: the same-day reversal takes the 20 000 back out of Chiqim and Xarajat, and puts it back in Kassa and Foyda.
+      'money.chiqim.naqd': -20000, 'money.chiqim.jami': -20000, 'money.xarajat': -20000, 'money.kassa': 20000, 'money.foyda': 20000,
     }));
 
   it("R1: 20 000 cash on Olim aka's nasiya from D−1 is money in on D, and D−1 does not move", async () => {
@@ -339,6 +346,8 @@ describe('Drift: after the five sales, one action at a time; only the fields the
       'cashflow.debtRepaidCash': 20000, 'cashflow.realCashIn': 20000, 'cashflow.drawerMovement': 20000,
       'debt.repaidTodayAmount': 20000, 'debt.outstandingAsOfEod': -20000,
       'lines.debtRepayments.length': 1,
+      // A cash repayment is naqd Kirim: Kirim naqd +20 000, jami +20 000, Kassa 0 + 20 000. Sotuv, Xarajat, Foyda do not move.
+      'money.kirim.naqd': 20000, 'money.kirim.jami': 20000, 'money.kassa': 20000,
     });
     expect.soft(diff(d0Before, await ledger(D0)), `dailyLedger(${D0}) after a repayment taken on ${D}`).toEqual({});
   });
@@ -580,6 +589,9 @@ describe('Drift, continued: a reprint and a write-off', () => {
     const moved = diff(before, await ledger(D));
     const {
       'debt.outstandingAsOfEod': outstanding, 'pnl.profit': profit,
+      // The loss is Xarajat (reduces Foyda) but no money leaves the till, so Chiqim and Kassa stay out of the carriers
+      // and must not move: Xarajat +100 000, Foyda 0 - 100 000.
+      'money.xarajat': moneyXarajat, 'money.foyda': moneyFoyda,
       'pnl.operatingExpense': _carrierA, 'outflow.operatingExpense': _carrierB, // the only legitimate carriers of the loss, whichever one is used
       'outflow.debtWriteOffs': debtWriteOffs, 'lines.writeOffs.length': writeOffRows, // the write-off's own fields
       ...others
@@ -587,6 +599,7 @@ describe('Drift, continued: a reprint and a write-off', () => {
     expect.soft(outstanding, 'debt.outstandingAsOfEod').toBe(-100000);
     expect.soft(profit, '[issue 31] a nasiya written off is a loss on the write-off day: pnl.profit delta').toBe(-100000);
     expect.soft({ debtWriteOffs, writeOffRows }, 'the write-off is recorded: outflow.debtWriteOffs and one lines.writeOffs row').toEqual({ debtWriteOffs: 100000, writeOffRows: 1 });
+    expect.soft({ moneyXarajat, moneyFoyda }, 'the loss in the ledger words: Xarajat up, Foyda down').toEqual({ moneyXarajat: 100000, moneyFoyda: -100000 });
     expect.soft(others, 'no other field may move on a write-off').toEqual({});
   });
 });
@@ -603,6 +616,8 @@ describe('Trading-day boundaries (Asia/Tashkent, 05:00 to 05:00)', () => {
       'sales.closedCount': 1, 'sales.gross': 45000, 'sales.netSales': 45000,
       'cashflow.orderCash': 45000, 'cashflow.realCashIn': 45000, 'cashflow.drawerMovement': 45000,
       'pnl.revenue': 45000, 'pnl.cogs': 25000, 'pnl.profit': 20000, 'lines.closedOrders.length': 1,
+      // 45 000 cash bill of one Osh (Tan narx 25 000): Sotuv +45 000, Tan narx +25 000, Kirim naqd/jami +45 000, Kassa +45 000, Foyda 45 000 - 25 000 = +20 000.
+      'money.sotuv': 45000, 'money.tanNarx': 25000, 'money.kirim.naqd': 45000, 'money.kirim.jami': 45000, 'money.kassa': 45000, 'money.foyda': 20000,
     });
     expect.soft(diff(d1Before, await ledger(D1)), `dailyLedger(${D1}) delta`).toEqual({});
   });
@@ -617,6 +632,8 @@ describe('Trading-day boundaries (Asia/Tashkent, 05:00 to 05:00)', () => {
       'sales.closedCount': 1, 'sales.gross': 45000, 'sales.netSales': 45000,
       'cashflow.orderCash': 45000, 'cashflow.realCashIn': 45000, 'cashflow.drawerMovement': 45000,
       'pnl.revenue': 45000, 'pnl.cogs': 25000, 'pnl.profit': 20000, 'lines.closedOrders.length': 1,
+      // 45 000 cash bill of one Osh (Tan narx 25 000): Sotuv +45 000, Tan narx +25 000, Kirim naqd/jami +45 000, Kassa +45 000, Foyda 45 000 - 25 000 = +20 000.
+      'money.sotuv': 45000, 'money.tanNarx': 25000, 'money.kirim.naqd': 45000, 'money.kirim.jami': 45000, 'money.kassa': 45000, 'money.foyda': 20000,
     });
     expect.soft(diff(d1Before, await ledger(D1)), `dailyLedger(${D1}) delta`).toEqual({});
   });
