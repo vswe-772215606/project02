@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { MenuItemKind, OrderStatus, PaymentMethod, Prisma, UserRole } from '@prisma/client';
 import { toClientLine } from '../lib/client-order-line';
 import { discountReasonFor } from '../lib/bill-math';
-import { Errors } from '../lib/errors';
+import { AppError, Errors } from '../lib/errors';
 import { deferAfterCommit, deferEmit, flushAfterCommit, flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { alertService } from './alert.service';
 import { getPrisma } from '../lib/prisma';
@@ -249,7 +249,7 @@ export const orderService = {
       }
 
       if (order.status !== OrderStatus.DRAFT && order.status !== OrderStatus.SENT) {
-        throw Errors.IllegalStateTransition(order.status, 'ADD_LINE');
+        throw Errors.OrderNotOpen(order.status);
       }
 
       const item = await menuRepo.findItemById(input.menuItemId);
@@ -327,7 +327,7 @@ export const orderService = {
       }
 
       if (order.status !== OrderStatus.DRAFT && order.status !== OrderStatus.SENT) {
-        throw Errors.IllegalStateTransition(order.status, 'ADD_COMBO');
+        throw Errors.OrderNotOpen(order.status);
       }
 
       const combo = await menuRepo.findComboById(input.comboId);
@@ -391,7 +391,7 @@ export const orderService = {
         throw Errors.NotFound('OrderLine');
       }
       if (order.status !== OrderStatus.DRAFT && order.status !== OrderStatus.SENT) {
-        throw Errors.IllegalStateTransition(order.status, 'UPDATE_QUANTITY');
+        throw Errors.OrderNotOpen(order.status);
       }
       if (input.quantity < 1) {
         throw Errors.Business('INVALID_QUANTITY', 'Quantity must be at least 1');
@@ -470,7 +470,7 @@ export const orderService = {
       ensureReadable(order, input.requestingUser);
 
       if (order.status !== OrderStatus.DRAFT && order.status !== OrderStatus.SENT) {
-        throw Errors.IllegalStateTransition(order.status, 'CANCEL_LINE');
+        throw Errors.OrderNotOpen(order.status);
       }
 
       const line = order.lines.find((l) => l.id === input.lineId);
@@ -647,7 +647,7 @@ export const orderService = {
         );
         if (!claimed) {
           const current = await orderRepo.findById(order.id, tx);
-          throw Errors.IllegalStateTransition(current?.status ?? order.status, OrderStatus.CANCELED);
+          throw Errors.OrderNotOpen(current?.status ?? order.status);
         }
 
         // Bekor qilish: DRAFT yoki SENT — barcha faol qatorlardagi ingredient
@@ -756,7 +756,7 @@ export const orderService = {
     return withEmitContext(async () => {
       const order = await getOrderOrThrow(input.orderId);
       if (order.status !== OrderStatus.SENT) {
-        throw Errors.IllegalStateTransition(order.status, OrderStatus.CLOSED);
+        throw Errors.OrderNotOpen(order.status);
       }
 
       // One debtor per bill: a second Nasiya leg would be stored as a payment
@@ -787,7 +787,7 @@ export const orderService = {
       const totalPaid = input.payments.reduce((sum, p) => sum + decimalToInt(p.amount), 0);
       const totalDue = totals.total.toNumber();
       if (totalPaid !== totalDue) {
-        throw Errors.PaymentMismatch(`Paid ${totalPaid}, but order total is ${totalDue}`);
+        throw Errors.PaymentMismatch(totalPaid, totalDue);
       }
 
       const closedOrder = await getPrisma().$transaction(async (tx) => {
@@ -798,7 +798,7 @@ export const orderService = {
         // finds it no longer SENT here and writes nothing (PRD 14 G1).
         if (!(await orderRepo.closeIfSent(order.id, closedAt, tx))) {
           const current = await orderRepo.findById(order.id, tx);
-          throw Errors.IllegalStateTransition(current?.status ?? order.status, OrderStatus.CLOSED);
+          throw Errors.OrderNotOpen(current?.status ?? order.status);
         }
 
         await orderRepo.setApproval(order.id, input.requestingUser.id, tx);
@@ -881,10 +881,12 @@ export const orderService = {
       //    printBill records the attempt as a PrintJob; either way the result
       //    says billPrinted: false and the admin reprints.
       let printError: string | null = null;
+      let printErrorCode: string | null = null;
       try {
         await printService.printBill(closedOrder);
       } catch (error) {
         printError = error instanceof Error ? error.message : 'Chek chop etilmadi';
+        printErrorCode = error instanceof AppError ? error.code : null;
       }
 
       // 3. The owner alerts go last: each awaits a Telegram call with no
@@ -892,7 +894,7 @@ export const orderService = {
       //    nor the customer's slip.
       await flushAfterCommit();
 
-      return { ...mapToDto(closedOrder), billPrinted: printError === null, printError };
+      return { ...mapToDto(closedOrder), billPrinted: printError === null, printError, printErrorCode };
     });
   },
 

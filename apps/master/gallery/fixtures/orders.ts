@@ -283,7 +283,7 @@ export const ordersRoutes: RouteHandler = (path, method, body) => {
       serviceChargeSnapshot: order.serviceChargeSnapshot,
     };
     orders = orders.map((o) => (o.id === id ? closed : o));
-    return json({ ...closed, billPrinted: true, printError: null });
+    return json({ ...closed, billPrinted: true, printError: null, printErrorCode: null });
   }
 
   const cancelMatch = /^\/api\/orders\/([^/]+)\/cancel$/.exec(base);

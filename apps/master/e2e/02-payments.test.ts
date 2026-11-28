@@ -94,6 +94,22 @@ describe('Payment legs', () => {
     expect(duplicated, report.join('\n')).toBe(0);
   });
 
+
+  it('[PRD 14 review] the losing confirm of two answers in Uzbek that the bill is already closed', async () => {
+    const id = await sentOrder([[w.items.somsa, 1]]); // 8 000
+    const body = { payments: [{ method: 'CASH', amount: 8000 }] };
+    const answers = await Promise.all([
+      w.admin.call('POST', `/api/orders/${id}/confirm`, body),
+      w.admin.call('POST', `/api/orders/${id}/confirm`, body),
+    ]);
+    const loser = answers.find((a) => a.status >= 300);
+    expect({
+      outcomes: answers.map((a) => (a.status < 300 ? 'ok' : a.status)).sort(),
+      code: loser?.body?.error?.code,
+      message: loser?.body?.error?.message,
+      status: loser?.body?.error?.details?.status,
+    }).toEqual({ outcomes: [409, 'ok'], code: 'ILLEGAL_STATE', message: 'Bu hisob allaqachon yopilgan', status: 'CLOSED' });
+  });
   it('[PRD 14 G1] a cancel racing a confirm never cancels a paid bill', async () => {
     const report: string[] = [];
     let broken = 0;

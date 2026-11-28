@@ -8,7 +8,7 @@ import { Screen } from '@/components/layout/Screen';
 import { Chip } from '@/components/blocks';
 import { QueueList } from '@/components/approval/QueueList';
 import { OrderTicket } from '@/components/approval/OrderTicket';
-import { printFailureNotice, type PrintFailureNotice } from '@/lib/confirm-result';
+import { confirmErrorOutcome, printFailureNotice, type PrintFailureNotice } from '@/lib/confirm-result';
 
 /**
  * Where every toast of the confirm loop sits. The Toaster's own corner,
@@ -54,11 +54,11 @@ function showPrintFailure(bill: ConfirmedBill, notice: PrintFailureNotice): void
         ordersApi
           .reprintBill(bill.id, 'Tasdiqlashda chop etilmadi')
           .then(() => toast.success('Chek chop etildi', { id: printing }))
-          .catch((error: Error) => {
+          .catch((error: Error & { code?: string }) => {
             toast.dismiss(printing);
             showPrintFailure(
               bill,
-              printFailureNotice({ ...bill, billPrinted: false, printError: error.message }) ?? notice,
+              printFailureNotice({ ...bill, billPrinted: false, printErrorCode: error.code ?? null }) ?? notice,
             );
           });
       },
@@ -101,7 +101,7 @@ export function ApprovalQueuePage() {
   });
 
   const confirmMutation = useMutation({
-    mutationFn: (body: ConfirmBody) => ordersApi.confirm(selectedId as string, body),
+    mutationFn: ({ id, body }: { id: string; body: ConfirmBody }) => ordersApi.confirm(id, body),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['finance'] });
@@ -116,7 +116,16 @@ export function ApprovalQueuePage() {
       }
       showPrintFailure(result, notice);
     },
-    onError: (err: Error) => toast.error(err.message, { position: TOAST_POSITION }),
+    onError: (err: Error & { code?: string }, { id }) => {
+      const outcome = confirmErrorOutcome(err);
+      if (outcome.reloadOrder) queryClient.invalidateQueries({ queryKey: ['orders'] });
+      if (outcome.leaveTicket) {
+        setSelectedId((current) => (current === id ? null : current));
+        toast.info(outcome.message, { position: TOAST_POSITION });
+        return;
+      }
+      toast.error(outcome.message, { position: TOAST_POSITION });
+    },
   });
 
   const ticketOrder = selected ?? selectedSummary;
@@ -132,8 +141,8 @@ export function ApprovalQueuePage() {
               key={ticketOrder.id}
               order={ticketOrder}
               submitting={confirmMutation.isPending}
-              error={confirmMutation.error?.message ?? null}
-              onConfirm={(body) => confirmMutation.mutate(body)}
+              error={confirmMutation.variables?.id === ticketOrder.id ? confirmMutation.error?.message ?? null : null}
+              onConfirm={(body) => confirmMutation.mutate({ id: ticketOrder.id, body })}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">

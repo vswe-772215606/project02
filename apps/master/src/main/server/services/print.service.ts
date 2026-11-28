@@ -133,7 +133,7 @@ export const printService = {
   async printBill(order: PrintableOrder) {
     const printerName = settingsService.get('admin_printer_name') || '';
     if (!printerName.trim()) {
-      throw Errors.PrintFailed('Admin printer not configured');
+      throw Errors.PrinterNotConfigured();
     }
 
     const args = buildBillArgs(order, {
@@ -169,7 +169,7 @@ export const printService = {
   async reprintBill(order: PrintableOrder, requestingUserId?: string) {
     const printerName = settingsService.get('admin_printer_name') || '';
     if (!printerName.trim()) {
-      throw Errors.PrintFailed('Admin printer not configured');
+      throw Errors.PrinterNotConfigured();
     }
 
     const args = buildBillArgs(order, {

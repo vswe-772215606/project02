@@ -26,6 +26,7 @@ export interface ConfirmBody {
 export type ConfirmResult = Order & {
   billPrinted: boolean;
   printError: string | null;
+  printErrorCode: string | null;
 };
 
 export interface OrderLine {

@@ -25,11 +25,11 @@ export function billName(order: BillIdentity): string {
  * notices stack, and each one's "Qayta chop etish" reprints its own bill.
  */
 export function printFailureNotice(
-  result: Pick<ConfirmResult, 'billPrinted' | 'printError'> & BillIdentity,
+  result: Pick<ConfirmResult, 'billPrinted' | 'printErrorCode'> & BillIdentity,
 ): PrintFailureNotice | null {
   if (result.billPrinted) return null;
   const bill = billName(result);
-  if (result.printError?.includes('not configured')) {
+  if (result.printErrorCode === 'PRINTER_NOT_CONFIGURED') {
     return {
       title: 'Chek chiqmadi',
       description: `${bill}: Hisob yopildi, pul yozildi. Chek printeri tanlanmagan: Sozlamalarda tanlang, keyin qayta chop eting.`,
@@ -39,4 +39,21 @@ export function printFailureNotice(
     title: 'Chek chiqmadi',
     description: `${bill}: Hisob yopildi, pul yozildi. Printerni tekshiring, keyin chekni qayta chop eting.`,
   };
+}
+
+export type ConfirmErrorOutcome = { message: string; leaveTicket: boolean; reloadOrder: boolean };
+
+/**
+ * What the ticket does with a failed Tasdiqlash. A bill another station closed
+ * or cancelled is done: the ticket lets it go. A bill whose lines changed stays,
+ * and is reloaded so the admin sees the new total before paying it.
+ */
+export function confirmErrorOutcome(error: { code?: string; message?: string }): ConfirmErrorOutcome {
+  if (error.code === 'ILLEGAL_STATE') {
+    return { message: error.message || "Buyurtma holati o'zgargan — ro'yxatni yangilang", leaveTicket: true, reloadOrder: true };
+  }
+  if (error.code === 'PAYMENT_MISMATCH') {
+    return { message: error.message || "Hisob o'zgargan — qayta tekshiring", leaveTicket: false, reloadOrder: true };
+  }
+  return { message: error.message || "Tasdiqlab bo'lmadi", leaveTicket: false, reloadOrder: false };
 }

@@ -1,3 +1,5 @@
+import { formatUZS } from './format';
+
 export class AppError extends Error {
   constructor(
     public code: string,
@@ -9,6 +11,11 @@ export class AppError extends Error {
     this.name = 'AppError';
   }
 }
+
+const ORDER_NOT_OPEN: Record<string, string> = {
+  CLOSED: 'Bu hisob allaqachon yopilgan',
+  CANCELED: 'Bu buyurtma bekor qilingan',
+};
 
 export const Errors = {
   Unauthorized: () => new AppError('UNAUTHORIZED', 401, 'Authentication required'),
@@ -36,8 +43,16 @@ export const Errors = {
     new AppError('PRINT_FAILED', 500, msg, details),
   Locked: (until: Date) =>
     new AppError('LOCKED', 423, `Account locked until ${until.toISOString()}`, { until }),
-  PaymentMismatch: (msg: string) =>
-    new AppError('PAYMENT_MISMATCH', 400, msg),
+  OrderNotOpen: (status: string) =>
+    new AppError('ILLEGAL_STATE', 409, ORDER_NOT_OPEN[status] ?? "Buyurtma holati o'zgargan — ro'yxatni yangilang", { status }),
+  PaymentMismatch: (paid: number, due: number) =>
+    new AppError(
+      'PAYMENT_MISMATCH',
+      400,
+      `To'lovlar ${formatUZS(paid)} so'm, hisob esa ${formatUZS(due)} so'm. Hisob o'zgargan bo'lishi mumkin — qayta tekshiring.`,
+      { paid, due },
+    ),
+  PrinterNotConfigured: () => new AppError('PRINTER_NOT_CONFIGURED', 409, 'Chek printeri tanlanmagan'),
   DebtMetadataRequired: () =>
     new AppError('DEBT_METADATA_REQUIRED', 400, 'Qarz uchun qarzdor ma\'lumoti kiritilishi shart'),
   DebtAlreadyExists: () =>
