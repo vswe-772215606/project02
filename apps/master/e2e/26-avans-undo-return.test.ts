@@ -153,3 +153,86 @@ describe('[L1] an avans with returns or a write-off cannot be undone', () => {
     expect(await words('2026-11-09')).toEqual({ ...zeroDay, kirim: naqd(60000), chiqim: naqd(100000), kassa: -40000 });
   });
 });
+
+/** Holds each request at its pre-check read until both have read: both pass it before either writes. */
+const bothPastPreCheck = async (id: string, run: () => Promise<Array<{ status: number; body: any }>>) => {
+  const original = expenseRepo.findById.bind(expenseRepo);
+  let readers = 0;
+  let open!: () => void;
+  const bothRead = new Promise<void>((resolve) => { open = resolve; });
+  const spy = vi.spyOn(expenseRepo, 'findById').mockImplementation(async (rowId: string, tx?: any) => {
+    const row = await original(rowId, tx);
+    if (!tx && rowId === id && readers < 2) { readers += 1; if (readers === 2) open(); await bothRead; }
+    return row;
+  });
+  try {
+    const answers = await run();
+    expect(readers, 'both requests made the pre-check read').toBe(2);
+    return answers;
+  } finally {
+    spy.mockRestore();
+  }
+};
+
+describe('[L2] no return on an undone avans, and returns never exceed the avans', () => {
+  const search = (qs: string) => w.admin.get(`/api/expenses/search?${qs}`);
+
+  // 10 Nov: "Kutish avansi A" 50 000 given and undone the same day; "Kutish avansi B" 30 000 given,
+  // 10 000 back. Chiqim naqd 50 000 - 50 000 + 30 000 = 30 000; Kirim naqd 10 000; Kassa -20 000.
+  // Qaytishi kutilayotgan avans = B's 30 000 - 10 000 = 20 000 (A is undone: nothing is owed back);
+  // Bekor qilingan = A's undo row, 50 000.
+  it('an undone avans is not open: not listed, CANCELLED, out of the pending figure, and a return is refused', async () => {
+    await moveTo('2026-11-10T10:00');
+    const a = await giveAvans('Kutish avansi A', 50000);
+    const b = await giveAvans('Kutish avansi B', 30000);
+    await moveTo('2026-11-10T10:30');
+    expect((await undo(a)).status).toBe(200);
+    expect((await giveReturn(b, 10000)).status).toBe(201);
+
+    const day = await w.admin.get('/api/expenses?date=2026-11-10');
+    expect({ pendingAvans: day.totals.pendingAvans, reversedToday: day.totals.reversedToday }).toEqual({ pendingAvans: '20000', reversedToday: '50000' });
+    expect(day.items.find((i: any) => i.id === a).repayStatus).toBe('CANCELLED');
+
+    await moveTo('2026-11-11T10:00');
+    const open = await search('openRepayable=true&limit=500');
+    expect(open.items.map((i: any) => i.id)).not.toContain(a);
+    expect(open.items.map((i: any) => i.id)).toContain(b);
+
+    // Search for both: the matching rows are A (REVERSED, +50 000), its undo (-50 000) and B (+30 000).
+    const found = await search(`q=${encodeURIComponent('Kutish avansi')}`);
+    expect(found.items).toHaveLength(3);
+    expect(found.totals).toEqual({ net: '30000', pendingAvans: '20000', reversed: '50000' });
+
+    const r = await giveReturn(a, 50000);
+    expect(answer(r)).toEqual([409, 'AVANS_REVERSED']);
+    expect(await env.prisma.expenseReturn.count({ where: { expenseId: a } })).toBe(0);
+    expect(await words('2026-11-11')).toEqual(zeroDay);
+    expect(await words('2026-11-10')).toEqual({ ...zeroDay, kirim: naqd(10000), chiqim: naqd(30000), kassa: -20000 });
+  });
+
+  // 12 Nov: avans 100 000. The return reads the row first, then the undo lands before its
+  // transaction. The undo wins: given and undone the same day, every word 0, no return booked.
+  it('a return and an undo at once, the undo first: the return is refused and no Kirim is booked', async () => {
+    await moveTo('2026-11-12T10:00');
+    const id = await giveAvans('Avans (poyga 2)', 100000);
+    const { first: returned, second: undone } = await heldBehind(id, () => giveReturn(id, 60000), () => undo(id));
+    expect(undone.status).toBe(200);
+    expect(answer(returned)).toEqual([409, 'AVANS_REVERSED']);
+    expect(await env.prisma.expenseReturn.count({ where: { expenseId: id } })).toBe(0);
+    expect(await words('2026-11-12')).toEqual(zeroDay);
+  });
+
+  // 13 Nov: avans 100 000; two returns of 60 000 at once. One lands: remaining 100 000 - 60 000 = 40 000.
+  // Kirim naqd 60 000, Chiqim naqd 100 000, Kassa -40 000.
+  it('two returns of 60 000 at once on a 100 000 avans: one accepted, one refused, 40 000 remains', async () => {
+    await moveTo('2026-11-13T10:00');
+    const id = await giveAvans('Avans (ikki qaytim)', 100000);
+    const both = await bothPastPreCheck(id, () => Promise.all([1, 2].map(() => giveReturn(id, 60000))));
+    expect(both.map(answer).sort()).toEqual([[201, null], [400, 'VALIDATION']]);
+    expect(both.find((r) => r.status === 400)!.body.error.message).toBe('Qaytgan summa qoldiqdan oshib ketmasligi kerak (qoldiq: 40000)');
+    expect(await env.prisma.expenseReturn.count({ where: { expenseId: id } })).toBe(1);
+    const row = (await search(`q=${encodeURIComponent('Avans (ikki qaytim)')}`)).items[0];
+    expect({ remaining: row.remainingAmount, status: row.repayStatus }).toEqual({ remaining: '40000', status: 'PARTIAL' });
+    expect(await words('2026-11-13')).toEqual({ ...zeroDay, kirim: naqd(60000), chiqim: naqd(100000), kassa: -40000 });
+  });
+});

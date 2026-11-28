@@ -209,6 +209,8 @@ export const expenseRepo = {
     if (filters.openRepayable) {
       where.repayable = true;
       where.writtenOffAt = null;
+      // An undone avans is owed back by nobody.
+      where.status = ExpenseStatus.ACTIVE;
     }
 
     if (filters.from || filters.to) {

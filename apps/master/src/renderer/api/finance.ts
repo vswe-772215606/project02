@@ -100,7 +100,7 @@ export type FinanceDaily = {
     amount: string;
     categoryName: string;
     repayable: boolean;
-    repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
+    repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF' | 'CANCELLED';
     purchaseId: string | null;
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
     paymentMethod: 'CASH' | 'CARD';
@@ -146,7 +146,7 @@ export type FinanceDaily = {
     amount: string;
     categoryName: string;
     repayable: boolean;
-    repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
+    repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF' | 'CANCELLED';
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
     paymentMethod: 'CASH' | 'CARD';
     /** The row an undo row takes back. */

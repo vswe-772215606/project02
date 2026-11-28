@@ -65,8 +65,8 @@ export const expenseController = {
   async search(req: Request, res: Response, next: NextFunction) {
     try {
       const q = searchQuery.parse(req.query);
-      res.json({
-        items: await expenseService.search({
+      res.json(
+        await expenseService.search({
           q: q.q,
           repayable: q.repayable ? q.repayable === 'true' : undefined,
           openRepayable: q.openRepayable === 'true',
@@ -75,7 +75,7 @@ export const expenseController = {
           to: q.to ? tradingDayRange(q.to).end : undefined,
           limit: q.limit,
         }),
-      });
+      );
     } catch (error) {
       next(error);
     }

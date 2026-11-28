@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { formatMoney } from './format';
-import { chiqimTile, paymentMethodLabel } from './expense-tile';
+import { chiqimTile, expenseSideTiles, paymentMethodLabel, searchNet } from './expense-tile';
 
 const totals = { cashOut: '300000', cashOutNaqd: '240000', cashOutKarta: '60000' };
 
@@ -49,5 +49,30 @@ describe('paymentMethodLabel', () => {
   it('names the two methods', () => {
     expect(paymentMethodLabel('CASH')).toBe('Naqd');
     expect(paymentMethodLabel('CARD')).toBe('Karta');
+  });
+});
+
+describe('expenseSideTiles: the Qaytishi kutilayotgan avans and Bekor qilingan tiles read the payload', () => {
+  // Rows on screen would add up to pending 999 and reversed 888; the server's totals say otherwise,
+  // and the tiles show the server's figures, never a sum of rows.
+  const day = { pendingAvans: '20000', reversedToday: '50000' };
+  const search = { net: '30000', pendingAvans: '15000', reversed: '7000' };
+
+  it('the day list: totals.pendingAvans and totals.reversedToday', () => {
+    expect(expenseSideTiles({ searching: false, day, search: undefined })).toEqual({ pendingAvans: 20_000, reversed: 50_000 });
+  });
+
+  it('a search: the search response totals over the matching rows', () => {
+    expect(expenseSideTiles({ searching: true, day, search })).toEqual({ pendingAvans: 15_000, reversed: 7_000 });
+  });
+
+  it('not loaded yet: zero', () => {
+    expect(expenseSideTiles({ searching: true, day, search: undefined })).toEqual({ pendingAvans: 0, reversed: 0 });
+    expect(expenseSideTiles({ searching: false, day: undefined, search })).toEqual({ pendingAvans: 0, reversed: 0 });
+  });
+
+  it('Yozuvlar jami reads the search payload net, not the rows', () => {
+    expect(chiqimTile({ searching: true, totals: undefined, rowsNet: searchNet(search) }).amount).toBe(30_000);
+    expect(searchNet(undefined)).toBe(0);
   });
 });

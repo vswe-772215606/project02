@@ -14,6 +14,7 @@ const REPAY_CHIP: Record<ExpenseRepayStatus, { tone: ChipTone; label: string } |
   PARTIAL: { tone: 'live', label: 'Qisman' },
   RETURNED: { tone: 'settled', label: 'Qaytarildi' },
   WRITTEN_OFF: { tone: 'owed', label: "Yo'qotildi" },
+  CANCELLED: { tone: 'owed', label: 'Bekor qilingan' },
 };
 
 const STATUS_CHIP: Record<ExpenseItem['status'], { tone: ChipTone; label: string } | null> = {

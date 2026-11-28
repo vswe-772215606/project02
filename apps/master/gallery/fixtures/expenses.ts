@@ -69,7 +69,20 @@ function todayTotals(list: ExpenseItem[]) {
     cashOut: String(gross - reversal),
     cashOutNaqd: String(cashOutOf('CASH')),
     cashOutKarta: String(cashOutOf('CARD')),
+    ...sideTotals(list),
   };
+}
+
+/** The Chiqimlar side tiles the server sends with a list (the fixture stands in for the server). */
+function sideTotals(list: ExpenseItem[]) {
+  const pendingAvans = sum(list.filter((i) => i.repayStatus === 'PENDING' || i.repayStatus === 'PARTIAL').map((i) => i.remainingAmount ?? '0'));
+  const reversed = sum(list.filter((i) => i.status === 'REVERSAL').map((i) => i.amount));
+  return { pendingAvans: String(pendingAvans), reversedToday: String(reversed) };
+}
+
+function searchTotals(list: ExpenseItem[]) {
+  const side = sideTotals(list);
+  return { net: String(sum(list.map((i) => i.signedAmount))), pendingAvans: side.pendingAvans, reversed: side.reversedToday };
 }
 
 function byCategory(list: ExpenseItem[]) {
@@ -100,7 +113,8 @@ export const expensesRoutes: RouteHandler = (path, method, body) => {
     if (q) results = results.filter((i) => i.reason.toLowerCase().includes(q) || i.categoryName.toLowerCase().includes(q));
     if (repayableParam !== null) results = results.filter((i) => i.repayable === (repayableParam === 'true'));
     if (openRepayable) results = results.filter((i) => i.repayable && (i.repayStatus === 'PENDING' || i.repayStatus === 'PARTIAL'));
-    return json({ items: results.slice(0, limit) });
+    const shown = results.slice(0, limit);
+    return json({ items: shown, totals: searchTotals(shown) });
   }
 
   if (method === 'POST' && base === '/api/expenses') {

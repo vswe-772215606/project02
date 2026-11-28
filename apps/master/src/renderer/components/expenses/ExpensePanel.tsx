@@ -28,6 +28,7 @@ const REPAY_LABEL: Record<ExpenseRepayStatus, string> = {
   PARTIAL: 'Qisman',
   RETURNED: 'Qaytarildi',
   WRITTEN_OFF: "Yo'qotildi",
+  CANCELLED: 'Bekor qilingan',
 };
 
 const REPAY_TONE: Record<ExpenseRepayStatus, ChipTone> = {
@@ -36,6 +37,7 @@ const REPAY_TONE: Record<ExpenseRepayStatus, ChipTone> = {
   PARTIAL: 'live',
   RETURNED: 'settled',
   WRITTEN_OFF: 'owed',
+  CANCELLED: 'owed',
 };
 
 /**

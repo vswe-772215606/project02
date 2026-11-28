@@ -29,3 +29,26 @@ export function chiqimTile(input: {
     note: hasSplit ? `Naqd ${formatMoney(t.cashOutNaqd ?? 0)} · Karta ${formatMoney(t.cashOutKarta ?? 0)}` : '',
   };
 }
+
+type DayTiles = { pendingAvans: string; reversedToday: string };
+type SearchTiles = { net: string; pendingAvans: string; reversed: string };
+
+/**
+ * Chiqimlar' Qaytishi kutilayotgan avans and Bekor qilingan tiles: the server's figures for the set on
+ * screen, the day list's `totals` or the search response's `totals`. Nothing is added up here.
+ */
+export function expenseSideTiles(input: {
+  searching: boolean;
+  day: DayTiles | undefined;
+  search: SearchTiles | undefined;
+}): { pendingAvans: number; reversed: number } {
+  if (input.searching) {
+    return { pendingAvans: Number(input.search?.pendingAvans ?? 0), reversed: Number(input.search?.reversed ?? 0) };
+  }
+  return { pendingAvans: Number(input.day?.pendingAvans ?? 0), reversed: Number(input.day?.reversedToday ?? 0) };
+}
+
+/** The search tile's Yozuvlar jami: the search response's own sum of the matching entries. */
+export function searchNet(totals: SearchTiles | undefined): number {
+  return Number(totals?.net ?? 0);
+}

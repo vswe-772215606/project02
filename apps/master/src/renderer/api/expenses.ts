@@ -23,7 +23,17 @@ export type ExpenseRepayStatus =
   | 'PENDING'
   | 'PARTIAL'
   | 'RETURNED'
-  | 'WRITTEN_OFF';
+  | 'WRITTEN_OFF'
+  /** An avans that was undone: owed back by nobody. */
+  | 'CANCELLED';
+
+/** The search tiles over the matching rows, as the server sent them. */
+export type ExpenseSearchTotals = {
+  /** Yozuvlar jami: the matching entries' sum. */
+  net: string;
+  pendingAvans: string;
+  reversed: string;
+};
 
 export type ExpenseItem = {
   id: string;
@@ -75,6 +85,10 @@ export const expensesApi = {
       cashOut: string;
       cashOutNaqd: string;
       cashOutKarta: string;
+      /** Qaytishi kutilayotgan avans: the listed avans still owed back now. */
+      pendingAvans: string;
+      /** Bekor qilingan: the undo rows of the day. */
+      reversedToday: string;
     };
     byCategory: Array<{ categoryId: string; categoryName: string; amount: string }>;
   }>(`/api/expenses?date=${date}`),
@@ -106,6 +120,6 @@ export const expensesApi = {
     if (params.to) qs.set('to', params.to);
     if (params.limit) qs.set('limit', String(params.limit));
     const tail = qs.toString();
-    return api.get<{ items: ExpenseItem[] }>(`/api/expenses/search${tail ? '?' + tail : ''}`);
+    return api.get<{ items: ExpenseItem[]; totals: ExpenseSearchTotals }>(`/api/expenses/search${tail ? '?' + tail : ''}`);
   },
 };

@@ -35,10 +35,12 @@ function signedAmount(status: ExpenseStatus, amount: Prisma.Decimal): Prisma.Dec
   return amount;
 }
 
-type RepayStatus = 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
+type RepayStatus = 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF' | 'CANCELLED';
 
 function repayStatus(item: NonNullable<Awaited<ReturnType<typeof expenseRepo.findById>>>): RepayStatus {
   if (!item.repayable) return 'NOT_REPAYABLE';
+  // An undone avans is owed back by nobody: never open, whatever its returns say.
+  if (item.status !== ExpenseStatus.ACTIVE) return 'CANCELLED';
   if (item.writtenOffAt) return 'WRITTEN_OFF';
   const returns = item.returns ?? [];
   const returned = returns.reduce((sum, r) => sum.plus(r.amount), new Prisma.Decimal(0));
@@ -127,6 +129,24 @@ async function mapOne(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
 }
 
 export type ExpenseRowKind = 'ACTIVE' | 'CANCELLED_SAME_DAY' | 'UNDONE_LATER' | 'EARLIER_DAY_UNDO';
+
+type MappedExpense = NonNullable<ReturnType<typeof mapExpense>>;
+
+/**
+ * The Chiqimlar tiles over a list of mapped rows, exact (Decimal): the entries' sum, the avans still
+ * owed back now (an open row's `remainingAmount`) and the undo rows' amounts.
+ */
+function listTotals(rows: MappedExpense[]): { net: string; pendingAvans: string; reversed: string } {
+  let net = new Prisma.Decimal(0);
+  let pendingAvans = new Prisma.Decimal(0);
+  let reversed = new Prisma.Decimal(0);
+  for (const row of rows) {
+    net = net.plus(row.signedAmount);
+    if (row.repayStatus === 'PENDING' || row.repayStatus === 'PARTIAL') pendingAvans = pendingAvans.plus(row.remainingAmount ?? '0');
+    if (row.status === ExpenseStatus.REVERSAL) reversed = reversed.plus(row.amount);
+  }
+  return { net: decimalToString(net), pendingAvans: decimalToString(pendingAvans), reversed: decimalToString(reversed) };
+}
 
 export const expenseService = {
   async listCategories() {
@@ -280,16 +300,18 @@ export const expenseService = {
     // Rows of this window were all booked inside it, so counts after its start are all that matter.
     const ctx = await correctionContext(new Date(start.getTime() - 1));
     const inWindow = ctx.closedAts.filter((d) => d.getTime() >= start.getTime() && d.getTime() < end.getTime());
+    const mappedItems = items.map((item) => mapExpense({
+      ...item,
+      reversals: [],
+    } as any, keldiIds, ctx)!);
+    const tiles = listTotals(mappedItems);
     return {
       date: tradingDayOf(start),
       // The latest count's closedAt when it falls inside the viewed trading day: the form can say "sanoqdan keyin".
       countedUntil: inWindow.length > 0 && inWindow[inWindow.length - 1]!.getTime() === ctx.closedAts[ctx.closedAts.length - 1]!.getTime()
         ? inWindow[inWindow.length - 1]!.toISOString()
         : null,
-      items: items.map((item) => mapExpense({
-        ...item,
-        reversals: [],
-      } as any, keldiIds, ctx)!),
+      items: mappedItems,
       totals: {
         gross: decimalToString(gross),
         reversal: decimalToString(reversal),
@@ -308,6 +330,10 @@ export const expenseService = {
         writeOffLoss: decimalToString(writeOffLoss),
         // The Avans block's total: the sum of its rows' `rowAvansCounted`, added in the same pass.
         avans: decimalToString(avansTotal),
+        // Chiqimlar' tiles: Qaytishi kutilayotgan avans (the listed avans still owed back now, an
+        // undone one never) and Bekor qilingan (the undo rows of the list).
+        pendingAvans: tiles.pendingAvans,
+        reversedToday: tiles.reversed,
       },
       rowContributions,
       rowAvansCounted,
@@ -352,7 +378,8 @@ export const expenseService = {
       mapped = mapped.filter((i) => i.repayStatus === 'PENDING' || i.repayStatus === 'PARTIAL');
     }
 
-    return mapped;
+    // The tiles over the matching rows, next to them: the renderer adds nothing up.
+    return { items: mapped, totals: listTotals(mapped) };
   },
 
   async create(input: {
@@ -517,6 +544,9 @@ export const expenseService = {
     if (!original.repayable) {
       throw Errors.Validation('Bu chiqim qaytariladigan emas');
     }
+    if (original.status !== ExpenseStatus.ACTIVE) {
+      throw Errors.AvansReversed();
+    }
     if (original.writtenOffAt) {
       throw Errors.Validation('Bu avans allaqachon hisobdan chiqarilgan');
     }
@@ -527,18 +557,27 @@ export const expenseService = {
     }
 
     // Sum of existing returns must not exceed the original amount.
-    const returned = (original.returns ?? []).reduce(
-      (sum, r) => sum.plus(r.amount),
-      new Prisma.Decimal(0),
+    const remainingOf = (row: NonNullable<typeof original>) => row.amount.minus(
+      (row.returns ?? []).reduce((sum, r) => sum.plus(r.amount), new Prisma.Decimal(0)),
     );
-    const remaining = original.amount.minus(returned);
-    if (amount.gt(remaining)) {
-      throw Errors.Validation(
-        `Qaytgan summa qoldiqdan oshib ketmasligi kerak (qoldiq: ${remaining.toFixed(0)})`,
-      );
-    }
+    const overRemaining = (remaining: Prisma.Decimal) => Errors.Validation(
+      `Qaytgan summa qoldiqdan oshib ketmasligi kerak (qoldiq: ${remaining.toFixed(0)})`,
+    );
+    if (amount.gt(remainingOf(original))) throw overRemaining(remainingOf(original));
 
     await getPrisma().$transaction(async (tx) => {
+      // The checks above ran outside the transaction: an undo, a write-off or another return may
+      // have committed since. Read the row again here. On the one SQLite connection this
+      // transaction holds the connection from this read to its commit, so nothing else can write
+      // between the read and the insert below: two returns at once are booked one after the other,
+      // and the second sees the first.
+      const fresh = await expenseRepo.findById(original.id, tx);
+      if (!fresh) throw Errors.NotFound('Expense');
+      if (fresh.status !== ExpenseStatus.ACTIVE) throw Errors.AvansReversed();
+      if (fresh.writtenOffAt) throw Errors.Validation('Bu avans allaqachon hisobdan chiqarilgan');
+      const remaining = remainingOf(fresh);
+      if (amount.gt(remaining)) throw overRemaining(remaining);
+
       // Stamped inside the transaction: a close that committed first ends its window before this moment.
       const receivedAt = input.receivedAt ?? new Date();
       const created = await expenseRepo.createReturn({

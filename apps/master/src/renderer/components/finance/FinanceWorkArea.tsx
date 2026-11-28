@@ -25,6 +25,7 @@ const REPAY_CHIP: Record<FinanceDaily['operatingExpenses'][number]['repayStatus'
   PARTIAL: { tone: 'live', label: 'Qisman' },
   RETURNED: { tone: 'settled', label: 'Qaytarildi' },
   WRITTEN_OFF: { tone: 'owed', label: "Yo'qotildi" },
+  CANCELLED: CANCELLED_CHIP,
 };
 
 function SectionHead({ title }: { title: string }) {
