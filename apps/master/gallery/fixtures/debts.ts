@@ -93,6 +93,15 @@ const SEEDS: Seed[] = [
     repayments: [{ id: 'rp-5', amount: '90000', method: 'CASH', paidAt: daysAgo(1, 15, 0), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
     order: { id: 'ord-hist-nodir', orderNumber: 'G58D02', closedAt: daysAgo(12, 19, 0), totalSnapshot: '150000', waiterName: 'Aziza Karimova', tableName: 'Stol 3' },
   },
+  {
+    // Written off today (150 000), 40 000 paid after that: Qarzlar shows the pair, hisobdan chiqarilgan 150 000 and
+    // zarar hozir 110 000, the same story as Hisobot's NASIYA row and Kunlik moliya's Xarajat row (lossNow 110 000).
+    id: 'debt-karim', orderId: 'ord-hist-karim', debtorName: 'Karim aka', debtorPhone: '+998 91 456 78 90', note: null,
+    originalAmount: 150000, repaidAmount: 40000, openedAt: daysAgo(9, 20, 0), closedAt: null, status: 'WRITTEN_OFF',
+    writtenOffAt: hoursAgo(4), writtenOffAmount: 150000, writtenOffReason: 'Shahardan ketgan', writtenOffByName: 'Kamola Rashidova',
+    repayments: [{ id: 'rp-6', amount: '40000', method: 'CASH', paidAt: hoursAgo(-2), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
+    order: { id: 'ord-hist-karim', orderNumber: 'K20F17', closedAt: daysAgo(9, 20, 0), totalSnapshot: '150000', waiterName: 'Botir Nazarov', tableName: 'Stol 5' },
+  },
 ];
 
 function toListItem(s: Seed): DebtListItem {
@@ -113,6 +122,8 @@ function toListItem(s: Seed): DebtListItem {
     writtenOffAmount: s.writtenOffAmount == null ? null : String(s.writtenOffAmount),
     writtenOffReason: s.writtenOffReason ?? null,
     writtenOffByName: s.writtenOffByName ?? null,
+    // The loss as it stands, sent only when a payment after the write-off made it differ from writtenOffAmount.
+    ...(s.writtenOffAmount != null && s.originalAmount - s.repaidAmount !== s.writtenOffAmount ? { lossNow: String(s.originalAmount - s.repaidAmount) } : {}),
   };
 }
 

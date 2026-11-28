@@ -1,5 +1,5 @@
 import { DebtStatus, PaymentMethod, Prisma } from '@prisma/client';
-import { debtStatusAfterRepayment, writtenOffAmountOf } from '../lib/debt-ledger-row';
+import { debtStatusAfterRepayment, lossNowOf, writtenOffAmountOf } from '../lib/debt-ledger-row';
 import { Errors } from '../lib/errors';
 import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { getPrisma } from '../lib/prisma';
@@ -109,6 +109,10 @@ async function repayInTx(
   }
 }
 
+function optionalLoss(loss: Prisma.Decimal | null) {
+  return loss === null ? {} : { lossNow: decimalToString(loss) };
+}
+
 function mapDebt(item: Awaited<ReturnType<typeof debtRepo.findById>>) {
   if (!item) {
     return null;
@@ -134,6 +138,8 @@ function mapDebt(item: Awaited<ReturnType<typeof debtRepo.findById>>) {
     writtenOffByName: item.writtenOffBy?.fullName ?? null,
     // What the write-off took off the books; the balance still payable is remainingAmount.
     writtenOffAmount: decimalOrNull(writtenOffAmountOf(item)),
+    // The loss as it stands (what the write-off day's Xarajat counts); sent only when it differs from writtenOffAmount.
+    ...optionalLoss(lossNowOf(item)),
     repayments: item.repayments.map((repayment) => ({
       id: repayment.id,
       amount: decimalToString(repayment.amount),
@@ -217,6 +223,7 @@ export const debtService = {
         writtenOffReason: item.writtenOffReason,
         writtenOffByName: null,
         writtenOffAmount: decimalOrNull(writtenOffAmountOf(item)),
+        ...optionalLoss(lossNowOf(item)),
       })),
     };
   },

@@ -230,13 +230,18 @@ describe('Payment on an older write-off', () => {
     expect(messages[0]).toContain('Karim aka');
     // The payment's own audit row is saved with the change.
     expect(await env.prisma.auditLog.count({ where: { action: 'DEBT_PAYMENT_RECORDED', entityId: karim.id } })).toBe(1);
-    // C4: W's NASIYA row agrees with W's loss as it now stands: 100 000 written off, 40 000 paid later = 60 000.
+    // W's NASIYA row keeps W's own figure: 100 000 original = 0 repaid by W's end + 100 000 written off (source:
+    // debt-ledger-row.ts debtLedgerRow, as of the day's end). lossNow is the loss as it stands, 100 000 - 40 000 = 60 000
+    // (source: write-off.service lossesForRange, the debt's remainingAmount), and it is what W's money.xarajat counts.
     const wReport = await env.svc.reports.daily(env.svc.time.tradingDayStart(W));
     const karimRow = wReport.debtLedger.find((d: any) => d.debtId === karim.id);
-    expect(karimRow).toMatchObject({ status: 'WRITTEN_OFF', writtenOffAmount: '60000' });
+    expect(karimRow).toMatchObject({ status: 'WRITTEN_OFF', originalAmount: '100000', totalRepaid: '0', writtenOffAmount: '100000', lossNow: '60000' });
     const wLoss = (await writeOffService.lossesForRange(env.svc.time.tradingDayStart(W), env.svc.time.tradingDayStart(P)))
       .find((l: any) => l.id === karim.id);
-    expect(n(karimRow!.writtenOffAmount)).toBe(n(wLoss!.amount));
+    expect(n(karimRow!.lossNow)).toBe(n(wLoss!.amount));
+    expect(n(wReport.ledger.lines.writeOffs.find((l: any) => l.id === karim.id)!.amount)).toBe(60000);
+    // Kunlik moliya's Xarajat row keeps the current loss as its amount and names what was written off in its sub-line.
+    expect(wReport.ledger.lines.writeOffs.find((l: any) => l.id === karim.id)).toMatchObject({ amount: '60000', writtenOffAmount: '100000' });
   });
 
   it("[D24] the written-off debt stays out of Qarz qoldig'i, and Qarzlar' open balances still add up to it", async () => {
@@ -256,6 +261,10 @@ describe('Payment on an older write-off', () => {
     expect({ status: r.body.status, left: r.body.remainingAmount }).toEqual({ status: 'PAID', left: '0' });
     expect(await profitOf(W)).toBe(profitW + 60000);
     expect((await corrections()).length).toBe(rows + 1);
+    // Still listed on its write-off day with the loss now 0 (source: remainingAmount 0), the day's figure unchanged.
+    const wReport = await env.svc.reports.daily(env.svc.time.tradingDayStart(W));
+    const karimRow = wReport.debtLedger.find((d: any) => d.debtId === (r.body.id as string));
+    expect(karimRow).toMatchObject({ status: 'WRITTEN_OFF', writtenOffAmount: '100000', lossNow: '0' });
   });
 
   it('[D24] a payment on the write-off own day is no correction', async () => {

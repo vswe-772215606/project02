@@ -97,6 +97,19 @@ describe('xarajatSection', () => {
   });
   const sum = (xs: Array<string | number>) => xs.reduce<number>((a, x) => a + Number(x), 0);
 
+  // 100 000 written off, 40 000 paid two weeks later: the row's amount stays the loss now (60 000, what money.xarajat
+  // counts), and its sub-line says what was written off (writtenOffAmount, read from the payload).
+  it('a write-off partly paid later: the amount is the loss now, the sub-line the 100 000 written off', () => {
+    const s = xarajatSection({
+      money: { ...day, xarajat: '90000' },
+      operatingExpenses: [exp({ amount: '30000', operating: '30000' })],
+      writeOffs: [{ ...wo('NASIYA', 'd1', 'Karim aka', '60000'), writtenOffAmount: '100000' }],
+    });
+    expect(s.writeOffRows[0]).toMatchObject({ amount: '60000', title: 'Hisobdan chiqarilgan qarz · Karim aka' });
+    expect(s.writeOffRows[0]!.sub.replace(/\u00a0/g, ' ')).toBe("hisobdan chiqarilgan: 100 000 so'm");
+    expect(sum([...s.rows.map((r) => r.amount), ...s.writeOffRows.map((r) => r.amount)])).toBe(Number(s.total));
+  });
+
   it('the walkthrough write-off day: one expense row 30 000 plus the nasiya loss 100 000 add up to Xarajat 130 000', () => {
     const s = xarajatSection({
       money: { ...day, xarajat: '130000' },
@@ -104,7 +117,7 @@ describe('xarajatSection', () => {
       writeOffs: [wo('NASIYA', 'd1', 'Karim aka', '100000')],
     });
     expect(s.writeOffRows).toEqual([
-      { key: 'NASIYA-d1', label: 'Hisobdan chiqarilgan qarz', name: 'Karim aka', amount: '100000' },
+      { key: 'NASIYA-d1', label: 'Hisobdan chiqarilgan qarz', name: 'Karim aka', amount: '100000', title: 'Hisobdan chiqarilgan qarz', sub: 'Karim aka' },
     ]);
     expect(s.total).toBe('130000');
     expect(s.count).toBe(2);

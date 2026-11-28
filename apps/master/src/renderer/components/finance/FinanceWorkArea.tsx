@@ -235,8 +235,8 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           {xarajat.writeOffRows.map((w) => (
             <Row key={w.key} columns={EXPENSE_COLUMNS}>
               <span className="min-w-0 truncate">
-                {w.label}
-                <RowSub>{w.name}</RowSub>
+                {w.title}
+                <RowSub>{w.sub}</RowSub>
               </span>
               <span />
               <RowMoney>{formatMoney(w.amount)}</RowMoney>

@@ -40,15 +40,34 @@ export function writtenOffAmountOf(debt: DebtRows): Prisma.Decimal | null {
 }
 
 /**
+ * The loss of a written-off debt as it stands: its unpaid balance, the figure `lossesForRange` books. Null for a
+ * debt never written off and when it equals what the write-off took off (`writtenOffAmountOf`).
+ */
+export function lossNowOf(debt: DebtRows & { remainingAmount: Prisma.Decimal }): Prisma.Decimal | null {
+  const taken = writtenOffAmountOf(debt);
+  if (taken === null) return null;
+  const loss = Prisma.Decimal.max(debt.remainingAmount, zero());
+  return loss.eq(taken) ? null : loss;
+}
+
+/**
+ * What a write-off holds as of `asOf`: the original less every repayment made before it. The same figure
+ * `debtLedgerRow` shows as `writtenOff`, so a row on Kunlik moliya and on Hisobot tell one story.
+ */
+export function writtenOffAsOf(debt: DebtRows, asOf: Date): Prisma.Decimal {
+  return Prisma.Decimal.max(debt.originalAmount.minus(total(debt.repayments.filter((row) => row.paidAt < asOf))), zero());
+}
+
+/**
  * One debt as the nasiya ledger shows it for the day [dayStart, dayEnd).
  * `totalRepaid` is only what was actually paid up to the day's end — never
  * original − remaining, which counted a write-off as repaid (issue 31). A debt
  * written off by the day's end is WRITTEN_OFF with nothing outstanding; what
- * its write-off still holds — the original less everything paid by the day's
- * end — is `writtenOff`, so a later payment shrinks it (D24). On the write-off day itself the row is
- * the loss as it stands — the debt's current `remainingAmount`, the figure
- * `writeOffService.lossesForRange` books as that day's Xarajat — so after a late payment the NASIYA
- * row and the day's loss agree (C4).
+ * its write-off still holds as of that day's end — the original less everything
+ * paid by then — is `writtenOff`, so original = totalRepaid + writtenOff on every
+ * day. On the write-off day the row also carries `lossNow`, the loss as it stands:
+ * the debt's current `remainingAmount`, the figure `writeOffService.lossesForRange`
+ * books as that day's Xarajat. It is null unless it differs from `writtenOff`.
  */
 export function debtLedgerRow(
   debt: DebtRows & { remainingAmount: Prisma.Decimal },
@@ -59,25 +78,27 @@ export function debtLedgerRow(
   totalRepaid: Prisma.Decimal;
   remaining: Prisma.Decimal;
   writtenOff: Prisma.Decimal;
+  lossNow: Prisma.Decimal | null;
   status: DebtLedgerStatus;
 } {
   const repaidToday = total(debt.repayments.filter((row) => row.paidAt >= dayStart && row.paidAt < dayEnd));
   const totalRepaid = total(debt.repayments.filter((row) => row.paidAt < dayEnd));
 
   if (debt.writtenOffAt !== null && debt.writtenOffAt < dayEnd) {
+    const writtenOff = writtenOffAsOf(debt, dayEnd);
+    const loss = Prisma.Decimal.max(debt.remainingAmount, zero());
     const writtenOffToday = debt.writtenOffAt >= dayStart;
     return {
       repaidToday,
       totalRepaid,
       remaining: zero(),
-      writtenOff: writtenOffToday
-        ? Prisma.Decimal.max(debt.remainingAmount, zero())
-        : Prisma.Decimal.max(debt.originalAmount.minus(totalRepaid), zero()),
+      writtenOff,
+      lossNow: writtenOffToday && !loss.eq(writtenOff) ? loss : null,
       status: 'WRITTEN_OFF',
     };
   }
 
   const remaining = debt.originalAmount.minus(totalRepaid);
   const status: DebtLedgerStatus = remaining.lte(0) ? 'PAID' : totalRepaid.gt(0) ? 'PARTIAL' : 'OPEN';
-  return { repaidToday, totalRepaid, remaining, writtenOff: zero(), status };
+  return { repaidToday, totalRepaid, remaining, writtenOff: zero(), lossNow: null, status };
 }

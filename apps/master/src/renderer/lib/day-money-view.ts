@@ -1,5 +1,6 @@
 import type { DayMoney } from '@/api/reports';
 import type { FinanceDaily, WriteOffRow } from '@/api/finance';
+import { writtenOffSubLine } from './debt-view';
 import { formatMoney } from './format';
 
 /**
@@ -82,7 +83,8 @@ export function chegirmaRow(discounts: string): { label: string; sub: string; va
   return { label: 'Chegirma', sub: 'Sotuv = Ovqat jami − Chegirma', value: signedOut(discounts) };
 }
 
-export type XarajatWriteOffRow = { key: string; label: string; name: string; amount: string };
+/** `sub` is the second line: the debtor, or `hisobdan chiqarilgan: …` (with the debtor on the first line) when a later payment moved the loss. */
+export type XarajatWriteOffRow = { key: string; label: string; name: string; amount: string; title: string; sub: string };
 export type XarajatExpense = FinanceDaily['operatingExpenses'][number];
 /** An Xarajat row at what it contributes. A same-day cancelled expense is one `cancelled` row at 0. */
 export type XarajatRow = {
@@ -133,12 +135,12 @@ export function xarajatSection(data: {
     if (undoneToday.has(e.id)) rows.push({ ...base, amount: '0', cancelled: true });
     else rows.push({ ...base, amount: e.operating, cancelled: false });
   }
-  const writeOffRows = data.writeOffs.map((w) => ({
-    key: `${w.kind}-${w.id}`,
-    label: w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz',
-    name: w.name,
-    amount: w.amount,
-  }));
+  const writeOffRows = data.writeOffs.map((w) => {
+    const label = w.kind === 'AVANS' ? 'Hisobdan chiqarilgan avans' : 'Hisobdan chiqarilgan qarz';
+    const held = writtenOffSubLine(w.writtenOffAmount);
+    // The amount is the loss as it stands (what money.xarajat counts); `held` says what was written off.
+    return { key: `${w.kind}-${w.id}`, label, name: w.name, amount: w.amount, title: held ? `${label} · ${w.name}` : label, sub: held ?? w.name };
+  });
   return { rows, writeOffRows, total: data.money.xarajat, count: rows.length + writeOffRows.length, avansRows, avansTotal: String(avansTotal) };
 }
 

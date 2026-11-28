@@ -183,7 +183,9 @@ export const debtRepo = {
       select: {
         id: true,
         debtorName: true,
+        originalAmount: true,
         remainingAmount: true,
+        repayments: { select: { amount: true, paidAt: true } },
         writtenOffReason: true,
         writtenOffAt: true,
         writtenOffBy: { select: { id: true, fullName: true } },

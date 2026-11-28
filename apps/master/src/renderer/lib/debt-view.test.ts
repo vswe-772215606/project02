@@ -5,9 +5,11 @@ import {
   canRepay,
   canWriteOff,
   debtStatusChip,
+  lossNowLine,
   writeOffReasonError,
   writeOffToast,
   writtenOffLine,
+  writtenOffSubLine,
 } from './debt-view';
 
 const at = '2026-10-10T06:00:00.000Z';
@@ -98,5 +100,15 @@ describe('writeOffToast', () => {
   });
   it('falls back to the bare sentence when the response carries no amount', () => {
     expect(writeOffToast(null)).toBe('Qarz hisobdan chiqarildi');
+  });
+});
+
+describe('lossNowLine and writtenOffSubLine', () => {
+  it("say the loss as it stands and what was written off, only when the server sent the figure", () => {
+    expect(plain(lossNowLine('60000') ?? '')).toBe("zarar hozir: 60 000 so'm");
+    expect(plain(lossNowLine('0') ?? '')).toBe("zarar hozir: 0 so'm");
+    expect(lossNowLine(undefined)).toBeNull();
+    expect(plain(writtenOffSubLine('100000') ?? '')).toBe("hisobdan chiqarilgan: 100 000 so'm");
+    expect(writtenOffSubLine(undefined)).toBeNull();
   });
 });

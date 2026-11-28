@@ -18,6 +18,7 @@ const numbers = (row: ReturnType<typeof debtLedgerRow>) => ({
   writtenOff: row.writtenOff.toNumber(),
   status: row.status,
 });
+const lossNow = (row: ReturnType<typeof debtLedgerRow>) => row.lossNow?.toNumber() ?? null;
 
 describe('debtStatusAfterRepayment', () => {
   it.each([
@@ -33,8 +34,8 @@ describe('debtStatusAfterRepayment', () => {
 describe('debtLedgerRow', () => {
   // Karim aka: 100 000 opened on 05.10, written off on 10.10 at 11:00, 40 000 paid on 25.10
   // and 60 000 on 26.10 — the P6 table, viewed on each of the four days. Today he owes nothing
-  // (remainingAmount 0), so the write-off day's loss as it stands is 0 (C4: the loss the ledger
-  // books on 10.10, write-off.service lossesForRange).
+  // (remainingAmount 0). Every day's row is as of that day's end, so original = repaid + written off holds on
+  // each; the write-off day also carries `lossNow`, the loss as it stands (write-off.service lossesForRange).
   const karim = {
     originalAmount: d(100000),
     remainingAmount: d(0),
@@ -47,7 +48,7 @@ describe('debtLedgerRow', () => {
 
   it.each([
     ['2026-10-05', { repaidToday: 0, totalRepaid: 0, remaining: 100000, writtenOff: 0, status: 'OPEN' }],
-    ['2026-10-10', { repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff: 0, status: 'WRITTEN_OFF' }],
+    ['2026-10-10', { repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff: 100000, status: 'WRITTEN_OFF' }],
     ['2026-10-25', { repaidToday: 40000, totalRepaid: 40000, remaining: 0, writtenOff: 60000, status: 'WRITTEN_OFF' }],
     ['2026-10-26', { repaidToday: 60000, totalRepaid: 100000, remaining: 0, writtenOff: 0, status: 'WRITTEN_OFF' }],
   ])('Karim aka on %s', (key, expected) => {
@@ -55,15 +56,27 @@ describe('debtLedgerRow', () => {
     expect(numbers(debtLedgerRow(karim, start, end))).toEqual(expected);
   });
 
-  // C4: after only the 40 000 late payment Karim aka still owes 60 000. The write-off day's row shows
-  // the loss as it stands, 60 000, the figure that day's Xarajat books; before the payment it was 100 000.
   it.each([
-    ['before the late payment', d(100000), 100000],
-    ['after the 40 000 late payment', d(60000), 60000],
-  ])("the write-off day's row reads the loss as it stands, %s", (_name, remainingAmount, writtenOff) => {
+    ['2026-10-10', 0],
+    ['2026-10-25', null],
+    ['2026-10-26', null],
+    ['2026-10-05', null],
+  ])('Karim aka on %s: lossNow %s (only the write-off day, only when it differs from the row)', (key, expected) => {
+    const { start, end } = day(key);
+    expect(lossNow(debtLedgerRow(karim, start, end))).toBe(expected);
+  });
+
+  // After only the 40 000 late payment Karim aka still owes 60 000: the write-off day's row keeps its day's figure
+  // (100 000 = 0 repaid + 100 000 written off) and says the loss now is 60 000. Before any payment nothing differs.
+  it.each([
+    ['before the late payment', d(100000), [], null],
+    ['after the 40 000 late payment', d(60000), 1, 60000],
+  ])("the write-off day's row keeps 100 000 and carries lossNow, %s", (_name, remainingAmount, paid, expected) => {
     const { start, end } = day('2026-10-10');
-    const row = debtLedgerRow({ ...karim, remainingAmount, repayments: remainingAmount.eq(100000) ? [] : karim.repayments.slice(0, 1) }, start, end);
-    expect(numbers(row)).toEqual({ repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff, status: 'WRITTEN_OFF' });
+    const row = debtLedgerRow({ ...karim, remainingAmount, repayments: Array.isArray(paid) ? [] : karim.repayments.slice(0, paid) }, start, end);
+    expect(numbers(row)).toEqual({ repaidToday: 0, totalRepaid: 0, remaining: 0, writtenOff: 100000, status: 'WRITTEN_OFF' });
+    expect(lossNow(row)).toBe(expected);
+    expect(row.totalRepaid.plus(row.writtenOff).toNumber()).toBe(100000);
   });
 
   it('a debt never written off: 45 000 with 5 000 paid is PARTIAL with 40 000 left', () => {

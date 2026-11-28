@@ -10,7 +10,10 @@ export type WriteOffRow = {
   /** The debtor, or what the avans was for. */
   name: string;
   reason: string;
+  /** The loss as it stands: what the day's Xarajat counts. */
   amount: string;
+  /** What the write-off held at the day's end; present only when a later payment made it differ from `amount`. */
+  writtenOffAmount?: string;
   writtenOffAt: string;
   writtenOffByName: string | null;
 };

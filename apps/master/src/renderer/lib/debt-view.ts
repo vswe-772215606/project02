@@ -63,6 +63,16 @@ export function writtenOffLine(debt: {
   return `Hisobdan chiqarildi: ${parts.join(' · ')}`;
 }
 
+/** `zarar hozir: 60 000 so'm`: the loss as it stands, under a written-off debt's figure; null when the server sent none. */
+export function lossNowLine(lossNow: string | undefined): string | null {
+  return lossNow === undefined ? null : `zarar hozir: ${formatMoney(lossNow)} so'm`;
+}
+
+/** `hisobdan chiqarilgan: 100 000 so'm`: what the write-off held, under Kunlik moliya's Xarajat row (whose amount is the loss now). */
+export function writtenOffSubLine(writtenOffAmount: string | undefined): string | null {
+  return writtenOffAmount === undefined ? null : `hisobdan chiqarilgan: ${formatMoney(writtenOffAmount)} so'm`;
+}
+
 /** The toast after a write-off: the amount the server actually wrote off, which may differ from the one shown when a repayment landed meanwhile. */
 export function writeOffToast(writtenOffAmount: string | null): string {
   return writtenOffAmount === null ? 'Qarz hisobdan chiqarildi' : `Qarz hisobdan chiqarildi: ${formatMoney(writtenOffAmount)} so'm`;

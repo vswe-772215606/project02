@@ -295,6 +295,8 @@ export interface DailyReport {
     status: 'OPEN' | 'PARTIAL' | 'PAID' | 'WRITTEN_OFF';
     /** What the write-off still holds as of the day's end (0 when not written off). */
     writtenOffAmount: string;
+    /** The write-off day's loss as it stands (what that day's Xarajat counts); present only when it differs from `writtenOffAmount`. */
+    lossNow?: string;
     lastRepaymentAt: string | null;
     openedToday: boolean;
   }>;
