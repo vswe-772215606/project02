@@ -3,7 +3,7 @@ import type { DailyReport } from '@/api/reports';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { DateTimeCell } from '@/components/data/DateCell';
 import { RowMoney, RowSub } from '@/components/blocks';
-import { lossNowLine } from '@/lib/debt-view';
+import { debtLedgerSubLines } from '@/lib/debt-view';
 import { formatMoney } from '@/lib/format';
 import { ReportStatusBadge, Section, StatTile, sumMoney } from './report-helpers';
 import { HandCoins, ArrowDownToLine, ArrowUpFromLine, Users } from 'lucide-react';
@@ -81,8 +81,9 @@ export function DebtSection({ report }: { report: DailyReport }) {
       cell: (row) => (
         <div className="flex flex-col items-start gap-0.5">
           <ReportStatusBadge status={row.status} />
-          {Number(row.writtenOffAmount) !== 0 ? <RowSub>{formatMoney(row.writtenOffAmount)}</RowSub> : null}
-          {lossNowLine(row.lossNow) ? <RowSub>{lossNowLine(row.lossNow)}</RowSub> : null}
+          {debtLedgerSubLines(row).map((line) => (
+            <RowSub key={line}>{line}</RowSub>
+          ))}
         </div>
       ),
     },

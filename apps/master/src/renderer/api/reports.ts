@@ -297,6 +297,8 @@ export interface DailyReport {
     writtenOffAmount: string;
     /** The write-off day's loss as it stands (what that day's Xarajat counts); present only when it differs from `writtenOffAmount`. */
     lossNow?: string;
+    /** What the write-off took off at the moment of the write-off (what Qarzlar shows); present only when it differs from `writtenOffAmount`. */
+    writtenOffAtWriteOff?: string;
     lastRepaymentAt: string | null;
     openedToday: boolean;
   }>;

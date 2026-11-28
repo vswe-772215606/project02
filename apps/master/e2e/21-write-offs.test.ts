@@ -283,4 +283,36 @@ describe('Payment on an older write-off', () => {
     // 45 000 written off, 10 000 paid back the same day: P's only loss is 35 000.
     expect(await expenseOf(P)).toBe(35000);
   });
+
+  // Written off at 14:00, 40 000 paid at 18:00 the same trading day (Q), 100 000 debt:
+  //   write-off amount (what was taken off, Qarzlar's writtenOffAmount)      = 100 000 (nothing paid before 14:00)
+  //   unpaid now / as of Q's end = 100 000 - 40 000                          =  60 000
+  // Each of the three payloads carries the pair under its own names: Hisobot's debt row `writtenOffAtWriteOff` +
+  // `writtenOffAmount` (as of the day's end), Kunlik moliya's write-off row `writtenOffAmount` + `amount` (the loss, what
+  // Xarajat counts), Qarzlar' item `writtenOffAmount` + `lossNow`.
+  it('[W1] written off at 14:00, 40 000 paid at 18:00 the same day: all three payloads carry 100 000 and 60 000', async () => {
+    const Q = '2026-10-26';
+    setClock(at(`${Q}T13:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 2], [w.items.choy, 2]], { payments: [{ method: 'DEBT', amount: 100000 }], debt: { debtorName: 'Bir kunda' } });
+    setClock(at(`${Q}T14:00`));
+    await w.relogin();
+    const debt = await debtOf('Bir kunda');
+    expect((await w.admin.call('POST', `/api/debts/${debt.id}/write-off`, { reason: 'Topilmadi' })).status).toBe(200);
+    setClock(at(`${Q}T18:00`));
+    await w.relogin();
+    expect((await pay('Bir kunda', 40000)).status).toBe(201);
+
+    const report = await env.svc.reports.daily(env.svc.time.tradingDayStart(Q));
+    const hisobot = report.debtLedger.find((d: any) => d.debtId === debt.id);
+    expect(hisobot).toMatchObject({ status: 'WRITTEN_OFF', writtenOffAtWriteOff: '100000', writtenOffAmount: '60000' });
+
+    const finance = await w.admin.get(`/api/finance/daily?date=${Q}`);
+    const kunlik = finance.writeOffs.find((l: any) => l.id === debt.id);
+    expect(kunlik).toMatchObject({ amount: '60000', writtenOffAmount: '100000' });
+
+    const qarzlar = (await w.admin.call('GET', '/api/debts')).body;
+    const item = (Array.isArray(qarzlar) ? qarzlar : qarzlar.items ?? qarzlar.data).find((d: any) => d.id === debt.id);
+    expect(item).toMatchObject({ writtenOffAmount: '100000', lossNow: '60000' });
+  });
 });
