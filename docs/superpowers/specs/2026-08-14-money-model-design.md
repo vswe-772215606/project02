@@ -1,7 +1,8 @@
 # Money model — design
 
 **Date:** 2026-08-14 · **Status:** slice 1 (WALKOUT removal) implemented 2026-08-14; slices 2-5 outstanding; slice 2 (discount) built on
-`feat/money-rules` 2026-10-02 as P7 of the money rules, with the waive switch of §9
+`feat/money-rules` 2026-10-02 as P7 of the money rules, with the waive switch of §9; slice 4 (cost
+price, §6) built 2026-11-29 as P4 of the money rules on `feat/money-rules-build`
 **Branch:** to be cut from `feat/c1-design-system`
 **Scope:** discount, waiter pay, order-line editing, walkout removal, cost discipline. One
 decisions document over the whole money loop; each section below becomes its own
@@ -193,6 +194,12 @@ sale over an admin's data-entry gap is the wrong trade on a till. Instead the Om
 gains a "tan narx kiritilmagan" marker and a filter for them, so the list can be cleared by
 hand once. The daily finance screen names the count of such items while any remain.
 
+**Built (P4, 2026-11-29).** `lib/cost-rule.ts`: a dish that still has no tan narx can be sold,
+counted, restocked and switched on or off; any other edit of it, and every new FOOD dish, is
+refused until a tan narx above 0 is entered. The marker is the `Tan narxsiz` chip in Ombor, its
+filter and panel come from `GET /api/stock/missing-cost`, and `missingCostCount` rides
+`/api/finance/daily` into a line on Kunlik moliya that links to the list.
+
 ## 7. WALKOUT removal
 
 Order states become `DRAFT → SENT → CLOSED`, with `DRAFT|SENT → CANCELED` as the only
@@ -271,7 +278,7 @@ Each is independently shippable, in this order. The first two clear surface the 
 2. **Discount simplification.** Deletion plus one column and one validation.
 3. **Order-line editing.** The shared `OrderLineEditor`, plus the audit rows and
    `canceledById`.
-4. **Cost price discipline.** Service validation, Ombor marker and filter.
+4. **Cost price discipline.** Service validation, Ombor marker and filter. Built 2026-11-29 (P4).
 5. **Waiter pay.** The only new table and the only new screen behaviour.
 
 ## 12. Out of scope

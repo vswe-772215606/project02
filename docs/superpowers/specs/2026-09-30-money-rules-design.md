@@ -3,7 +3,7 @@
 **Date:** 2026-09-30 · **Status:** decided by Barkamol on 2026-09-30, D22–D27 on 2026-10-02;
 slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
 P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
-`feat/money-rules-build-p2`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
+`feat/money-rules-build-p2`; P4 (D4, D13, D15, D23) built on `feat/money-rules-build`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
 printed-bill layout is not built (no Windows compiler for `receipt.exe`)
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
@@ -93,7 +93,9 @@ Egasiga berildi  = Sanaldi − Ertaga qoladi
 - A correction recomputes that day's Kutilgan, Farq and profit, writes an audit row, and messages
   the owner: what, who, profit before and after.
 - An entry on a closed day can be undone the same way; the same-day-only undo rule
-  (`EXPENSE_REVERSAL_SAME_DAY_ONLY`) is lifted for corrections.
+  (`EXPENSE_REVERSAL_SAME_DAY_ONLY`) is lifted for corrections. Built (P4): the code is gone, an
+  undo for a past day needs `correction: true`, and a closed day is any trading day before today's
+  (it does not wait for the day close of §3.3).
 
 ### 3.5 Write-offs (D14)
 
@@ -198,12 +200,12 @@ Fixed as below unless Barkamol says otherwise.
 - The bill prints after the transaction commits, so a slow print cannot hold the SQLite write
   lock; a failed print leaves the sale closed and reprintable (PRD 14 G6, decided 2026-09-30).
 - A discount typed after a Karta or Nasiya leg shrinks that leg instead of blocking Tasdiqlash (16) — built (P7).
-- Undoing a Keldi payment takes back its stock and the tan narx it set (19).
-- Keldi payments raise the large-expense alert (23).
+- Undoing a Keldi payment takes back its stock and the tan narx it set (19) — built (P4).
+- Keldi payments raise the large-expense alert (23) — built (P4).
 - A repeat add after a price change is a new line at the new price (35).
 - The waive-Xizmat-haqi switch is removed (38; money-model §9) — built (P7).
 - Line changes on a sent order write an audit row: who, what, how much (24; D8).
-- Undoing an open avans leaves profit alone (30).
+- Undoing an open avans leaves profit alone (30) — built (P4).
 - Waiter apps show the charged total once a bill closes (17).
 - Sets show their price in the admin picker (36). `/omborxona` splits into several messages (37).
   Document dates use Tashkent time whatever the machine clock (34). Money groups with spaces
@@ -220,10 +222,17 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
   Hisobot. `11-extras` `[issue 38]` now asserts the waiver is gone; `10-ticket-unit` `[issue 16]`
   passes; `18-discount-history` pins the preset migration.
 - `04-stock-cost.test.ts`: "selling a dish with no tan narx books its food cost" becomes "the
-  finance screen counts dishes without a tan narx" (money-model §6).
+  finance screen counts dishes without a tan narx" (money-model §6). **Built (P4):** it reads
+  `[issue 4] dishes without a tan narx keep selling, and the finance screen counts them
+  (money-model §6)`; `[issue 4] a food dish cannot be saved without a tan narx (decision D4)` and
+  `[D4] an old COUNTED dish with no tan narx still trades` pin the form rule and the legacy rows.
 - `05-expenses.test.ts`: "an expense cannot be booked into a day that has already closed" becomes:
   a correction to a closed day is explicit, messages the owner, writes an audit row and can be
-  undone (D13).
+  undone (D13). **Built (P4):** `[issue 5] a past day is booked only as an explicit correction
+  (D13)`, `[D13] the past-day entry is undone the same way, and the day comes back`, the "Corrections
+  to a whole day" describe (`[D13]` Gaz entry and owner message, Mahsulot xaridi, a later day
+  refused, `[D23]` undo by the owner), `[issue 19]` ×5 and the `[review]` tests for the Keldi undo,
+  `[issue 30]`, and `19-day-correction.test.ts` for `dayCorrectionService`.
 - `07-day.test.ts`: the "Chiqim" test keeps its rule with the D17 meaning (Chiqim 170 000,
   Xarajat 40 000). The `/bugun` money-in test uses Kirim and the cash-only Kassa. **Built (P3):**
   the controls assert `ledger.money` (Chiqim 170 000, Xarajat 40 000, Kassa −40 000, Foyda 52 000)
