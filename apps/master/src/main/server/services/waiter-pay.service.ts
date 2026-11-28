@@ -1,0 +1,145 @@
+import { Prisma, UserRole } from '@prisma/client';
+import { getPrisma } from '../lib/prisma';
+import { Errors } from '../lib/errors';
+import { tradingDayRange, tradingMonthOf, tradingMonthRange } from '../lib/time';
+import { waiterPayRows } from '../lib/waiter-pay';
+import { userRepo } from '../repositories/user.repo';
+import { waiterPayoutRepo } from '../repositories/waiter-payout.repo';
+import { auditService } from './audit.service';
+import { settingsService } from './settings.service';
+
+const str = (value: Prisma.Decimal) => value.toFixed(0);
+
+type PayoutRow = Awaited<ReturnType<typeof waiterPayoutRepo.listForRange>>[number];
+
+function shapePayout(row: PayoutRow) {
+  return {
+    id: row.id,
+    waiterId: row.waiterId,
+    waiterName: row.waiter.fullName,
+    amount: str(row.amount),
+    note: row.note,
+    paidAt: row.paidAt.toISOString(),
+    createdById: row.createdById,
+    createdByName: row.createdBy.fullName,
+  };
+}
+
+/** The day Qoldiq starts counting from (setting waiter_pay_since, a trading-day key). */
+function sinceKey(): string {
+  return settingsService.get('waiter_pay_since') || '2000-01-01';
+}
+
+export const waiterPayService = {
+  /** Each waiter's Ishlagan, Berilgan and Qoldiq for a trading month. */
+  async month(month?: string) {
+    const key = month ?? tradingMonthOf();
+    const range = tradingMonthRange(key);
+    const since = sinceKey();
+    const sinceStart = tradingDayRange(since).start;
+
+    const [waiters, monthEarned, monthPaid, sinceEarned, paidAll, payouts] = await Promise.all([
+      userRepo.findByRole(UserRole.WAITER),
+      waiterPayoutRepo.earnedByWaiter(range),
+      waiterPayoutRepo.sumByWaiter(range),
+      waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
+      waiterPayoutRepo.sumByWaiter(),
+      waiterPayoutRepo.listForRange(range.start, range.end),
+    ]);
+
+    const { rows, totals } = waiterPayRows({
+      waiters: waiters.map((u) => ({ id: u.id, fullName: u.fullName, isActive: u.isActive })),
+      monthEarned: monthEarned.earned,
+      monthPaid,
+      monthOrders: monthEarned.orders,
+      earnedSince: sinceEarned.earned,
+      paidAll,
+    });
+
+    return {
+      month: key,
+      since,
+      waiters: rows.map((r) => ({
+        waiterId: r.waiterId,
+        waiterName: r.waiterName,
+        isActive: r.isActive,
+        orderCount: r.orderCount,
+        earned: str(r.earned),
+        paid: str(r.paid),
+        owed: str(r.owed),
+        payouts: payouts.filter((p) => p.waiterId === r.waiterId).map(shapePayout),
+      })),
+      totals: {
+        orderCount: totals.orderCount,
+        earned: str(totals.earned),
+        paid: str(totals.paid),
+        owed: str(totals.owed),
+      },
+    };
+  },
+
+  /** Qoldiq per waiter, non-zero rows only (the source for the day's money screens). */
+  async owedByWaiter(): Promise<Array<{ waiterId: string; waiterName: string; owed: string }>> {
+    const sinceStart = tradingDayRange(sinceKey()).start;
+    const [waiters, since, paidAll] = await Promise.all([
+      userRepo.findByRole(UserRole.WAITER),
+      waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
+      waiterPayoutRepo.sumByWaiter(),
+    ]);
+    const empty = new Map<string, Prisma.Decimal>();
+    const { rows } = waiterPayRows({
+      waiters: waiters.map((u) => ({ id: u.id, fullName: u.fullName, isActive: u.isActive })),
+      monthEarned: empty,
+      monthPaid: empty,
+      monthOrders: new Map(),
+      earnedSince: since.earned,
+      paidAll,
+    });
+    return rows.filter((r) => !r.owed.isZero()).map((r) => ({ waiterId: r.waiterId, waiterName: r.waiterName, owed: str(r.owed) }));
+  },
+
+  /** Payouts paid in [start, end), for the ledger. */
+  async payoutsForRange(start: Date, end: Date) {
+    return (await waiterPayoutRepo.listForRange(start, end)).map(shapePayout);
+  },
+
+  /** Records a payout, or with a negative amount cash taken back, and audits it. */
+  async recordPayout(input: { waiterId: string; amount: number; note?: string; actorUserId: string }) {
+    const waiter = await userRepo.findById(input.waiterId);
+    if (!waiter) throw Errors.NotFound('Waiter');
+    if (waiter.role !== UserRole.WAITER) throw Errors.Validation('Maosh faqat ofitsiantga beriladi');
+
+    const note = input.note?.trim() || null;
+    const row = await getPrisma().$transaction(async (tx) => {
+      const paidAt = new Date();
+      const created = await waiterPayoutRepo.create(
+        {
+          waiter: { connect: { id: waiter.id } },
+          createdBy: { connect: { id: input.actorUserId } },
+          amount: new Prisma.Decimal(input.amount),
+          note,
+          paidAt,
+        },
+        tx,
+      );
+      await auditService.log(
+        {
+          userId: input.actorUserId,
+          action: 'WAITER_PAYOUT_RECORDED',
+          entityType: 'WaiterPayout',
+          entityId: created.id,
+          metadata: {
+            waiterId: waiter.id,
+            waiterName: waiter.fullName,
+            amount: str(created.amount),
+            note,
+            paidAt: paidAt.toISOString(),
+          },
+        },
+        tx,
+      );
+      return created;
+    });
+    return shapePayout(row);
+  },
+};
