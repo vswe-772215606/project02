@@ -221,4 +221,43 @@ describe('Nasiya', () => {
     }
     expect(wrong, lines.join('\n')).toBe(0);
   });
+
+  // Pins behaviour already built (debt.service recordRepayment, conditional applyRepayment): passes on arrival.
+  it('[PRD 14 review] two full repayments at the same moment: one lands, the other answers 409', async () => {
+    const { debtRepo } = await import('../src/main/server/repositories/debt.repo');
+    const original = debtRepo.findById.bind(debtRepo);
+    const lines: string[] = [];
+    let wrong = 0;
+    for (let i = 1; i <= 3; i += 1) {
+      const name = `To'liq ${i}`;
+      await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'DEBT', amount: 45000 }], debt: { debtorName: name } });
+      const debt = await debtByName(name);
+      // Both requests read the open debt (outside any transaction: one SQLite connection) before either writes.
+      let readers = 0;
+      let open!: () => void;
+      const bothRead = new Promise<void>((resolve) => { open = resolve; });
+      const spy = vi.spyOn(debtRepo, 'findById').mockImplementation(async (id: string, tx?: any) => {
+        const row = await original(id, tx);
+        if (!tx && id === debt.id && readers < 2) { readers += 1; if (readers === 2) open(); await bothRead; }
+        return row;
+      });
+      let answers;
+      try {
+        const pay = () => w.admin.call('POST', `/api/debts/${debt.id}/repayments`, { amount: 45000, method: 'CASH' });
+        answers = await Promise.all([pay(), pay()]);
+      } finally {
+        spy.mockRestore();
+      }
+      const after = await env.prisma.debt.findUniqueOrThrow({ where: { id: debt.id }, include: { repayments: true } });
+      const got = {
+        outcomes: answers.map((a) => (a.status === 201 ? '201' : `${a.status} ${a.body?.error?.code}`)).sort(),
+        rows: after.repayments.length,
+        status: after.status,
+        left: Number(after.remainingAmount),
+      };
+      lines.push(`debt ${i}: ${JSON.stringify(got)}`);
+      if (JSON.stringify(got) !== JSON.stringify({ outcomes: ['201', '409 DEBT_NOT_OPEN'], rows: 1, status: 'PAID', left: 0 })) wrong += 1;
+    }
+    expect(wrong, lines.join('\n')).toBe(0);
+  });
 });

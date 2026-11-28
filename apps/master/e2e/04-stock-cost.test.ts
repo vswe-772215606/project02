@@ -237,6 +237,14 @@ describe('Cleanup cancels are not cancelled orders (D27)', () => {
       audited,
     }).toEqual({ waiter: 1, dayReport: 1, listedByHand: true, listedAutomatic: 0, audited: 2 });
   });
+
+  it('[D27] a cancel by hand cannot carry the cleanup\'s wording: 400, and the order stays open', async () => {
+    const id = await openOrder(w.w2, w.nextTable(), [[w.items.somsa, 1]]);
+    const typed = await w.w2.call('POST', `/api/orders/${id}/cancel`, { reason: '  avtomatik BEKOR qilindi: yashirin' });
+    const order = await env.prisma.order.findUniqueOrThrow({ where: { id } });
+    expect({ status: typed.status, code: typed.body?.error?.code, message: typed.body?.error?.message, order: order.status })
+      .toEqual({ status: 400, code: 'VALIDATION', message: 'Bu sabab tizim uchun band — boshqa sabab yozing', order: 'DRAFT' });
+  });
 });
 
 describe('A Sanoq, then a cancel (D26)', () => {

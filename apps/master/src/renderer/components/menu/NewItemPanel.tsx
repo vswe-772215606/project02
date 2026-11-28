@@ -4,6 +4,7 @@ import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { parseSom } from '@/lib/som-input';
 import { PickerStrip } from './PickerStrip';
 import type { Category, CreateItemPayload } from '@/api/menu';
 
@@ -45,10 +46,10 @@ export function NewItemPanel({
     const trimmedName = name.trim();
     if (!trimmedName) return setFormError('Nomini kiriting');
     if (!categoryId) return setFormError('Kategoriyani tanlang');
-    const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) return setFormError('Sotuv narxi noto\'g\'ri');
+    const parsed = parseSom(price, { allowZero: true });
+    if (!parsed.ok) return setFormError(parsed.message);
 
-    const base = { categoryId, name: trimmedName, price: priceNum };
+    const base = { categoryId, name: trimmedName, price: parsed.value };
 
     if (mode === 'SERVICE') {
       onSave({ ...base, mode: 'SERVICE' });

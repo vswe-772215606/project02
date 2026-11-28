@@ -159,7 +159,14 @@ export function OrderTicket({
   const hasDebtLeg = legs.some((leg) => leg.method === 'DEBT' && leg.amount > 0);
   const needsDebtor = hasDebtLeg && debtorName.trim().length === 0;
   const cashLeg = legs.find((leg) => leg.method === 'CASH');
-  const change = cashChange(received, cashLeg?.amount ?? 0);
+  const cashAmount = cashLeg?.amount ?? 0;
+  const change = cashChange(received, cashAmount);
+  // Olindi belongs to a Naqd amount: when that goes to 0 (a discount, or Naqd
+  // shrinking for another leg) the row hides, so the figure must not wait in
+  // state to come back later.
+  useEffect(() => {
+    if (cashAmount <= 0) setReceived(0);
+  }, [cashAmount]);
   const blocker = confirmBlocker({ discount, discountReason, needsDebtor });
 
   // Only fetched once a nasiya leg exists — the vast majority of confirms are

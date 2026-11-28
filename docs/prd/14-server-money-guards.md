@@ -52,7 +52,13 @@ both on 2026-09-30 (§6).
 - Line edits, found while planning: `addLine`, `addCombo`, `updateLineQuantity` and `cancelLine`
   check the order's status before their transaction (`order.service.ts:250, 327, 391, 468`), the
   same cause as G1. A dish added while the admin confirms can land on a closed bill — its stock
-  taken, its price in no total. Not tested yet; it belongs to the next slice.
+  taken, its price in no total. Built in P1 (money rules wave 1): each now holds the order with a
+  conditional write as its first act in the transaction (`orderRepo.holdIfOpen`). Pinned in
+  `02-payments`: "[PRD 14 §2] a dish added as the bill closes never lands on the closed bill" and
+  "[PRD 14 §2] removing the same line twice at once returns its portions once"; the confirm half
+  is "[PRD 14 §10] a dish added while the admin confirms is never left out of the bill". The race
+  tests drive `addLine` and `cancelLine`; the other two edits go through the same hold and have
+  none of their own.
 
 ## 3. Current state
 
@@ -288,13 +294,16 @@ UNION ALL SELECT 'ExpenseReturn.amount', COUNT(*) FROM ExpenseReturn
 
 **For slice 2** (money rules §7).
 
-- Confirm computes its totals from a read taken before its transaction. A line edit landing between
-  that read and the claim leaves a CLOSED bill whose total misses the dish, and the line-edit fix
-  of §2 does not close it (the order is legitimately SENT then). Compute the totals and check the
-  payments from a re-read after the claim, inside the transaction; `computeTotals`'
-  `discountRepo.findById` then needs `tx`.
-- `addLine`, `addCombo`, `updateLineQuantity` and `cancelLine` still check the status before their
-  own transaction (§2), so a dish can land on a bill that has just closed.
+- ~~Confirm computes its totals from a read taken before its transaction. A line edit landing
+  between that read and the claim leaves a CLOSED bill whose total misses the dish, and the
+  line-edit fix of §2 does not close it (the order is legitimately SENT then). Compute the totals
+  and check the payments from a re-read after the claim, inside the transaction.~~ **Done in P1.**
+  The totals and the payment check before the transaction are a fast path; they are decided again
+  on the order re-read after the claim, and a bill that changed answers `PAYMENT_MISMATCH` and stays
+  SENT (`computeTotals` takes no `tx`: since P7 it reads nothing outside the order).
+- ~~`addLine`, `addCombo`, `updateLineQuantity` and `cancelLine` still check the status before their
+  own transaction (§2), so a dish can land on a bill that has just closed.~~ **Done in P1**, see the
+  §2 non-goal above.
 - D14 must define how a written-off debt shows after a later payment. Today it becomes PARTIAL or
   PAID with `writtenOffAt` still set: Qarzlar counts what is left of it, Hisobot does not. Stamp
   `writtenOffAt` inside the write-off transaction (`debt.service.ts` takes it before), so "comes
@@ -305,7 +314,8 @@ UNION ALL SELECT 'ExpenseReturn.amount', COUNT(*) FROM ExpenseReturn
   alert.
 
 **Questions for Barkamol** — answered 2026-10-02: the Sanoq over-count is fixed (money rules D26),
-auto-cancelled drafts are not counted as cancelled (D27). The PIN reset-on-success question is open.
+auto-cancelled drafts are not counted as cancelled (D27); both are built in P1 (`countedQty`,
+CURRENT_WORKFLOW §4; the reason prefix, §9). The PIN reset-on-success question is open.
 
 - A Sanoq taken while an open order holds portions over-counts when that order is cancelled later.
   At 22:00 the owner counts 10 somsa; a draft still holds 5 of them (taken when the line was

@@ -5,6 +5,7 @@ import { Field, FieldLabel, RowSub, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
+import { parseSom } from '@/lib/som-input';
 import { PickerStrip } from './PickerStrip';
 import type { Category, MenuItem } from '@/api/menu';
 
@@ -58,24 +59,24 @@ export function ItemPanel({
     setCounted(item.counted);
   }, [item.id, item.name, item.categoryId, item.price, item.costPrice, item.counted]);
 
-  const priceNum = Number(price);
-  const priceValid = price.trim().length > 0 && Number.isFinite(priceNum) && priceNum >= 0;
+  const priceParse = parseSom(price, { allowZero: true });
+  const priceValid = priceParse.ok;
 
   const dirty =
     name.trim() !== item.name ||
     categoryId !== item.categoryId ||
-    (priceValid && priceNum !== item.price) ||
+    (priceParse.ok && priceParse.value !== item.price) ||
     String(costPrice).trim() !== (item.costPrice ?? '') ||
     counted !== item.counted;
 
   const categoryName = categories.find((c) => c.id === item.categoryId)?.name ?? '—';
 
   const save = () => {
-    if (!name.trim() || !priceValid) return;
+    if (!name.trim() || !priceParse.ok) return;
     onSave({
       name: name.trim(),
       categoryId,
-      price: priceNum,
+      price: priceParse.value,
       counted,
       costPrice: String(costPrice).trim() ? Number(costPrice) : null,
     });
@@ -95,8 +96,8 @@ export function ItemPanel({
       foot={
         <Seam>
           {error ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{error}</div> : null}
-          {!priceValid ? (
-            <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">Sotuv narxi noto'g'ri</div>
+          {!priceParse.ok ? (
+            <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{priceParse.message}</div>
           ) : null}
           <div className="flex flex-wrap items-center gap-seam bg-field px-pad py-2.5">
             <Button variant="secondary" disabled={!dirty || !priceValid || submitting} onClick={save}>

@@ -1,7 +1,8 @@
 # Money rules — design
 
 **Date:** 2026-09-30 · **Status:** decided by Barkamol on 2026-09-30, D22–D27 on 2026-10-02;
-slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`
+slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
+P1 (guards-2) built on its branch
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
 (<https://claude.ai/artifact/5fWhB6Fb3tAs6aM1ZwVkYS>) and the finance test report
@@ -218,6 +219,17 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
   open the owner report" follows §6.
 - `01-bill.test.ts`: the two receipt tests assert the D19 layout.
 - Any test that builds a day across midnight uses the 05:00 boundary (D11).
+- `01-bill.test.ts`: `[issue 17]` now asserts both waiter apps' `billSummary` of the closed bill
+  (food 90 000, Chegirma 10 000, Xizmat haqi 15 000, Jami 95 000), not the sum of its lines.
+  `11-extras.test.ts`: `[issue 37]` now asserts `/omborxona` arrives in parts, each within 4 096
+  characters, every dish once — not one message.
+- New, P1 (guards-2): `02-payments` (the losing confirm in Uzbek; a dish added while confirming; a
+  dish added as the bill closes; a line removed twice), `04-stock-cost` (`[D26]` ×3, `[D27]`),
+  `06-debts` (two full repayments), `08-staff-access` (`[D8]` line audit), `11-extras`
+  (`[issue 36]`).
+- The `[D26]` tests count absolute stock after a Sanoq; P2's 05:00 day does not touch them. The
+  `[D27]` test reads the day through `env.svc.time.localDayKey()` until P2 merges after this
+  package and renames it to `env.svc.time.tradingDayOf()`.
 
 ## 6. Answered 2026-10-02
 

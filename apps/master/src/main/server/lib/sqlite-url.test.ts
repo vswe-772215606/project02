@@ -25,4 +25,17 @@ describe('singleConnectionUrl', () => {
   it('leaves a missing URL to Prisma', () => {
     expect(singleConnectionUrl(undefined)).toBeUndefined();
   });
+
+  it('leaves an empty URL to Prisma', () => {
+    expect(singleConnectionUrl('')).toBe('');
+  });
+
+  it('a trailing ? adds the limit without an empty parameter', () => {
+    expect(singleConnectionUrl('file:./dev.db?')).toBe('file:./dev.db?connection_limit=1');
+  });
+
+  it('keeps a %20 in the path as it is', () => {
+    expect(singleConnectionUrl('file:C:/Users/till/My%20Data/master.sqlite'))
+      .toBe('file:C:/Users/till/My%20Data/master.sqlite?connection_limit=1');
+  });
 });

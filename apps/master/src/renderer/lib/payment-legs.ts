@@ -91,9 +91,10 @@ export function toPayments(legs: Leg[]): Array<{ method: PaymentMethod; amount: 
  * legs at the old total: the bill read overpaid and TASDIQLASH stayed disabled
  * with nothing to say why (Money Map issue 16).
  *
- * Returns `legs` itself when no amount moves.
+ * Returns `legs` itself when no amount moves, or when `balancingIndex` is not a leg.
  */
 export function fitLegsToDue(legs: Leg[], due: number, balancingIndex: number): Leg[] {
+  if (balancingIndex < 0 || balancingIndex >= legs.length) return legs;
   const others = legs.reduce(
     (sum, leg, index) => (index === balancingIndex ? sum : sum + leg.amount),
     0,

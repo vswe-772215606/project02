@@ -70,7 +70,11 @@ export function DebtsPage() {
       // usually stays selected (a partial repayment doesn't close it).
       setRepayVersion((v) => v + 1);
     },
-    onError: (err: Error) => toast.error(err.message || "Qarz to'lovini saqlab bo'lmadi"),
+    onError: (err: Error) => {
+      // The balance may have moved (another till repaid it): refetch the list and the panel's detail.
+      queryClient.invalidateQueries({ queryKey: ['debts'] });
+      toast.error(err.message || "Qarz to'lovini saqlab bo'lmadi");
+    },
   });
 
   // Reprint the original order's bill — handy when collecting debt and the
