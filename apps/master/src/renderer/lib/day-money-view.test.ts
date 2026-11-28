@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { bugunFigures, drawerFigures, financeTiles, signedKassa, xarajatSection } from './day-money-view';
+import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, xarajatSection } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -83,5 +83,12 @@ describe('xarajatSection', () => {
       .toBe('Hisobdan chiqarilgan avans');
     const quiet = xarajatSection({ money: day, operatingExpensesTotal: { count: 3 }, writeOffs: [] });
     expect(quiet).toEqual({ writeOffRows: [], total: '40000', count: 3 });
+  });
+});
+
+describe('MEAL_TABLE_HEAD', () => {
+  it("names the per-dish margin Ustama; Foyda stays the day's profit tile", () => {
+    expect(MEAL_TABLE_HEAD).toEqual(['Ovqat / Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama']);
+    expect(MEAL_TABLE_HEAD).not.toContain('Foyda');
   });
 });

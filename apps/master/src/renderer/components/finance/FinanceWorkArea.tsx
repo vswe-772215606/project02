@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { Chip, Field, FieldLabel, MoneyField, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
 import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
-import { financeTiles, xarajatSection } from '@/lib/day-money-view';
+import { MEAL_TABLE_HEAD, financeTiles, xarajatSection } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
 
 type MealRowDisplay =
@@ -83,11 +83,11 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
       {/* ─── Sotilgan ovqatlar ─────────────────────────────────────── */}
       <SectionHead title="Sotilgan ovqatlar" />
       <RowHeader columns={MEAL_COLUMNS}>
-        <span>Ovqat / Kategoriya</span>
-        <span className="text-right">Soni</span>
-        <span className="text-right">Ovqat jami</span>
-        <span className="text-right">Tan narx</span>
-        <span className="text-right">Foyda</span>
+        {MEAL_TABLE_HEAD.map((label, i) => (
+          <span key={label} className={i === 0 ? undefined : 'text-right'}>
+            {label}
+          </span>
+        ))}
       </RowHeader>
       {mealRows.length === 0 ? (
         <div className="bg-field px-pad py-3 text-[13px] text-muted-foreground">Bugun sotuv yo&apos;q</div>

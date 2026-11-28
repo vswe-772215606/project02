@@ -21,7 +21,7 @@ function decStr(value: Prisma.Decimal | null | undefined): string {
 
 /**
  * Admin-facing daily money flow: what came in, what went out, the drawer's
- * Kassa, debt outstanding. ADMIN sees Foyda, tan narx and per-dish Foyda too
+ * Kassa, debt outstanding. ADMIN sees Foyda, tan narx and per-dish Ustama too
  * (money rules D18). `drawer.movement` is Kassa, the drawer's cash alone (D9);
  * card money is `money.kirim.karta`.
  */

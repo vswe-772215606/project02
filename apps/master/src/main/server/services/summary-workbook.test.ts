@@ -45,6 +45,12 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(new Set(yakun.map((r) => r.numFmt))).toEqual(new Set([SOM_NUM_FMT]));
   });
 
+  it("the Sotuv sheet's per-category margin is Ustama; Foyda is only the day's profit", async () => {
+    const wb = await buildSummaryWorkbook(DAY);
+    const head = wb.getWorksheet('Sotuv')!.getRow(1).values as unknown[];
+    expect(head.slice(1)).toEqual(['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama (chegirmagacha)']);
+  });
+
   it('no money cell anywhere is formatted with a comma', async () => {
     const wb = await buildSummaryWorkbook(DAY);
     const formats = wb.worksheets.flatMap((s) => rowsOf(s).map((r) => r.numFmt ?? ''));

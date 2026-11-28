@@ -52,7 +52,7 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   };
 
   // 1) Sotuv — by menu category
-  const sotuv = sheetOf('Sotuv', [28, 8, 16, 16, 22], ['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Foyda (chegirmagacha)']);
+  const sotuv = sheetOf('Sotuv', [28, 8, 16, 16, 22], ['Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama (chegirmagacha)']);
   const addSotuvRow = (label: string, qty: number, revenue: string, cogs: string, profit: string, isBold = false) => {
     const row = sotuv.addRow([label, qty, num(revenue), num(cogs), num(profit)]);
     for (const c of [3, 4, 5]) row.getCell(c).numFmt = SOM_NUM_FMT;

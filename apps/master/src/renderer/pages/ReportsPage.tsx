@@ -252,7 +252,7 @@ function IncomesByCategory({ report }: { report: SummaryReport }) {
             <span className="text-right">Soni</span>
             <span className="text-right">Sotuv</span>
             <span className="text-right">Tan narxi</span>
-            <span className="text-right">Yalpi foyda</span>
+            <span className="text-right">Ustama</span>
           </RowHeader>
           {report.incomes.byMenuCategory.map((row) => {
             const p = Number(row.profit);

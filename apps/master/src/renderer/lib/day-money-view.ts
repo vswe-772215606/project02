@@ -74,3 +74,9 @@ export function xarajatSection(data: {
     count: data.operatingExpensesTotal.count + data.writeOffs.length,
   };
 }
+
+/**
+ * Kunlik moliya's dish table head. The last column is a dish's own margin (revenue less tan narx):
+ * Ustama. Foyda is the day's profit (Sotuv - Tan narx - Xarajat) and stays on the tile.
+ */
+export const MEAL_TABLE_HEAD = ['Ovqat / Kategoriya', 'Soni', 'Ovqat jami', 'Tan narx', 'Ustama'] as const;
