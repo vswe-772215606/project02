@@ -302,7 +302,8 @@ export const expenseService = {
     amount: string | number;
     reason: string;
     note?: string;
-    occurredAt: Date;
+    /** Absent: now, stamped inside the writing transaction. */
+    occurredAt?: Date;
     repayable?: boolean;
     paymentMethod?: ExpensePaymentMethod;
     kind?: 'OPERATING' | 'FOOD_PURCHASE';
@@ -354,11 +355,16 @@ export const expenseService = {
       throw Errors.Validation("Mahsulot xaridi qaytariladigan bo'lmaydi");
     }
 
-    const day = tradingDayOf(input.occurredAt);
+    // A client-sent moment decides the day and whether a close has counted it. Without one the
+    // entry is booked now, stamped inside its transaction, so it can never land behind a close
+    // that committed first.
+    let occurredAt = input.occurredAt;
+    const decidedAt = occurredAt ?? new Date();
+    const day = tradingDayOf(decidedAt);
     const rule = expenseDayRule({
       day,
       today: tradingDayOf(new Date()),
-      closed: await dayCorrectionService.isClosedDay(day),
+      closed: await dayCorrectionService.isCounted(day, decidedAt),
       correction: input.correction === true,
     });
     if (!rule.ok) {
@@ -372,7 +378,7 @@ export const expenseService = {
         amount,
         reason: input.reason.trim(),
         note: input.note?.trim() || null,
-        occurredAt: input.occurredAt,
+        occurredAt: occurredAt ?? new Date(),
         // The JS clock, not Prisma's: isCorrection compares createdAt with occurredAt.
         createdAt: new Date(),
         repayable: input.repayable ?? false,
@@ -405,7 +411,7 @@ export const expenseService = {
       // Booked inside the close that counted the day's cash, so it moves that close's Kutilgan.
       // Only a correction: an ordinary entry after today's count belongs to the next close.
       const { dayCloseService } = await import('./day-close.service'); // lazy, as in day-correction.service
-      input.occurredAt = await dayCloseService.stampInsideClose(day, input.occurredAt);
+      occurredAt = await dayCloseService.stampInsideClose(day, decidedAt);
       const tags = `${isFoodPurchase ? ' (Mahsulot xaridi)' : ''}${paymentMethod === ExpensePaymentMethod.CARD ? ' (Karta)' : ''}`;
       const { result } = await dayCorrectionService.apply({
         tradingDay: day,
@@ -414,12 +420,17 @@ export const expenseService = {
         entityType: 'Expense',
         write,
         entityIdOf: (row) => row.id,
+        at: occurredAt,
       });
       // No "Katta chiqim" alert as well: the correction message already carries the amount.
       return mapOne(await expenseRepo.findById(result.id));
     }
 
-    const expense = await getPrisma().$transaction(write);
+    const expense = await getPrisma().$transaction(async (tx) => {
+      // A close may have committed since the rule was read: its window may now hold this moment.
+      if (occurredAt && (await dayCorrectionService.isCounted(day, occurredAt, tx))) throw Errors.PastDayNeedsCorrection();
+      return write(tx);
+    });
 
     // Owner alert (post-commit, fire-and-forget) for a manual expense. A paid Keldi
     // raises the same alert from stock.service.ts; purchaseService expenses are not
@@ -436,7 +447,8 @@ export const expenseService = {
   async recordReturn(input: {
     expenseId: string;
     amount: string | number;
-    receivedAt: Date;
+    /** Absent: now, stamped inside the writing transaction. */
+    receivedAt?: Date;
     note?: string;
     actorUserId: string;
   }) {
@@ -469,10 +481,12 @@ export const expenseService = {
     }
 
     await getPrisma().$transaction(async (tx) => {
+      // Stamped inside the transaction: a close that committed first ends its window before this moment.
+      const receivedAt = input.receivedAt ?? new Date();
       const created = await expenseRepo.createReturn({
         expense: { connect: { id: original.id } },
         amount,
-        receivedAt: input.receivedAt,
+        receivedAt,
         note: input.note?.trim() || null,
         receivedBy: { connect: { id: input.actorUserId } },
       }, tx);
@@ -485,7 +499,7 @@ export const expenseService = {
         metadata: {
           expenseReturnId: created.id,
           amount: amount.toFixed(0),
-          receivedAt: input.receivedAt.toISOString(),
+          receivedAt: receivedAt.toISOString(),
           remainingAfter: remaining.minus(amount).toFixed(0),
         },
       }, tx);
@@ -594,8 +608,10 @@ export const expenseService = {
       if (original.reversals.length > 0) {
         throw Errors.ExpenseAlreadyReversed();
       }
+      // The undo takes the original's moment, so it is a correction whenever the original's moment
+      // is counted: a past day, or today before today's count (the same rule as create).
       const day = tradingDayOf(original.occurredAt);
-      const closed = await dayCorrectionService.isClosedDay(day);
+      const closed = await dayCorrectionService.isCounted(day, original.occurredAt);
       if (closed && !input.correction) {
         throw Errors.PastDayNeedsCorrection();
       }
@@ -652,8 +668,13 @@ export const expenseService = {
             entityType: 'Expense',
             write,
             entityIdOf: (r) => r.originalId,
+            at: original.occurredAt,
           })).result
-        : await getPrisma().$transaction(write);
+        : await getPrisma().$transaction(async (tx) => {
+            // A close may have committed since the rule was read and counted the original.
+            if (await dayCorrectionService.isCounted(day, original.occurredAt, tx)) throw Errors.PastDayNeedsCorrection();
+            return write(tx);
+          });
 
       await flushDeferredEmits();
       const keldiIds = await keldiIdsOf([result.originalId, result.reversalId]);

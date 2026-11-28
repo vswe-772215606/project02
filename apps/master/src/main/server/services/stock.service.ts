@@ -155,7 +155,8 @@ export const stockService = {
     paidUzs?: number | string | null;
     setCostFromPaid?: boolean;
     note?: string;
-    occurredAt: Date;
+    /** Absent (the API): now, stamped inside the writing transaction, since a paid Keldi is naqd Chiqim. */
+    occurredAt?: Date;
     actorUserId: string;
   }) {
     return withEmitContext(async () => {
@@ -172,6 +173,8 @@ export const stockService = {
       const unitCost = paid ? paid.div(input.qty) : null;
 
       const entry = await getPrisma().$transaction(async (tx) => {
+        // Stamped inside the transaction: a close that committed first ends its window before this moment.
+        const occurredAt = input.occurredAt ?? new Date();
         const fresh = await tx.menuItem.findUniqueOrThrow({
           where: { id: item.id },
           select: { stockCount: true, costPrice: true },
@@ -187,7 +190,7 @@ export const stockService = {
             amount: paid,
             reason: `Keldi: ${item.name}`,
             note: input.note?.trim() || null,
-            occurredAt: input.occurredAt,
+            occurredAt,
             createdBy: { connect: { id: input.actorUserId } },
           }, tx);
           expenseId = expense.id;
@@ -209,7 +212,7 @@ export const stockService = {
           expense: expenseId ? { connect: { id: expenseId } } : undefined,
           note: input.note?.trim() || null,
           actor: { connect: { id: input.actorUserId } },
-          occurredAt: input.occurredAt,
+          occurredAt,
         }, tx);
 
         await auditService.log({

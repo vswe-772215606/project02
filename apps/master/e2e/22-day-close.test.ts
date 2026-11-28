@@ -9,6 +9,8 @@ let w: World;
 const D1 = '2026-09-28';
 const D2 = '2026-09-29';
 const D3 = '2026-09-30';
+const D4 = '2026-10-01';
+const D5 = '2026-10-02';
 
 const preview = () => w.admin.get('/api/day-close/current');
 const close = (body: Record<string, unknown>) => w.admin.call('POST', '/api/day-close', body);
@@ -268,6 +270,107 @@ describe('Two closes at once', () => {
       saved: (await env.prisma.dayClose.count()) - before,
       audits: await env.prisma.auditLog.count({ where: { action: 'DAY_CLOSED' } }),
     }).toEqual({ first: 409, firstCode: 'DAY_ALREADY_CLOSED', second: 201, day: D3, saved: 1, audits: 3 });
+  });
+});
+
+// Money whose moment lies inside a window a close has already counted changes that count, so it
+// is a correction (D13), not an ordinary entry, even on today's trading day; and money stamped by
+// the server is stamped inside its own transaction, so it can never land behind a close that
+// committed first.
+describe('Money inside a counted window', () => {
+  let suvId: string;
+  const corrections = (day: string) => env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED', entityId: day } });
+
+  beforeAll(async () => {
+    // D4: cash 50 000 (Osh + Xizmat), Suv 10 000 naqd at 14:00, counted at 23:10:
+    // Kutilgan 0 (D3 left nothing) + 50 000 − 10 000 = 40 000, counted 40 000, Farq 0.
+    setClock(at(`${D4}T12:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    setClock(at(`${D4}T14:00`));
+    suvId = (await w.admin.post('/api/expenses', { amount: 10000, reason: 'Suv', paymentMethod: 'CASH' })).id;
+    setClock(at(`${D4}T23:10`));
+    await w.relogin();
+    const r = await close({ counted: 40000, carryOver: 0, expectedSeen: 40000 });
+    expect(r.status).toBe(201);
+  });
+
+  it('[D13] undoing after the count an expense the count saw needs the correction flag', async () => {
+    setClock(at(`${D4}T23:30`));
+    const r = await w.admin.call('POST', `/api/expenses/${suvId}/reverse`, { note: 'Xato kiritildi' });
+    const c = await closeOf(D4);
+    expect({ status: r.status, code: r.body.error?.code, expected: n(c.expected), corrected: c.corrected, audits: await corrections(D4) })
+      .toEqual({ status: 409, code: 'PAST_DAY_NEEDS_CORRECTION', expected: 40000, corrected: false, audits: 0 });
+  });
+
+  it('[D13] with the flag the undo is a correction: the close\'s Kutilgan and Farq move by the amount', async () => {
+    const before = await env.svc.reports.dailyLedger(D4);
+    const r = await w.admin.call('POST', `/api/expenses/${suvId}/reverse`, { note: 'Xato kiritildi', correction: true });
+    expect(r.status).toBe(200);
+    const c = await closeOf(D4);
+    const after = await env.svc.reports.dailyLedger(D4);
+    // Kutilgan 40 000 + 10 000 = 50 000; counted 40 000 → Farq −10 000.
+    expect({
+      expected: n(c.expected), diff: n(c.diff), expectedAtClose: n(c.expectedAtClose), corrected: c.corrected,
+      audits: await corrections(D4), chiqim: [n(before.money.chiqim.naqd), n(after.money.chiqim.naqd)],
+    }).toEqual({ expected: 50000, diff: -10000, expectedAtClose: 40000, corrected: true, audits: 1, chiqim: [10000, 0] });
+  });
+
+  it('[D13] an expense dated before today\'s count needs the flag; one stamped now belongs to the next window', async () => {
+    setClock(at(`${D4}T23:35`));
+    const back = await w.admin.call('POST', '/api/expenses', { amount: 3000, reason: 'Non puli', paymentMethod: 'CASH', occurredAt: at(`${D4}T14:00`).toISOString() });
+    const now = await w.admin.call('POST', '/api/expenses', { amount: 2000, reason: 'Choy puli', paymentMethod: 'CASH' });
+    setClock(at(`${D4}T23:36`));
+    const c = await closeOf(D4);
+    const p = await preview();
+    expect({ back: [back.status, back.body.error?.code], now: now.status, expected: n(c.expected), next: [p.windowStart, n(p.cashOut)] })
+      .toEqual({ back: [409, 'PAST_DAY_NEEDS_CORRECTION'], now: 201, expected: 50000, next: [at(`${D4}T23:10`).toISOString(), 2000] });
+  });
+
+  // A repayment whose request starts before the count and commits after it. It is held after the
+  // request arrived (controller done) and before its transaction; the close runs to the end.
+  it('[D12] a repayment that commits after a close is in the next window, never half in the counted one', async () => {
+    setClock(at(`${D5}T12:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    await sale(w, w.w2, [[w.items.osh, 1]], { payments: [{ method: 'DEBT', amount: 45000 }], debt: { debtorName: 'Oraliq' } });
+    const debt = await env.prisma.debt.findFirstOrThrow({ where: { debtorName: 'Oraliq' } });
+
+    setClock(at(`${D5}T21:00`));
+    await w.relogin();
+    const { debtRepo } = await import('../src/main/server/repositories/debt.repo');
+    const original = debtRepo.findById.bind(debtRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    const spy = vi.spyOn(debtRepo, 'findById').mockImplementation(async (id: string, tx?: any) => {
+      const row = await original(id, tx);
+      if (!held && !tx) { held = true; reached(); await gate; }
+      return row;
+    });
+    let repaid;
+    let closed;
+    try {
+      const repayment = w.admin.call('POST', `/api/debts/${debt.id}/repayments`, { amount: 20000, method: 'CASH' });
+      // Never hang: a repayment that answers without reaching the gate fails the test here.
+      await Promise.race([atGate, repayment.then((r) => { throw new Error(`repayment answered ${r.status} before the gate`); })]);
+      setClock(at(`${D5}T22:00`));
+      // Kutilgan 0 + 50 000 − 2 000 (Choy puli) = 48 000; the repayment has not committed.
+      closed = await close({ counted: 48000, carryOver: 0, expectedSeen: 48000 });
+      release();
+      repaid = await repayment;
+    } finally {
+      spy.mockRestore();
+    }
+    setClock(at(`${D5}T22:01`));
+    const c = await closeOf(D5);
+    const p = await preview();
+    expect({
+      closed: closed.status, repaid: repaid.status,
+      stored: n(c.expectedAtClose), live: n(c.expected), corrected: c.corrected, next: n(p.cashIn),
+    }).toEqual({ closed: 201, repaid: 201, stored: 48000, live: 48000, corrected: false, next: 20000 });
   });
 });
 

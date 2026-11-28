@@ -4,6 +4,8 @@ import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { Errors } from '../lib/errors';
 import { createSerialRunner } from '../lib/serial-runner';
 import type { DaySnapshot } from '../lib/day-correction-message';
+import { isCountedMoment } from '../lib/expense-day';
+import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { userRepo } from '../repositories/user.repo';
 import { auditRepo } from '../repositories/audit.repo';
 import { alertService } from './alert.service';
@@ -39,6 +41,20 @@ export const dayCorrectionService = {
   },
 
   /**
+   * Whether money at `at` in `tradingDay` is a correction: a past day (`isClosedDay`), or a moment
+   * a close has already counted (`isCountedMoment`). Without `at` only the day decides. Reads the
+   * latest close through `tx` when given, so a caller re-checks inside its own transaction.
+   */
+  async isCounted(tradingDay: string, at?: Date, tx?: Tx): Promise<boolean> {
+    const pastDayClosed = await dayCorrectionService.isClosedDay(tradingDay);
+    if (!at) return pastDayClosed;
+    const latest = await dayCloseRepo.latest(tx);
+    return isCountedMoment({
+      day: tradingDay, today: tradingDayOf(new Date()), pastDayClosed, at, latestCloseAt: latest?.closedAt ?? null,
+    });
+  },
+
+  /**
    * Runs `write` in one transaction as a correction of `tradingDay`: profit before, write, the
    * DAY_CORRECTED audit row (in the same transaction, so the record is saved with the change or not
    * at all), profit after, one owner message. Serialized with every other correction. Never call
@@ -61,9 +77,11 @@ export const dayCorrectionService = {
     entityType: string;
     write: (tx: Tx) => Promise<T>;
     entityIdOf?: (result: T) => string;
+    /** The money's own moment: today's money before today's count is a correction too. */
+    at?: Date;
   }): Promise<{ result: T; before: DaySnapshot; after: DaySnapshot }> {
-    // A correction is for a closed day. Today's (or a later) day takes ordinary writes.
-    if (!(await dayCorrectionService.isClosedDay(input.tradingDay))) {
+    // A correction is for a closed day, or for a moment a close has counted. Anything else takes ordinary writes.
+    if (!(await dayCorrectionService.isCounted(input.tradingDay, input.at))) {
       throw Errors.Validation("Tuzatish faqat o'tgan kun uchun");
     }
     const done = await serial(async () => {
