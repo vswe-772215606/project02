@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DailyReport } from '@/api/reports';
-import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
 
 const NB = ' ';
 // The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
@@ -181,5 +181,33 @@ describe('rowValue', () => {
       rowValue({ label: 'c', value: '-40000' }),
       rowValue({ label: 'd', value: '12', kind: 'text' }),
     ]).toEqual([`114${NB}000`, `-62${NB}000`, `-40${NB}000`, '12']);
+  });
+});
+
+// A day with one cancelled bill: closed 60 000 (5 000 off, Naqd 55 000) + closed 40 000 (Karta 20 000, Nasiya 20 000) and a
+// cancelled 30 000 bill. The totals row is the ledger's figures READ (sales.grossSales, sales.discounts, money.sotuv,
+// cashflow.orderCash/orderCard, sales.debtSales), so the cancelled bill's 30 000 is in none of them.
+describe('ordersTotals', () => {
+  const day = {
+    ledger: { money: { sotuv: '95000' } },
+    sales: { grossSales: '100000', discounts: '5000', debtSales: '20000' },
+    cashflow: { orderCash: '55000', orderCard: '20000' },
+    ordersTable: [
+      { status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', cash: '55000', card: '0', debt: '0' },
+      { status: 'CANCELED', gross: '30000', discount: '0', net: '30000', cash: '0', card: '0', debt: '0' },
+      { status: 'CLOSED', gross: '40000', discount: '0', net: '40000', cash: '0', card: '20000', debt: '20000' },
+    ],
+  } as unknown as DailyReport;
+
+  it('reads the ledger figures, so a cancelled bill is in none of them', () => {
+    expect(ordersTotals(day)).toEqual({ gross: '100000', discount: '5000', net: '95000', cash: '55000', card: '20000', debt: '20000' });
+  });
+
+  it('the closed rows add up to the totals', () => {
+    const t = ordersTotals(day);
+    const closed = day.ordersTable.filter((r) => r.status === 'CLOSED');
+    for (const k of ['gross', 'discount', 'net', 'cash', 'card', 'debt'] as const) {
+      expect(closed.reduce((s, r) => s + Number(r[k]), 0)).toBe(Number(t[k]));
+    }
   });
 });
