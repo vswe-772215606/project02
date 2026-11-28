@@ -179,7 +179,7 @@ describe('Nasiya', () => {
     await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'DEBT', amount: 45000 }], debt: { debtorName: 'Keyinroq' } });
     const debt = await debtByName('Keyinroq');
     await w.admin.post(`/api/debts/${debt.id}/write-off`, { reason: 'Shahardan ketgan' });
-    const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10); // the clock's Tashkent day
+    const today = env.svc.time.tradingDayOf(); // the trading day the clock is in (correct between 00:00 and 05:00 too)
     const moneyInBefore = n((await ledger(today)).cashflow.realCashIn);
     const seen: string[] = [];
     for (const amount of [5000, 40000]) {

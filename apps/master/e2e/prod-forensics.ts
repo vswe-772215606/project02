@@ -16,6 +16,7 @@ import { join, resolve } from 'path';
 import { PrismaClient } from '@prisma/client';
 
 // ─── SQL helpers: Prisma stores DateTime as integer ms; Tashkent is UTC+5 ──
+// Groups by CALENDAR day on purpose: it measures bills that landed on the wrong day on the old app, so it must not use the trading day.
 
 const sec = (c: string) =>
   `(CASE typeof(${c}) WHEN 'integer' THEN ${c}/1000 WHEN 'real' THEN CAST(${c}/1000 AS INTEGER) ELSE CAST(strftime('%s', ${c}) AS INTEGER) END)`;

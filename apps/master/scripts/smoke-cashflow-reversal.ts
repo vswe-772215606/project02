@@ -22,7 +22,7 @@
 //   DATABASE_URL="file:./prisma/smoke-cashflow.db" pnpm exec tsx scripts/smoke-cashflow-reversal.ts
 
 import { PrismaClient } from '@prisma/client';
-import { localDayKey } from '../src/main/server/lib/time';
+import { tradingDayOf } from '../src/main/server/lib/time';
 import { reportsService } from '../src/main/server/services/reports.service';
 import { financeService } from '../src/main/server/services/finance.service';
 
@@ -52,7 +52,7 @@ async function main() {
 
   const today = new Date();
   const yesterday = new Date(today.getTime() - 2 * 86_400_000); // safely a prior Tashkent day
-  const todayKey = localDayKey(today);
+  const todayKey = tradingDayOf(today);
 
   step('Seed throwaway scenario');
   // Clean slate (idempotent across reruns on the same temp db).

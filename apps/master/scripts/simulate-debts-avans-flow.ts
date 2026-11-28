@@ -17,6 +17,7 @@
 // Usage:  pnpm --filter @chayxana/master exec tsx scripts/simulate-debts-avans-flow.ts
 
 import { PrismaClient } from '@prisma/client';
+import { tradingDayOf } from '../src/main/server/lib/time';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:4000';
 const ADMIN = { username: 'admin', password: 'admin123' };
@@ -341,7 +342,7 @@ async function main() {
   // ────────────────────────────────────────────────────────────────
 
   step('3.0', 'Pull /api/reports/daily as OWNER');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = tradingDayOf();
   const { body: report } = await http<{
     sales: { closedOrders: number; canceledOrders: number; grossSales: string; discounts: string; netSales: string; debtSales: string; serviceCharge: string };
     cashflow: { orderCash: string; orderCard: string; debtRepaymentsCash: string; debtRepaymentsCard: string; realCashIn: string };
