@@ -20,6 +20,7 @@ export default defineConfig({
       'src/main/**/*.test.ts',
       '../order/src/renderer/lib/**/*.test.ts',
       '../mobile/src/lib/**/*.test.ts',
+      '../mobile/src/api/**/*.test.ts',
     ],
     passWithNoTests: false,
   },

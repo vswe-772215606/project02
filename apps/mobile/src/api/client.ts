@@ -1,5 +1,6 @@
 import { getMasterUrl } from '../lib/env';
 import { useConnectionStore } from '../stores/connection.store';
+import { isSessionLoss } from './session-loss';
 
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
@@ -20,6 +21,7 @@ export const api = {
       throw Object.assign(new Error('MASTER_URL_NOT_CONFIGURED'), { code: 'MASTER_URL_NOT_CONFIGURED' });
     }
 
+    const sentToken = authToken !== null && authToken !== '';
     if (authToken) {
       headers.set('Authorization', `Bearer ${authToken}`);
     }
@@ -30,7 +32,7 @@ export const api = {
       headers,
     });
 
-    if (response.status === 401) {
+    if (isSessionLoss(response.status, sentToken)) {
       useConnectionStore.getState().setStatus('auth-failed');
       onUnauthorized?.();
       throw Object.assign(new Error('UNAUTHORIZED'), { code: 'UNAUTHORIZED' });

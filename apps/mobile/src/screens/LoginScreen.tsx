@@ -73,6 +73,9 @@ export function LoginScreen() {
           ? new Date(err.details.until)
           : new Date(Date.now() + 5 * 60 * 1000);
         setLockedUntil(until);
+      } else if (err.code === 'CONFLICT') {
+        haptics.error();
+        setError(err.message);
       } else {
         haptics.error();
         setError("Noto'g'ri PIN");
