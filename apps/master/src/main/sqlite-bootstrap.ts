@@ -7,7 +7,7 @@ import { app } from 'electron';
 import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
 import { setupPrismaRuntime } from './prisma-runtime';
-import { backupBeforeMigrating, backupDirFor, BACKUP_KEEP, pruneBackups } from './db-backup';
+import { backupBeforeMigrating, backupDirFor, BACKUP_KEEP, migrateWithBackup, pruneBackups } from './db-backup';
 import type { StartupLogger } from './startup-log';
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -84,65 +84,74 @@ async function applyMigrationsInProcess(
     const pendingCount = migrationDirs.filter(
       (id) => existsSync(join(migrationsDir, id, 'migration.sql')) && !applied.has(id),
     ).length;
-    const backupPath = backupBeforeMigrating({
-      dbPath,
-      appVersion,
-      now: new Date(),
-      logger,
-      appliedCount: applied.size,
-      pendingCount,
-    });
 
-    for (const migrationId of migrationDirs) {
-      const sqlPath = join(migrationsDir, migrationId, 'migration.sql');
-      if (!existsSync(sqlPath)) {
-        logger.info(`migration ${migrationId}: no migration.sql, skipping`);
-        continue;
-      }
-
-      const migrationSql = readFileSync(sqlPath, 'utf8');
-      const checksum = computeChecksum(migrationSql);
-
-      const stmt = db.prepare('SELECT checksum FROM _app_migrations WHERE id = ?');
-      stmt.bind([migrationId]);
-      const hasRow = stmt.step();
-      const existingChecksum = hasRow ? (stmt.getAsObject()['checksum'] as string) : undefined;
-      stmt.free();
-
-      if (existingChecksum !== undefined) {
-        if (existingChecksum !== checksum) {
-          // Already applied (matched by name) but the stored checksum differs.
-          // The SQL of an applied migration is NEVER re-run, so refusing to boot
-          // here helps no one — it just bricks the POS (as v0.1.0 did on a pure
-          // line-ending difference). Heal the stored checksum and continue.
-          // Genuinely new schema must always be a NEW migration, so we are never
-          // skipping un-applied DDL by doing this.
-          logger.error(
-            `migration ${migrationId}: checksum drift — stored ${existingChecksum}, ` +
-            `current ${checksum}. Reconciling stored checksum and continuing ` +
-            `(applied migrations are not re-executed).`,
-          );
-          db.run('UPDATE _app_migrations SET checksum = ? WHERE id = ?', [checksum, migrationId]);
-          dirty = true;
+    const migrateAndWrite = (): boolean => {
+      for (const migrationId of migrationDirs) {
+        const sqlPath = join(migrationsDir, migrationId, 'migration.sql');
+        if (!existsSync(sqlPath)) {
+          logger.info(`migration ${migrationId}: no migration.sql, skipping`);
           continue;
         }
-        logger.info(`migration ${migrationId}: skipped (already applied)`);
-        continue;
+
+        const migrationSql = readFileSync(sqlPath, 'utf8');
+        const checksum = computeChecksum(migrationSql);
+
+        const stmt = db.prepare('SELECT checksum FROM _app_migrations WHERE id = ?');
+        stmt.bind([migrationId]);
+        const hasRow = stmt.step();
+        const existingChecksum = hasRow ? (stmt.getAsObject()['checksum'] as string) : undefined;
+        stmt.free();
+
+        if (existingChecksum !== undefined) {
+          if (existingChecksum !== checksum) {
+            // Already applied (matched by name) but the stored checksum differs.
+            // The SQL of an applied migration is NEVER re-run, so refusing to boot
+            // here helps no one — it just bricks the POS (as v0.1.0 did on a pure
+            // line-ending difference). Heal the stored checksum and continue.
+            // Genuinely new schema must always be a NEW migration, so we are never
+            // skipping un-applied DDL by doing this.
+            logger.error(
+              `migration ${migrationId}: checksum drift — stored ${existingChecksum}, ` +
+              `current ${checksum}. Reconciling stored checksum and continuing ` +
+              `(applied migrations are not re-executed).`,
+            );
+            db.run('UPDATE _app_migrations SET checksum = ? WHERE id = ?', [checksum, migrationId]);
+            dirty = true;
+            continue;
+          }
+          logger.info(`migration ${migrationId}: skipped (already applied)`);
+          continue;
+        }
+
+        logger.info(`migration ${migrationId}: applying`);
+        db.exec(migrationSql);
+        db.run('INSERT INTO _app_migrations (id, checksum) VALUES (?, ?)', [migrationId, checksum]);
+        dirty = true;
+        logger.info(`migration ${migrationId}: applied`);
       }
 
-      logger.info(`migration ${migrationId}: applying`);
-      db.exec(migrationSql);
-      db.run('INSERT INTO _app_migrations (id, checksum) VALUES (?, ?)', [migrationId, checksum]);
-      dirty = true;
-      logger.info(`migration ${migrationId}: applied`);
-    }
+      if (dirty) {
+        const data = db.export();
+        writeFileSync(dbPath, Buffer.from(data));
+        logger.info('database written to disk');
+      }
+      return dirty;
+    };
 
-    if (dirty) {
-      const data = db.export();
-      writeFileSync(dbPath, Buffer.from(data));
-      logger.info('database written to disk');
-      if (backupPath) pruneBackups(backupDirFor(dbPath), BACKUP_KEEP, logger);
-    }
+    migrateWithBackup({
+      backup: () =>
+        backupBeforeMigrating({
+          dbPath,
+          appVersion,
+          now: new Date(),
+          logger,
+          appliedCount: applied.size,
+          pendingCount,
+        }),
+      migrate: migrateAndWrite,
+      prune: (backupPath) => pruneBackups(backupDirFor(dbPath), BACKUP_KEEP, logger, backupPath),
+      logger,
+    });
   } finally {
     db.close();
   }
