@@ -79,14 +79,14 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       align: 'right',
       cell: (row) => {
         const c = monthlyRowCells(row);
-        return <RowMoney className={c.foydaSign === 'good' ? 'text-success-ink' : 'text-destructive'}>{c.foyda}</RowMoney>;
+        return <RowMoney className={c.foydaSign === 'good' ? 'text-success-ink' : 'text-destructive-ink'}>{c.foyda}</RowMoney>;
       },
     },
     {
       key: 'chiqim',
       header: MONTH_TABLE_HEAD[6],
       align: 'right',
-      cell: (row) => <RowMoney className="text-warning">{monthlyRowCells(row).chiqim}</RowMoney>,
+      cell: (row) => <RowMoney className="text-warning-ink">{monthlyRowCells(row).chiqim}</RowMoney>,
     },
     {
       key: 'kassa',
@@ -94,7 +94,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       align: 'right',
       cell: (row) => {
         const c = monthlyRowCells(row);
-        return <RowMoney className={c.kassaSign === 'good' ? undefined : 'text-destructive'}>{c.kassa}</RowMoney>;
+        return <RowMoney className={c.kassaSign === 'good' ? undefined : 'text-destructive-ink'}>{c.kassa}</RowMoney>;
       },
     },
     {
@@ -104,7 +104,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       cell: (row) => {
         const v = Number(row.debtSnapshot.outstandingTotal);
         return (
-          <RowMoney className={v > 0 ? 'text-destructive' : 'text-muted-foreground'}>
+          <RowMoney className={v > 0 ? 'text-destructive-ink' : 'text-muted-foreground'}>
             {formatMoney(row.debtSnapshot.outstandingTotal)}
           </RowMoney>
         );

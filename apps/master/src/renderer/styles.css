@@ -43,6 +43,7 @@
     /* ── Semantic — contrast corrected ───────────────────────────── */
     --destructive: 7 32% 47%;   /* owed    #9E5A51 — 4.7:1 under light ink */
     --destructive-foreground: 40 26% 95%;
+    --destructive-ink: 7 32% 38%; /* owed money as TEXT #804942: 4.9:1 on seam, 6.4:1 on field, 5.8:1 raised, 5.3:1 press; --destructive stays the fill (3.6:1 as text on the seam) */
 
     --success: 105 15% 68%;     /* settled #A8BAA2 — 6.9:1 (was 3.30:1) */
     --success-foreground: 31 9% 16%;
@@ -50,6 +51,7 @@
 
     --warning: 37 50% 57%;      /* = live  #C9A05C — 5.9:1 (was 1.98:1) */
     --warning-foreground: 31 9% 16%;
+    --warning-ink: 37 50% 29%;  /* owed-to-us / pending money as TEXT #6F5325: 4.9:1 on seam, 6.5:1 on field, 5.8:1 raised, 5.3:1 press; --warning stays fill-only (1.7:1 as text) */
 
     --info: 38 12% 21%;         /* selected #3C372F — retires the blue */
     --info-foreground: 40 26% 95%;

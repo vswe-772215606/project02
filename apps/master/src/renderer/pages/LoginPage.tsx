@@ -79,7 +79,7 @@ export function LoginPage() {
                 autoComplete="username"
                 autoFocus
               />
-              {fieldErrors.username ? <span className="text-[13px] text-owed">{fieldErrors.username}</span> : null}
+              {fieldErrors.username ? <span className="text-[13px] text-owed-ink">{fieldErrors.username}</span> : null}
             </div>
 
             <div className="grid gap-1">
@@ -94,7 +94,7 @@ export function LoginPage() {
                 placeholder="••••••••"
                 autoComplete="current-password"
               />
-              {fieldErrors.password ? <span className="text-[13px] text-owed">{fieldErrors.password}</span> : null}
+              {fieldErrors.password ? <span className="text-[13px] text-owed-ink">{fieldErrors.password}</span> : null}
             </div>
 
             <Button type="submit" size="action" className="w-full" disabled={isLoading}>

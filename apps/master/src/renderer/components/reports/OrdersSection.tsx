@@ -90,7 +90,7 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       align: 'right',
       width: '96px',
       cell: (row) => (
-        <RowMoney className={Number(row.debt) > 0 ? 'text-warning' : ''}>{orderMoneyText(row.status, row.debt)}</RowMoney>
+        <RowMoney className={Number(row.debt) > 0 ? 'text-warning-ink' : ''}>{orderMoneyText(row.status, row.debt)}</RowMoney>
       ),
     },
   ];

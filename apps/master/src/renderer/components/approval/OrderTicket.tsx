@@ -456,7 +456,7 @@ export function OrderTicket({
         {discount > 0 ? (
           <Row columns="1fr 1fr" onClick={() => setEditing({ kind: 'reason' })}>
             <span>Sabab</span>
-            <span className={cn('min-w-0 truncate text-right font-semibold', !discountReason.trim() && 'text-owed')}>
+            <span className={cn('min-w-0 truncate text-right font-semibold', !discountReason.trim() && 'text-owed-ink')}>
               {discountReason.trim() || 'Yozilmagan'}
             </span>
           </Row>
@@ -491,7 +491,7 @@ export function OrderTicket({
               <button
                 type="button"
                 aria-label={`${METHOD_LABEL[leg.method]} qatorini o'chirish`}
-                className="h-control w-control bg-field text-owed"
+                className="h-control w-control bg-field text-owed-ink"
                 onClick={() => {
                   setLegs((current) => removeLegFrom(current, index, due, balancingIndex));
                   if (leg.method === 'CASH') setReceived(0);
@@ -511,7 +511,7 @@ export function OrderTicket({
               {change.kind === 'none' ? (
                 <span />
               ) : (
-                <span className={cn('flex min-w-0 items-baseline justify-end gap-2', change.kind === 'short' && 'text-owed')}>
+                <span className={cn('flex min-w-0 items-baseline justify-end gap-2', change.kind === 'short' && 'text-owed-ink')}>
                   <span className="text-[13px]">{change.kind === 'change' ? 'Qaytim' : 'Yetmaydi'}</span>
                   <span className="text-[17px] font-semibold tabular-nums">{formatMoney(change.amount)}</span>
                 </span>

@@ -101,7 +101,7 @@ export function ExpenseList({
                 </RowSub>
               </span>
               <span>{chip ? <Chip tone={chip.tone} className="whitespace-nowrap">{chip.label}</Chip> : null}</span>
-              <RowMoney className={item.status === 'REVERSAL' ? 'text-owed' : undefined}>
+              <RowMoney className={item.status === 'REVERSAL' ? 'text-owed-ink' : undefined}>
                 {item.status === 'REVERSAL' ? '-' : ''}
                 {formatMoney(item.amount)}
               </RowMoney>

@@ -22,7 +22,7 @@ export function MoneyCell({
     <span
       className={cn(
         'text-[17px] tabular-nums text-right',
-        isNegative && 'text-destructive',
+        isNegative && 'text-destructive-ink',
         className,
       )}
     >

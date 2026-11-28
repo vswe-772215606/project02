@@ -152,7 +152,7 @@ export function OrderPanel({
 
         {confirming ? (
           <div className="mt-2 flex items-center gap-seam">
-            <span className="flex-1 text-[13px] font-semibold text-owed">
+            <span className="flex-1 text-[13px] font-semibold text-owed-ink">
               O&apos;chirilsinmi?
             </span>
             <Button
@@ -208,7 +208,7 @@ export function OrderPanel({
             <Button
               size="icon"
               variant="ghost"
-              className="ml-moat text-owed"
+              className="ml-moat text-owed-ink"
               disabled={busy}
               aria-label="Pozitsiyani o'chirish"
               onClick={() => setConfirmRemoveId(line.id)}
@@ -301,7 +301,7 @@ export function OrderPanel({
               Chegirma
               {order.discountReason ? <RowSub>{order.discountReason}</RowSub> : null}
             </span>
-            <RowMoney className="text-owed">−{formatMoney(discount)}</RowMoney>
+            <RowMoney className="text-owed-ink">−{formatMoney(discount)}</RowMoney>
           </Row>
         ) : null}
         <Row columns="1fr 130px">

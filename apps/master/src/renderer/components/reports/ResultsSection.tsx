@@ -26,7 +26,7 @@ function ProfitHeadline({ label, value, shown, prominent }: ProfitProps & { show
           className={cn(
             'h-5 w-5',
             isProfit && 'text-success-ink',
-            isLoss && 'text-destructive',
+            isLoss && 'text-destructive-ink',
             !isProfit && !isLoss && 'text-muted-foreground',
           )}
           strokeWidth={2}
@@ -37,7 +37,7 @@ function ProfitHeadline({ label, value, shown, prominent }: ProfitProps & { show
           'tabular-nums font-bold leading-tight',
           prominent ? 'text-4xl xl:text-5xl' : 'text-3xl',
           isProfit && 'text-success-ink',
-          isLoss && 'text-destructive',
+          isLoss && 'text-destructive-ink',
         )}
       >
         {shown ?? formatMoney(value)}
