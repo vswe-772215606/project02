@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { Panel } from '@/components/layout/Screen';
 import {
   AmountField,
+  MoneyField,
   Row,
   RowHeader,
   RowMoney,
@@ -14,13 +15,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { cashChange } from '@/lib/cash-change';
 import { confirmBlocker } from '@/lib/ticket-gate';
 import { debtsApi } from '@/api/debts';
 import type { ConfirmBody, Order, PaymentMethod } from '@/api/orders';
 import { addLeg as addLegTo, fitLegsToDue, removeLeg as removeLegFrom, setLegAmount, toPayments, type Leg } from '@/lib/payment-legs';
 
 /** Which field the middle of the panel is currently driving. `null` = the line list. */
-type Editing = { kind: 'discount' } | { kind: 'payment'; index: number } | { kind: 'debtor' } | { kind: 'reason' } | null;
+type Editing = { kind: 'discount' } | { kind: 'payment'; index: number } | { kind: 'debtor' } | { kind: 'reason' } | { kind: 'received' } | null;
 
 /** One person, folded together from however many debts they already carry. */
 type Debtor = { name: string; phone: string | null; outstanding: number; lastAt: string };
@@ -107,6 +109,8 @@ export function OrderTicket({
   // methods do not cover.
   const [balancingIndex] = useState(0);
   const [editing, setEditing] = useState<Editing>(null);
+  /** Olindi — cash the customer handed over. Display only, never sent. */
+  const [received, setReceived] = useState(0);
   const [debtorName, setDebtorName] = useState('');
   const [debtorPhone, setDebtorPhone] = useState<string | null>(null);
   const [typingNewDebtor, setTypingNewDebtor] = useState(false);
@@ -154,6 +158,8 @@ export function OrderTicket({
   const balanced = paid === due;
   const hasDebtLeg = legs.some((leg) => leg.method === 'DEBT' && leg.amount > 0);
   const needsDebtor = hasDebtLeg && debtorName.trim().length === 0;
+  const cashLeg = legs.find((leg) => leg.method === 'CASH');
+  const change = cashChange(received, cashLeg?.amount ?? 0);
   const blocker = confirmBlocker({ discount, discountReason, needsDebtor });
 
   // Only fetched once a nasiya leg exists — the vast majority of confirms are
@@ -171,16 +177,20 @@ export function OrderTicket({
   const editingValue =
     editing?.kind === 'discount'
       ? discount
-      : editing?.kind === 'payment'
-        ? (legs[editing.index]?.amount ?? 0)
-        : 0;
+      : editing?.kind === 'received'
+        ? received
+        : editing?.kind === 'payment'
+          ? (legs[editing.index]?.amount ?? 0)
+          : 0;
 
   const editingLabel =
     editing?.kind === 'discount'
       ? 'Chegirma'
-      : editing?.kind === 'payment'
-        ? METHOD_LABEL[legs[editing.index]?.method ?? 'CASH']
-        : '';
+      : editing?.kind === 'received'
+        ? 'Olindi'
+        : editing?.kind === 'payment'
+          ? METHOD_LABEL[legs[editing.index]?.method ?? 'CASH']
+          : '';
 
   // AmountField owns key handling now — both the on-screen pad and the
   // hardware keyboard land here as a finished number.
@@ -188,6 +198,10 @@ export function OrderTicket({
     if (!editing) return;
     if (editing.kind === 'discount') {
       setDiscount(Math.min(next, foodBase));
+      return;
+    }
+    if (editing.kind === 'received') {
+      setReceived(next);
       return;
     }
     if (editing.kind !== 'payment') return;
@@ -379,6 +393,16 @@ export function OrderTicket({
             label={editingLabel}
             showKeypad={showPad}
           />
+          {editing.kind === 'received' && change.kind !== 'none' ? (
+            <MoneyField
+              size="compact"
+              tone={change.kind === 'change' ? 'settled' : 'owed'}
+              label={change.kind === 'change' ? 'Qaytim' : 'Yetmaydi'}
+              value={formatMoney(change.amount)}
+              unit="so'm"
+              className="shrink-0"
+            />
+          ) : null}
           {/* Off by default. The operator's words: "enable keyboard, and if the
               keyboard is enable do not display numpad, there is no place in
               this small monoblock." Every till on site has a keyboard, so the
@@ -442,11 +466,12 @@ export function OrderTicket({
         ) : null}
 
         {legs.map((leg, index) => (
-          // The Row below renders as a <button> (it has an onClick), so the
-          // remove control must sit beside it rather than inside it — a
-          // button nested in a button is invalid markup. This wrapper is the
-          // grid row instead; the Row and the × share it as flex siblings.
-          <div key={`${leg.method}-${index}`} className="flex gap-seam bg-seam">
+          <Fragment key={`${leg.method}-${index}`}>
+          {/* The Row below renders as a <button> (it has an onClick), so the
+              remove control must sit beside it rather than inside it — a
+              button nested in a button is invalid markup. This wrapper is the
+              grid row instead; the Row and the × share it as flex siblings. */}
+          <div className="flex gap-seam bg-seam">
             <Row
               className="flex-1"
               columns="1fr 130px"
@@ -462,6 +487,7 @@ export function OrderTicket({
                 className="h-control w-control bg-field text-owed"
                 onClick={() => {
                   setLegs((current) => removeLegFrom(current, index, due, balancingIndex));
+                  if (leg.method === 'CASH') setReceived(0);
                   setEditing(null);
                 }}
               >
@@ -469,6 +495,23 @@ export function OrderTicket({
               </button>
             ) : null}
           </div>
+          {leg.method === 'CASH' && leg.amount > 0 ? (
+            <Row columns="1fr 1fr" onClick={() => setEditing({ kind: 'received' })}>
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="text-[13px] text-muted-foreground">Olindi</span>
+                <span className="text-[17px] font-semibold tabular-nums">{received > 0 ? formatMoney(received) : '—'}</span>
+              </span>
+              {change.kind === 'none' ? (
+                <span />
+              ) : (
+                <span className={cn('flex min-w-0 items-baseline justify-end gap-2', change.kind === 'short' && 'text-owed')}>
+                  <span className="text-[13px]">{change.kind === 'change' ? 'Qaytim' : 'Yetmaydi'}</span>
+                  <span className="text-[17px] font-semibold tabular-nums">{formatMoney(change.amount)}</span>
+                </span>
+              )}
+            </Row>
+          ) : null}
+          </Fragment>
         ))}
 
         {hasDebtLeg ? (
