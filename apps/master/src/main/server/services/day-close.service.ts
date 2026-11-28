@@ -1,0 +1,174 @@
+/**
+ * Closing the day with a cash count (money rules D12, §3.3).
+ *
+ * A count is a moment. It ends a window that started at the previous count (or
+ * at the trading day's start on the first close), and Kutilgan is Ertalab
+ * kassada plus the naqd Kirim minus the naqd Chiqim over that window. The
+ * handover to the owner (Egasiga berildi) is not Chiqim: it never enters the
+ * ledger.
+ *
+ * One SQLite connection: the ledger is read before the transaction (it uses the
+ * global client), and inside the transaction only `tx` is used.
+ */
+import { Prisma } from '@prisma/client';
+import { closeFigures, closeInputError } from '../lib/day-close';
+import { Errors } from '../lib/errors';
+import { getPrisma } from '../lib/prisma';
+import { tradingDayOf, tradingDayRange } from '../lib/time';
+import { dayCloseRepo } from '../repositories/dayClose.repo';
+import { auditService } from './audit.service';
+import { reportsService } from './reports.service';
+
+type Ledger = Awaited<ReturnType<typeof reportsService.ledgerForRange>>;
+type DayCloseRow = NonNullable<Awaited<ReturnType<typeof dayCloseRepo.findById>>>;
+
+export type DayCloseDto = {
+  id: string;
+  day: string;
+  windowStart: string;
+  closedAt: string;
+  closedBy: { id: string; fullName: string };
+  opening: string;
+  cashIn: string;
+  cashOut: string;
+  expected: string;
+  counted: string;
+  diff: string;
+  carryOver: string;
+  handedOver: string;
+  expectedAtClose: string;
+  corrected: boolean;
+  unpaidServiceAtClose: string;
+  reportSentAt: string | null;
+  isLatest: boolean;
+};
+
+/** The one place that knows which ledger fields are the drawer (P3's `money`; P6's payouts are inside chiqim.naqd). */
+function naqdOf(ledger: Ledger): { cashIn: number; cashOut: number } {
+  return { cashIn: Number(ledger.money.kirim.naqd), cashOut: Number(ledger.money.chiqim.naqd) };
+}
+
+async function windowCash(start: Date, end: Date, label: string) {
+  return naqdOf(await reportsService.ledgerForRange(start, end, label));
+}
+
+/** Waiters' unpaid Qoldiq at the count. Task 5 fills it; until then nothing is owed. */
+async function unpaidWaiters(): Promise<{ total: number }> {
+  return { total: 0 };
+}
+
+export const dayCloseService = {
+  /** What a close made now would say. Never inside a transaction (one connection). */
+  async preview(now = new Date()) {
+    const day = tradingDayOf(now);
+    const previous = await dayCloseRepo.latest();
+    const alreadyClosed = previous?.day === day;
+    const windowStart = previous ? previous.closedAt : tradingDayRange(day).start;
+    const { cashIn, cashOut } = await windowCash(windowStart, now, day);
+    const opening = previous ? Number(previous.carryOver) : null;
+    return {
+      day, alreadyClosed, firstClose: !previous, windowStart: windowStart.toISOString(),
+      opening: opening === null ? null : String(opening),
+      cashIn: String(cashIn), cashOut: String(cashOut), movement: String(cashIn - cashOut),
+      expected: opening === null ? null : String(opening + cashIn - cashOut),
+      // Task 5 fills these two:
+      unpaidWaiters: [] as Array<{ waiterId: string; waiterName: string; owed: string }>,
+      unpaidTotal: '0', openOrders: 0,
+    };
+  },
+
+  async close(input: { counted: number; carryOver: number; opening?: number; expectedSeen: number; actorUserId: string }) {
+    // The count's moment ends the window, stamped here by the server. Everything
+    // after it — a bill committing a millisecond later included — is the next close's.
+    const closedAt = new Date();
+    const day = tradingDayOf(closedAt);
+    const previous = await dayCloseRepo.latest();
+    if (previous?.day === day) throw Errors.DayAlreadyClosed();
+    const firstClose = !previous;
+    const error = closeInputError({ counted: input.counted, carryOver: input.carryOver, opening: input.opening, firstClose });
+    if (error) throw Errors.Validation(error);
+    const opening = previous ? Number(previous.carryOver) : input.opening!;
+    const windowStart = previous ? previous.closedAt : tradingDayRange(day).start;
+    const { cashIn, cashOut } = await windowCash(windowStart, closedAt, day);
+    const fig = closeFigures({ opening, cashIn, cashOut, counted: input.counted, carryOver: input.carryOver });
+    // The admin counted against the Kutilgan on screen. If money moved since,
+    // they must see the new one before the count is saved.
+    if (fig.expected !== input.expectedSeen) throw Errors.DayCloseStale(fig.expected);
+    const unpaid = await unpaidWaiters();
+
+    let saved: DayCloseRow;
+    try {
+      saved = await getPrisma().$transaction(async (tx) => {
+        // The claim, re-checked: another close saved since `previous` was read
+        // makes this one stale (or a second close of the same day).
+        const latestNow = await dayCloseRepo.latest(tx);
+        if ((latestNow?.id ?? null) !== (previous?.id ?? null)) {
+          throw latestNow?.day === day ? Errors.DayAlreadyClosed() : Errors.DayCloseStale(fig.expected);
+        }
+        // A correction of the previous close (Task 7) may have changed its
+        // Ertaga qoladi since it was read above.
+        if (previous) {
+          const fresh = await dayCloseRepo.findById(previous.id, tx);
+          if (!fresh || Number(fresh.carryOver) !== opening) throw Errors.DayCloseStale(fig.expected);
+        }
+        // The constraints back the check: a second close that read the same
+        // `previous` fails on the unique previousCloseId; two first closes fail on the unique day.
+        const row = await dayCloseRepo.create({
+          day, windowStart, closedAt, previousCloseId: previous?.id ?? null,
+          opening, cashInAtClose: cashIn, cashOutAtClose: cashOut, expectedAtClose: fig.expected,
+          counted: input.counted, carryOver: input.carryOver, unpaidServiceAtClose: unpaid.total,
+          closedById: input.actorUserId,
+        }, tx);
+        await auditService.log({
+          userId: input.actorUserId, action: 'DAY_CLOSED', entityType: 'DayClose', entityId: row.id,
+          metadata: {
+            day, windowStart: windowStart.toISOString(), opening, cashIn, cashOut, ...fig,
+            counted: input.counted, carryOver: input.carryOver,
+          },
+        }, tx);
+        return row;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw Errors.DayAlreadyClosed();
+      throw error;
+    }
+    // Task 9 sends the owner's report here, after the commit, and returns its outcome.
+    return { close: await this.dto(saved), report: 'OFF' as const };
+  },
+
+  /** Live figures: the window re-read now, so a correction moves Kutilgan and Farq. */
+  async figures(c: DayCloseRow) {
+    const { cashIn, cashOut } = await windowCash(c.windowStart, c.closedAt, c.day);
+    const fig = closeFigures({ opening: Number(c.opening), cashIn, cashOut, counted: Number(c.counted), carryOver: Number(c.carryOver) });
+    return { cashIn, cashOut, ...fig, corrected: fig.expected !== Number(c.expectedAtClose) };
+  },
+
+  async dto(c: DayCloseRow): Promise<DayCloseDto> {
+    const f = await this.figures(c);
+    return {
+      id: c.id,
+      day: c.day,
+      windowStart: c.windowStart.toISOString(),
+      closedAt: c.closedAt.toISOString(),
+      closedBy: { id: c.closedBy.id, fullName: c.closedBy.fullName },
+      opening: String(Number(c.opening)),
+      cashIn: String(f.cashIn),
+      cashOut: String(f.cashOut),
+      expected: String(f.expected),
+      counted: String(Number(c.counted)),
+      diff: String(f.diff),
+      carryOver: String(Number(c.carryOver)),
+      handedOver: String(f.handedOver),
+      expectedAtClose: String(Number(c.expectedAtClose)),
+      corrected: f.corrected,
+      unpaidServiceAtClose: String(Number(c.unpaidServiceAtClose)),
+      reportSentAt: c.reportSentAt ? c.reportSentAt.toISOString() : null,
+      isLatest: !(await dayCloseRepo.hasNext(c.id)),
+    };
+  },
+
+  async forDay(day: string) {
+    const c = await dayCloseRepo.findByDay(day);
+    return { close: c ? await this.dto(c) : null };
+  },
+};

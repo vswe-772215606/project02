@@ -10,18 +10,25 @@ export const dayCloseRepo = {
     return (tx ?? getPrisma()).dayClose.findFirst({ orderBy: { closedAt: 'desc' }, include });
   },
 
-  async findByDay(day: string) {
-    return getPrisma().dayClose.findUnique({ where: { day }, include });
+  async findByDay(day: string, tx?: Tx) {
+    return (tx ?? getPrisma()).dayClose.findUnique({ where: { day }, include });
   },
 
   async findById(id: string, tx?: Tx) {
     return (tx ?? getPrisma()).dayClose.findUnique({ where: { id }, include });
   },
 
-  /** The close whose window [windowStart, closedAt) contains the moment. */
-  async findCovering(at: Date) {
-    return getPrisma().dayClose.findFirst({
+  /**
+   * The close whose window contains the moment. Windows are half-open,
+   * `windowStart <= at < closedAt`: a moment exactly at a count's closedAt
+   * belongs to the NEXT close, which starts there. Windows never overlap, so
+   * at most one matches; the order (earliest closedAt first) only makes the
+   * answer deterministic if bad data ever made two match.
+   */
+  async findCovering(at: Date, tx?: Tx) {
+    return (tx ?? getPrisma()).dayClose.findFirst({
       where: { windowStart: { lte: at }, closedAt: { gt: at } },
+      orderBy: { closedAt: 'asc' },
       include,
     });
   },
@@ -30,17 +37,22 @@ export const dayCloseRepo = {
     return tx.dayClose.create({ data, include });
   },
 
-  async hasNext(id: string, tx: Tx): Promise<boolean> {
-    return (await tx.dayClose.count({ where: { previousCloseId: id } })) > 0;
+  async hasNext(id: string, tx?: Tx): Promise<boolean> {
+    return (await (tx ?? getPrisma()).dayClose.count({ where: { previousCloseId: id } })) > 0;
   },
 
-  async update(id: string, data: Prisma.DayCloseUncheckedUpdateInput, tx: Tx) {
+  /**
+   * A correction (Task 7) may change only what the admin typed: Sanaldi,
+   * Ertaga qoladi and, on a first close, Ertalab kassada. Everything else is
+   * the record of what the screen showed at the count and never changes.
+   */
+  async update(id: string, data: { counted?: number; carryOver?: number; opening?: number }, tx: Tx) {
     return tx.dayClose.update({ where: { id }, data, include });
   },
 
   /** True only for the call that set it; a second call finds it already set. */
-  async markReportSent(id: string, at: Date): Promise<boolean> {
-    const r = await getPrisma().dayClose.updateMany({
+  async markReportSent(id: string, at: Date, tx?: Tx): Promise<boolean> {
+    const r = await (tx ?? getPrisma()).dayClose.updateMany({
       where: { id, reportSentAt: null },
       data: { reportSentAt: at },
     });

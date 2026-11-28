@@ -118,7 +118,12 @@ export const expenseService = {
 
   async listByDate(date: Date, opts: { excludeCategoryIds?: string[] } = {}) {
     const { start, end } = tradingDayRangeAt(date);
-    const allItems = await expenseRepo.listForDate(date);
+    return this.summaryForRange(start, end, opts);
+  },
+
+  /** The expense summary over the half-open window [start, end); a trading day is one such window. */
+  async summaryForRange(start: Date, end: Date, opts: { excludeCategoryIds?: string[] } = {}) {
+    const allItems = await expenseRepo.listForRange(start, end);
     // Optional category filter — used by finance.dailyForAdmin to keep
     // ingredient-purchase Expense rows out of the operating-expense numbers
     // (they're displayed in their own "Xaridlar" block to avoid double-count
@@ -136,6 +141,7 @@ export const expenseService = {
     // an earlier day) must NOT reduce today's cash-out, otherwise the drawer
     // shows a phantom inflow. The original is "same-day" iff it appears in this
     // day's fetched list. See docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md.
+    // Over any window the rule is the same: the original is in this window.
     const idsInDay = new Set(items.map((item) => item.id));
     let sameDayReversal = new Prisma.Decimal(0);
     // Kassa needs the naqd part of cash out (money rules D10). Each row's share
@@ -255,7 +261,7 @@ export const expenseService = {
 
     const keldiIds = await keldiIdsOf(items.map((item) => item.id));
     return {
-      date: tradingDayOf(date),
+      date: tradingDayOf(start),
       items: items.map((item) => mapExpense({
         ...item,
         reversals: [],
