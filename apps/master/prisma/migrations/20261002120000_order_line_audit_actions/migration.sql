@@ -1,0 +1,4 @@
+-- Schema-only change: adds ORDER_LINE_ADDED, ORDER_LINE_CHANGED and
+-- ORDER_LINE_REMOVED to the AuditAction enum in schema.prisma (money rules §4
+-- item 24, D8). SQLite stores Prisma enums as TEXT, so this migration carries no
+-- DDL; it keeps the migration history in step with schema.prisma.

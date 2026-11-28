@@ -56,6 +56,34 @@ describe('Waiter pay and line edits', () => {
     ).toBe(true);
   });
 
+  it('[D8] line changes on a sent bill record who, which dish and how much; a draft records none', async () => {
+    const LINE_ACTIONS = ['ORDER_LINE_ADDED', 'ORDER_LINE_CHANGED', 'ORDER_LINE_REMOVED'] as any;
+    const adminId = (await env.prisma.user.findFirstOrThrow({ where: { username: 'admin' } })).id;
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 3]]);
+    const draftRows = await env.prisma.auditLog.count({ where: { entityId: id, action: { in: LINE_ACTIONS } } });
+    await sendOrder(w.w1, id);
+    const osh = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.osh } });
+    const xizmat = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.xizmat } });
+    await w.admin.patch(`/api/orders/${id}/lines/${osh.id}/quantity`, { quantity: 2 });
+    await w.w1.post(`/api/orders/${id}/lines/${xizmat.id}/cancel`, {});
+    await w.admin.post(`/api/orders/${id}/items`, { menuItemId: w.items.somsa, quantity: 2 });
+    const rows = await env.prisma.auditLog.findMany({ where: { entityId: id, action: { in: LINE_ACTIONS } } });
+    const seen = rows
+      .map((r) => {
+        const m = r.metadata as any;
+        return { action: r.action, who: r.userId, itemName: m.itemName, quantityBefore: m.quantityBefore, quantityAfter: m.quantityAfter, amountChange: m.amountChange };
+      })
+      .sort((a, b) => a.action.localeCompare(b.action));
+    expect({ draftRows, seen }).toEqual({
+      draftRows: 0,
+      seen: [
+        { action: 'ORDER_LINE_ADDED', who: adminId, itemName: 'Somsa', quantityBefore: 0, quantityAfter: 2, amountChange: 16000 },
+        { action: 'ORDER_LINE_CHANGED', who: adminId, itemName: 'Osh', quantityBefore: 1, quantityAfter: 2, amountChange: 45000 },
+        { action: 'ORDER_LINE_REMOVED', who: w.waiterIds.w1, itemName: 'Xizmat haqi', quantityBefore: 3, quantityAfter: 0, amountChange: -15000 },
+      ],
+    });
+  });
+
   it('control: Xodimlar maoshi adds up each waiter\'s Xizmat haqi', async () => {
     await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 55000 }] });
     await sale(w, w.w2, [[w.items.osh, 1], [w.items.xizmat, 4]], { payments: [{ method: 'CARD', amount: 65000 }] });

@@ -13,6 +13,9 @@ export const AUDIT_LABELS: Record<string, string> = {
 
   ORDER_CONFIRMED: "Buyurtma tasdiqlandi va to'landi",
   ORDER_CANCELED: 'Buyurtma bekor qilindi',
+  ORDER_LINE_ADDED: "Hisobga taom qo'shildi",
+  ORDER_LINE_CHANGED: "Hisobda miqdor o'zgardi",
+  ORDER_LINE_REMOVED: 'Hisobdan taom olib tashlandi',
   // Historical only — walkout was removed 2026-08-14. Kept so old audit rows
   // still render a name and a tone. Do not add it back to the AUDIT_GROUPS
   // filter array below — that one drives filter chips for actions a user can
@@ -75,7 +78,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 export const AUDIT_GROUPS: Array<{ label: string; values: string[] }> = [
   {
     label: 'Buyurtma',
-    values: ['ORDER_CONFIRMED', 'ORDER_CANCELED', 'TABLE_TRANSFERRED', 'RECEIPT_REPRINTED', 'DISCOUNT_APPLIED', 'SERVICE_CHARGE_WAIVED'],
+    values: ['ORDER_CONFIRMED', 'ORDER_CANCELED', 'ORDER_LINE_ADDED', 'ORDER_LINE_CHANGED', 'ORDER_LINE_REMOVED', 'TABLE_TRANSFERRED', 'RECEIPT_REPRINTED', 'DISCOUNT_APPLIED', 'SERVICE_CHARGE_WAIVED'],
   },
   {
     label: 'Mahsulot va retsept',
@@ -116,7 +119,7 @@ export function auditActionTone(action: string): 'neutral' | 'success' | 'warnin
   ) return 'danger';
 
   if (
-    ['DISCOUNT_APPLIED', 'STOCKTAKE_VARIANCE_CATEGORIZED', 'SERVICE_CHARGE_WAIVED'].includes(action)
+    ['DISCOUNT_APPLIED', 'STOCKTAKE_VARIANCE_CATEGORIZED', 'SERVICE_CHARGE_WAIVED', 'ORDER_LINE_REMOVED'].includes(action)
   ) return 'warning';
 
   if (
@@ -129,7 +132,7 @@ export function auditActionTone(action: string): 'neutral' | 'success' | 'warnin
   if (
     ['PURCHASE_RECORDED', 'EXPENSE_CREATED', 'DEBT_CREATED',
      'INGREDIENT_UPDATED', 'RECIPE_UPDATED', 'SETTINGS_CHANGED',
-     'TABLE_TRANSFERRED', 'STOCKTAKE_OPENED'].includes(action)
+     'TABLE_TRANSFERRED', 'STOCKTAKE_OPENED', 'ORDER_LINE_ADDED', 'ORDER_LINE_CHANGED'].includes(action)
   ) return 'info';
 
   return 'neutral';

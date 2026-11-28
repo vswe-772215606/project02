@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { MenuItemKind, OrderStatus, PaymentMethod, Prisma, UserRole } from '@prisma/client';
 import { toClientLine } from '../lib/client-order-line';
 import { discountReasonFor } from '../lib/bill-math';
+import { comboPrice } from '../lib/combo-price';
+import { lineChangeAudit, type LineChange } from '../lib/line-audit';
 import { AppError, Errors } from '../lib/errors';
 import { deferAfterCommit, deferEmit, flushAfterCommit, flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { alertService } from './alert.service';
@@ -132,6 +134,28 @@ async function holdOpenOrder(orderId: string, tx: Tx): Promise<OrderStatus> {
   if (status) return status;
   const current = await orderRepo.findById(orderId, tx);
   throw Errors.OrderNotOpen(current?.status ?? 'UNKNOWN');
+}
+
+type LineAuditAction = 'ORDER_LINE_ADDED' | 'ORDER_LINE_CHANGED' | 'ORDER_LINE_REMOVED';
+
+/** D8: on a SENT bill every line change is recorded; a waiter composing a DRAFT is not. */
+async function auditSentLineChange(
+  heldStatus: OrderStatus,
+  orderId: string,
+  lineId: string | null,
+  actorUserId: string,
+  action: LineAuditAction,
+  change: LineChange,
+  tx: Tx,
+) {
+  if (heldStatus !== OrderStatus.SENT) return;
+  await auditService.log({
+    userId: actorUserId,
+    action,
+    entityType: 'Order',
+    entityId: orderId,
+    metadata: { orderId, lineId, ...lineChangeAudit(change) },
+  }, tx);
 }
 
 /**
@@ -274,7 +298,7 @@ export const orderService = {
       // realistic user-facing latency cap; the txn either completes fast or
       // the consume code has a bug worth surfacing.
       return getPrisma().$transaction(async (tx) => {
-        await holdOpenOrder(order.id, tx);
+        const heldStatus = await holdOpenOrder(order.id, tx);
         // A repeat add merges only into a plain line (not part of a set) at the
         // dish's current price. After a price change it is a new line at the new
         // price, so the bill charges what the menu says now (money rules §4, 35).
@@ -308,6 +332,13 @@ export const orderService = {
             tx,
           );
         }
+
+        await auditSentLineChange(heldStatus, order.id, line.id, actorUserId, 'ORDER_LINE_ADDED', {
+          itemName: item.name,
+          unitPrice: item.price.toNumber(),
+          quantityBefore: existingMergeable?.quantity ?? 0,
+          quantityAfter: line.quantity,
+        }, tx);
 
         deferEmit('admin', 'order:updated', { orderId: order.id });
         deferEmit(`waiter:${order.waiterId}`, 'order:updated', { orderId: order.id });
@@ -347,7 +378,7 @@ export const orderService = {
       const actorUserId = input.requestingUser.id;
 
       return getPrisma().$transaction(async (tx) => {
-        await holdOpenOrder(order.id, tx);
+        const heldStatus = await holdOpenOrder(order.id, tx);
         const comboGroupId = crypto.randomUUID();
         const lines = [];
         for (const component of combo.components) {
@@ -367,6 +398,13 @@ export const orderService = {
           );
           lines.push(toClientLine({ ...line, menuItem: { kind: component.menuItem.kind } }, decimalToInt(line.unitPriceSnapshot)));
         }
+
+        await auditSentLineChange(heldStatus, order.id, null, actorUserId, 'ORDER_LINE_ADDED', {
+          itemName: combo.name,
+          unitPrice: comboPrice(combo.components),
+          quantityBefore: 0,
+          quantityAfter: 1,
+        }, tx);
 
         deferEmit('admin', 'order:updated', { orderId: order.id });
         deferEmit(`waiter:${order.waiterId}`, 'order:updated', { orderId: order.id });
@@ -410,7 +448,7 @@ export const orderService = {
       const actorUserId = input.requestingUser.id;
 
       return getPrisma().$transaction(async (tx) => {
-        await holdOpenOrder(order.id, tx);
+        const heldStatus = await holdOpenOrder(order.id, tx);
         // The line as it is now, not as it was read before the transaction.
         const live = await orderLineRepo.findById(input.lineId, tx);
         if (!live || live.orderId !== order.id || live.isCanceled) throw Errors.LineNotLive();
@@ -433,6 +471,12 @@ export const orderService = {
         }
 
         const updated = await orderLineRepo.updateQuantity(live.id, input.quantity, tx);
+        await auditSentLineChange(heldStatus, order.id, live.id, actorUserId, 'ORDER_LINE_CHANGED', {
+          itemName: live.nameSnapshot,
+          unitPrice: live.unitPriceSnapshot.toNumber(),
+          quantityBefore: live.quantity,
+          quantityAfter: input.quantity,
+        }, tx);
 
         deferEmit('admin', 'order:updated', { orderId: order.id });
         deferEmit(`waiter:${order.waiterId}`, 'order:updated', { orderId: order.id });
@@ -511,11 +555,17 @@ export const orderService = {
       }
 
       return getPrisma().$transaction(async (tx) => {
-        await holdOpenOrder(order.id, tx);
+        const heldStatus = await holdOpenOrder(order.id, tx);
         const live = await orderLineRepo.findById(input.lineId, tx);
         if (!live || live.orderId !== order.id || live.isCanceled) throw Errors.LineNotLive();
         if (!(await orderLineRepo.cancelIfLive(live.id, input.reason ?? '', tx))) throw Errors.LineNotLive();
         await maybeRestoreLineStock(live, order, input.requestingUser.id, tx);
+        await auditSentLineChange(heldStatus, order.id, live.id, input.requestingUser.id, 'ORDER_LINE_REMOVED', {
+          itemName: live.nameSnapshot,
+          unitPrice: live.unitPriceSnapshot.toNumber(),
+          quantityBefore: live.quantity,
+          quantityAfter: 0,
+        }, tx);
         const updated = await orderLineRepo.findById(live.id, tx);
         if (!updated) throw Errors.NotFound('Order line');
 
