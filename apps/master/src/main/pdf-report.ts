@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
-import { formatDayKeyLongUZ, formatDayMonthTimeUZ } from './server/lib/format';
+import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
+import { ledgerBlocks, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -18,14 +19,8 @@ import { tradingDayOf } from './server/lib/time';
 
 function fmtUZSDecimal(value: { toFixed: (digits: number) => string } | string | number | null | undefined): string {
   if (value == null) return '0';
-  let str: string;
-  if (typeof value === 'string') str = value;
-  else if (typeof value === 'number') str = String(Math.round(value));
-  else str = value.toFixed(0);
-  const n = Number(str);
-  if (!Number.isFinite(n)) return '0';
-  // Use space as thousands separator (Uzbek convention).
-  return Math.round(n).toLocaleString('uz-UZ').replace(/,/g, ' ').replace(/ /g, ' ');
+  if (typeof value === 'string' || typeof value === 'number') return formatUZS(value);
+  return formatUZS(value.toFixed(0));
 }
 
 function fmtSigned(value: { toFixed: (digits: number) => string } | string | number | null | undefined): string {
@@ -33,7 +28,7 @@ function fmtSigned(value: { toFixed: (digits: number) => string } | string | num
   const raw = typeof value === 'string' ? value : typeof value === 'number' ? String(value) : value.toFixed(0);
   const n = Number(raw);
   if (!Number.isFinite(n)) return '0';
-  return (n < 0 ? '-' : '') + fmtUZSDecimal(Math.abs(n));
+  return formatUZS(n);
 }
 
 function fmtDateTimeShort(iso: string | Date | null): string {
@@ -127,8 +122,6 @@ function footerOnPage(doc: Doc, pageNum: number, generatedAt: string): void {
 }
 
 // ─── Two-column key/value list (for sales/cashflow/expenses summaries) ─
-
-type KvRow = { label: string; value: string; bold?: boolean; tone?: 'good' | 'danger' | 'warn' | 'muted' };
 
 function kvBlock(doc: Doc, title: string, rows: KvRow[], opts?: { columnWidth?: number }): void {
   ensureSpace(doc, 20 + rows.length * 14);
@@ -363,38 +356,9 @@ export async function generateDailyReportPdf(opts: {
 
   // ─── 1. Yakuniy ko'rsatkichlar (headline block) ────────────────────
   sectionTitle(doc, 'Yakuniy ko\'rsatkichlar', 'Bu kun bo\'yicha eng asosiy raqamlar');
-  // PRD 13: Sof foyda = sotuv − tan narxi − chiqim. Read canonical figures
-  // from ledger.pnl so the 3 components and the bottom line match exactly.
-  const pnl = (data as any).ledger?.pnl;
-  if (pnl) {
-    kvBlock(doc, 'Foyda hisobi', [
-      { label: 'Sotuv', value: fmtUZSDecimal(pnl.revenue) + ' so\'m' },
-      { label: '− Tan narxi', value: '-' + fmtUZSDecimal(pnl.cogs) + ' so\'m', tone: 'muted' },
-      { label: '− Chiqim', value: '-' + fmtUZSDecimal(pnl.operatingExpense) + ' so\'m', tone: 'muted' },
-      {
-        label: 'Sof foyda',
-        value: fmtSigned(pnl.profit) + ' so\'m',
-        bold: true,
-        tone: Number(pnl.profit) >= 0 ? 'good' : 'danger',
-      },
-      { label: 'Kassa o\'zgarishi', value: fmtSigned(data.results.cashflowBasedNet) + ' so\'m', bold: true },
-      { label: 'Xizmat haqi (alohida)', value: fmtUZSDecimal(data.sales.serviceCharge) + ' so\'m', tone: 'muted' },
-    ]);
-  } else {
-    // Pre-PRD-13 fallback (in-flight scheduler).
-    kvBlock(doc, 'Foyda hisobi', [
-      { label: 'Sotuv', value: fmtUZSDecimal(data.sales.netSales) + ' so\'m' },
-      { label: 'Chiqim', value: '-' + fmtUZSDecimal(data.expenses.net) + ' so\'m', tone: 'muted' },
-      {
-        label: 'Sof foyda',
-        value: fmtSigned(data.results.salesBasedProfit) + ' so\'m',
-        bold: true,
-        tone: Number(data.results.salesBasedProfit) >= 0 ? 'good' : 'danger',
-      },
-      { label: 'Kassa o\'zgarishi', value: fmtSigned(data.results.cashflowBasedNet) + ' so\'m', bold: true },
-      { label: 'Xizmat haqi (alohida)', value: fmtUZSDecimal(data.sales.serviceCharge) + ' so\'m', tone: 'muted' },
-    ]);
-  }
+  // Every money block is read from ledger.money (see pdf-blocks.ts); nothing is added up here.
+  const blocks = ledgerBlocks(data.ledger);
+  kvBlock(doc, blocks.foyda.title, blocks.foyda.rows);
 
   kvBlock(doc, 'To\'lov tekshiruvi', [
     { label: 'Chek summasi', value: fmtUZSDecimal(data.checks.salesVsPayments.billedTotal) + ' so\'m' },
@@ -413,32 +377,16 @@ export async function generateDailyReportPdf(opts: {
     { label: 'Yopilgan', value: `${data.sales.closedOrders} ta` },
     { label: 'Bekor qilingan', value: `${data.sales.canceledOrders} ta`, tone: data.sales.canceledOrders > 0 ? 'warn' : 'muted' },
   ]);
-  kvBlock(doc, 'Summalar', [
-    { label: 'Yalpi sotuv', value: fmtUZSDecimal(data.sales.grossSales) + ' so\'m' },
-    { label: 'Chegirmalar', value: '-' + fmtUZSDecimal(data.sales.discounts) + ' so\'m', tone: 'muted' },
-    { label: 'Sof sotuv', value: fmtUZSDecimal(data.sales.netSales) + ' so\'m', bold: true },
-    { label: 'Xizmat haqi (mijoz to\'lagan)', value: fmtUZSDecimal(data.sales.serviceCharge) + ' so\'m' },
-    { label: 'Qarzga sotildi', value: fmtUZSDecimal(data.sales.debtSales) + ' so\'m', tone: Number(data.sales.debtSales) > 0 ? 'warn' : 'muted' },
-  ]);
+  kvBlock(doc, blocks.sotuv.title, blocks.sotuv.rows);
 
   // ─── 3. Pul oqimi ──────────────────────────────────────────────────
-  sectionTitle(doc, 'Pul oqimi', 'Kassaga kelgan va undan ketgan pul');
-  kvBlock(doc, 'Kelgan', [
-    { label: 'Naqd (sotuvdan)', value: fmtUZSDecimal(data.cashflow.orderCash) + ' so\'m' },
-    { label: 'Karta (sotuvdan)', value: fmtUZSDecimal(data.cashflow.orderCard) + ' so\'m' },
-    { label: 'Qarz qaytimi (naqd)', value: fmtUZSDecimal(data.cashflow.debtRepaymentsCash) + ' so\'m', tone: Number(data.cashflow.debtRepaymentsCash) > 0 ? 'good' : 'muted' },
-    { label: 'Qarz qaytimi (karta)', value: fmtUZSDecimal(data.cashflow.debtRepaymentsCard) + ' so\'m', tone: Number(data.cashflow.debtRepaymentsCard) > 0 ? 'good' : 'muted' },
-    { label: 'Jami kelgan', value: fmtUZSDecimal(data.cashflow.realCashIn) + ' so\'m', bold: true },
-  ]);
-  kvBlock(doc, 'Ketgan', [
-    { label: 'Kiritilgan chiqim', value: fmtUZSDecimal(data.checks.expenses.recordedExpense) + ' so\'m' },
-    { label: 'Bekor qilingan', value: fmtUZSDecimal(data.checks.expenses.sameDayReversalAmount) + ' so\'m', tone: Number(data.checks.expenses.sameDayReversalAmount) > 0 ? 'warn' : 'muted' },
-    { label: 'Jami ketgan', value: fmtUZSDecimal(data.cashflow.cashOut) + ' so\'m', bold: true },
-  ]);
+  sectionTitle(doc, 'Kirim va chiqim', 'Kassa — faqat naqd pul');
+  kvBlock(doc, blocks.kirim.title, blocks.kirim.rows);
+  kvBlock(doc, blocks.chiqim.title, blocks.chiqim.rows);
 
   // ─── 4. Xarajatlar — turkumlar + items ────────────────────────────
   doc.addPage();
-  sectionTitle(doc, 'Xarajatlar', 'Turkumlar bo\'yicha summa va to\'liq ro\'yxat');
+  sectionTitle(doc, 'Chiqimlar', 'Turkumlar bo\'yicha summa va to\'liq ro\'yxat');
   if (data.expenses.byCategory.length > 0) {
     table(
       doc,
@@ -708,28 +656,9 @@ export async function generateDailyReportPdf(opts: {
   doc.addPage();
   sectionTitle(doc, 'YAKUNIY HISOBOT', `Barcha asosiy raqamlar bir joyda — ${dateLabel}`);
 
-  kvBlock(doc, 'Sotuv', [
-    { label: 'Yalpi sotuv', value: fmtUZSDecimal(data.sales.grossSales) + ' so\'m' },
-    { label: 'Chegirmalar', value: '-' + fmtUZSDecimal(data.sales.discounts) + ' so\'m', tone: 'muted' },
-    { label: 'Sof sotuv', value: fmtUZSDecimal(data.sales.netSales) + ' so\'m', bold: true },
-    { label: 'Xizmat haqi (ofitsiantlarga)', value: fmtUZSDecimal(data.sales.serviceCharge) + ' so\'m', tone: 'muted' },
-    { label: 'Chek summasi', value: fmtUZSDecimal(data.checks.salesVsPayments.billedTotal) + ' so\'m', bold: true },
-  ]);
-
-  kvBlock(doc, 'Kassaga kelgan pul', [
-    { label: 'Naqd (sotuvdan)', value: fmtUZSDecimal(data.cashflow.orderCash) + ' so\'m' },
-    { label: 'Karta (sotuvdan)', value: fmtUZSDecimal(data.cashflow.orderCard) + ' so\'m' },
-    { label: 'Qarz qaytimi (naqd)', value: fmtUZSDecimal(data.cashflow.debtRepaymentsCash) + ' so\'m', tone: Number(data.cashflow.debtRepaymentsCash) > 0 ? 'good' : 'muted' },
-    { label: 'Qarz qaytimi (karta)', value: fmtUZSDecimal(data.cashflow.debtRepaymentsCard) + ' so\'m', tone: Number(data.cashflow.debtRepaymentsCard) > 0 ? 'good' : 'muted' },
-    { label: 'Jami kelgan', value: fmtUZSDecimal(data.cashflow.realCashIn) + ' so\'m', bold: true },
-    { label: 'Qarzga sotildi (kelajak)', value: fmtUZSDecimal(data.sales.debtSales) + ' so\'m', tone: Number(data.sales.debtSales) > 0 ? 'warn' : 'muted' },
-  ]);
-
-  kvBlock(doc, 'Chiqimlar', [
-    { label: 'Kiritilgan', value: fmtUZSDecimal(data.expenses.gross) + ' so\'m' },
-    { label: 'Bekor qilingan', value: '-' + fmtUZSDecimal(data.checks.expenses.sameDayReversalAmount) + ' so\'m', tone: 'muted' },
-    { label: 'Jami chiqim', value: fmtUZSDecimal(data.cashflow.cashOut) + ' so\'m', bold: true, tone: 'warn' },
-  ]);
+  kvBlock(doc, blocks.sotuv.title, blocks.sotuv.rows);
+  kvBlock(doc, blocks.kirim.title, blocks.kirim.rows);
+  kvBlock(doc, blocks.chiqim.title, blocks.chiqim.rows);
 
   kvBlock(doc, 'Qarz holati', [
     { label: 'Bugun ochilgan', value: fmtUZSDecimal(data.debtSnapshot.openedTodayAmount) + ' so\'m', tone: Number(data.debtSnapshot.openedTodayAmount) > 0 ? 'warn' : 'muted' },
@@ -737,23 +666,7 @@ export async function generateDailyReportPdf(opts: {
     { label: 'Qarz qoldig\'i', value: fmtUZSDecimal(data.debtSnapshot.outstandingTotal) + ' so\'m', bold: true, tone: Number(data.debtSnapshot.outstandingTotal) > 0 ? 'danger' : 'good' },
   ]);
 
-  // Canonical P&L (PRD 13) — read from ledger.pnl when present.
-  const yakunPnl = (data as any).ledger?.pnl;
-  const yakunProfit = yakunPnl ? yakunPnl.profit : data.results.salesBasedProfit;
-  kvBlock(doc, 'Yakuniy natija', [
-    {
-      label: 'SOF FOYDA',
-      value: fmtSigned(yakunProfit) + ' so\'m',
-      bold: true,
-      tone: Number(yakunProfit) >= 0 ? 'good' : 'danger',
-    },
-    {
-      label: 'KASSA O\'ZGARISHI',
-      value: fmtSigned(data.results.cashflowBasedNet) + ' so\'m',
-      bold: true,
-      tone: Number(data.results.cashflowBasedNet) >= 0 ? 'good' : 'danger',
-    },
-  ]);
+  kvBlock(doc, blocks.natija.title, blocks.natija.rows);
 
   // Tag the first page now that we know we have at least one
   tagPage();
