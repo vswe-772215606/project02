@@ -8,7 +8,7 @@ import { AmountField, Field, FieldLabel, Row, RowMoney, Seam } from '@/component
 import { ExpenseCreateDialog } from '@/components/expenses/ExpenseCreateDialog';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { Button } from '@/components/ui/button';
-import { closeHeadLine, closeView } from '@/lib/day-close-view';
+import { closeHeadLine, closeView, farqText } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDate, formatMoney } from '@/lib/format';
 
@@ -25,7 +25,8 @@ type ActiveField = 'opening' | 'counted' | 'carryOver';
  * summary shows the server's own answer.
  *
  * Layout: head and foot sit outside the scroll (`Panel`), so "Kunni yopish" never falls below the fold at
- * 1236 x 623. The middle is the only scroller; the keypad opens under the field that has focus only,
+ * 1236 x 623, and the live Farq sits in the foot so the count and its difference are on screen together
+ * while the keypad is open. The middle is the only scroller; the keypad opens under the field that has focus only,
  * and every field also takes the hardware keyboard: Enter moves on or confirms, Escape cancels.
  *
  * `correcting` reopens the latest saved close with its values (Sanoqni tuzatish): the figures come from
@@ -172,6 +173,12 @@ export function DayClosePanel({
                 {message}
               </Field>
             ) : null}
+            {view.diff !== null ? (
+              <Field tone={view.tone ?? 'raised'} flush className="grid h-9 grid-cols-[1fr_auto] items-center gap-2.5 px-pad" aria-live="polite">
+                <FieldLabel>Farq</FieldLabel>
+                <RowMoney>{farqText(view.diff)}</RowMoney>
+              </Field>
+            ) : null}
             <Seam columns="1fr 2fr">
               <Button size="action" variant="secondary" className="w-full" onClick={() => onDone()} disabled={mutation.isPending}>
                 Bekor qilish
@@ -234,7 +241,7 @@ export function DayClosePanel({
             <Field tone={view.tone ?? 'raised'} flush className="grid h-row grid-cols-[1fr_150px] items-center gap-2.5 px-pad">
               <FieldLabel>Farq</FieldLabel>
               <RowMoney>
-                {view.diff === null ? '—' : `${view.diff > 0 ? '+' : ''}${formatMoney(view.diff)} · ${view.diffWord}`}
+                {view.diff === null ? '—' : farqText(view.diff)}
               </RowMoney>
             </Field>
 

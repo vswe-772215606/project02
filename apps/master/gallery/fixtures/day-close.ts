@@ -1,4 +1,5 @@
 import type { DayCloseDto, DayClosePreview, UnpaidWaiterRow } from '@/api/day-close';
+import { moneyOfDay } from './finance';
 import { dayKey, daysAgo, errorJson, json, splitPath, type RouteHandler } from './util';
 
 /**
@@ -6,7 +7,7 @@ import { dayKey, daysAgo, errorJson, json, splitPath, type RouteHandler } from '
  *
  * Which screens the controller can reach (the day picker on Kunlik moliya chooses the day):
  *   today, default         not closed, a LATER close (Ertalab kassada 200 000 from the last count), two waiters
- *                          with unpaid Qoldiq and 1 open order — type a Sanaldi below 270 000 for a shortage
+ *                          with unpaid Qoldiq and 1 open order — type a Sanaldi below 1 280 750 for a shortage
  *   today, ?dayClose=first not closed, the FIRST close ever (Ertalab kassada is typed)
  *   yesterday              closed, Farq 0 "To'g'ri", marked Tuzatildi, the latest close (Sanoqni tuzatish offered)
  *   2 days ago             closed with a shortage, report not yet sent, not the latest
@@ -22,14 +23,16 @@ const REPORT = params.get('report') === 'off' ? ('OFF' as const) : ('SENT' as co
 
 const TODAY = dayKey(0);
 const OPENING = 200000;
-const CASH_IN = 110000;
+// The window runs from the last count to now, so the default fixture takes the day's own naqd figures: the
+// Kassa panel beside this form shows the same Kirim (naqd) and Chiqim (naqd). 200 000 + 1 765 750 - 685 000 = 1 280 750.
+const CASH_IN = Number(moneyOfDay(TODAY).kirim.naqd);
 
 // server: Task 5 — names match the waiters the Maosh fixtures know, so the payout panel finds them.
 let unpaid: UnpaidWaiterRow[] = [
   { waiterId: 'u-waiter-botir', waiterName: 'Botir Nazarov', owed: '20000' },
   { waiterId: 'u-waiter-aziza', waiterName: 'Aziza Karimova', owed: '15000' },
 ];
-let cashOut = 40000;
+let cashOut = Number(moneyOfDay(TODAY).chiqim.naqd);
 
 type Stored = Omit<DayCloseDto, 'isLatest' | 'diff' | 'handedOver' | 'expected' | 'corrected'> & { firstClose: boolean };
 
