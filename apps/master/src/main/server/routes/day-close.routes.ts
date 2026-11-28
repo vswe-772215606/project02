@@ -10,3 +10,4 @@ dayCloseRouter.use(requireAuth, requireRole(['ADMIN', 'OWNER']));
 dayCloseRouter.get('/current', dayCloseController.preview);
 dayCloseRouter.get('/day/:day', dayCloseController.forDay);
 dayCloseRouter.post('/', dayCloseController.close);
+dayCloseRouter.patch('/:id', dayCloseController.correct);

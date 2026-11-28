@@ -3,6 +3,7 @@
  * figure comes in already computed (`closeFigures` in ./day-close, cash from
  * the ledger's money words); nothing is added up here. Names are escaped.
  */
+import { escapeHtml } from './escape-html';
 import { formatUZS } from './format';
 
 export const UNCLOSED_HEADER = '<b>Kun yopilmadi</b> — kassa sanalmadi';
@@ -25,10 +26,6 @@ export type CloseBlock = {
   unpaidService: number;
 };
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 const som = (n: number) => `<b>${formatUZS(n)}</b> so'm`;
 
 export function closeBlockLines(b: CloseBlock): string[] {
@@ -46,4 +43,21 @@ export function closeBlockLines(b: CloseBlock): string[] {
   lines.push(`  Ertaga qoladi: ${som(b.carryOver)}`, `  Egasiga berildi: ${som(b.handedOver)}`);
   if (b.unpaidService !== 0) lines.push(`  Ofitsiantlar qoldig'i: ${som(b.unpaidService)}`);
   return lines;
+}
+
+/** The figures a correction of a close can move: what was typed and what follows from it. */
+export type CountFigures = { counted: number; diff: number; carryOver: number; handedOver: number };
+
+const COUNT_LABELS: Array<[keyof CountFigures, string]> = [
+  ['counted', 'Sanaldi'],
+  ['diff', 'Farq'],
+  ['carryOver', 'Ertaga qoladi'],
+  ['handedOver', 'Egasiga berildi'],
+];
+
+/** One line per figure that changed, before → after, in the close's own order. */
+export function countChangeLines(before: CountFigures, after: CountFigures): string[] {
+  return COUNT_LABELS
+    .filter(([key]) => before[key] !== after[key])
+    .map(([key, label]) => `${label}: <b>${formatUZS(before[key])}</b> → <b>${formatUZS(after[key])}</b> so'm`);
 }

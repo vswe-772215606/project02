@@ -13,6 +13,13 @@ const closeBody = z.object({
   expectedSeen: z.number().int(), // Kutilgan may be below zero
 });
 
+// A correction retypes only what was typed; Ertalab kassada only on a first close.
+const correctBody = z.object({
+  counted: somAmountOrZero,
+  carryOver: somAmountOrZero,
+  opening: somAmountOrZero.optional(),
+});
+
 export const dayCloseController = {
   async preview(_req: Request, res: Response, next: NextFunction) {
     try {
@@ -35,6 +42,16 @@ export const dayCloseController = {
     try {
       const body = closeBody.parse(req.body);
       res.status(201).json(await dayCloseService.close({ ...body, actorUserId: req.user!.id }));
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async correct(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = z.string().min(1).parse(req.params.id);
+      const body = correctBody.parse(req.body);
+      res.json(await dayCloseService.correct({ ...body, id, actorUserId: req.user!.id, actorName: req.user!.fullName }));
     } catch (error) {
       next(error);
     }

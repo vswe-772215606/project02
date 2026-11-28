@@ -209,6 +209,22 @@ describe('Corrections', () => {
     const moved = await env.svc.dayClose.stampInsideClose(D1, at(`${D1}T23:50`));
     expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1000).toISOString());
   });
+
+  it('[D12] the latest close can be corrected; an older one cannot', async () => {
+    setClock(at(`${D3}T10:30`));
+    const d1 = await closeOf(D1);
+    const d2 = await closeOf(D2);
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    const old = await w.admin.call('PATCH', `/api/day-close/${d1.id}`, { counted: 260000, carryOver: 100000 });
+    const r = await w.admin.call('PATCH', `/api/day-close/${d2.id}`, { counted: 150000, carryOver: 50000 });
+    const msgs = spy.mock.calls.map((c) => String(c[0]));
+    spy.mockRestore();
+    expect([old.status, old.body.error?.code, r.status]).toEqual([409, 'DAY_CLOSE_NOT_LATEST', 200]);
+    expect(figs(r.body.close)).toMatchObject({ counted: 150000, diff: -1000, carryOver: 50000, handedOver: 100000 });
+    const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CLOSE_CORRECTED' } });
+    expect(audit.metadata).toMatchObject({ before: { counted: 151000, carryOver: 51000 }, after: { counted: 150000, carryOver: 50000 } });
+    expect(msgs.some((m) => m.includes('Kun yopilishi tuzatildi') && m.includes("Sanaldi: <b>151 000</b> → <b>150 000</b> so'm"))).toBe(true);
+  });
 });
 
 // Two admins press Yopish at the same moment (D1 and D2 are closed above, so this is the third

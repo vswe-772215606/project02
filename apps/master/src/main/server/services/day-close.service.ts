@@ -17,6 +17,7 @@ import { getPrisma } from '../lib/prisma';
 import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { orderRepo } from '../repositories/order.repo';
+import { alertService } from './alert.service';
 import { auditService } from './audit.service';
 import { reportsService } from './reports.service';
 import { waiterPayService } from './waiter-pay.service';
@@ -147,6 +148,53 @@ export const dayCloseService = {
     }
     // Task 9 sends the owner's report here, after the commit, and returns its outcome.
     return { close: await this.dto(saved), report: 'OFF' as const };
+  },
+
+  /**
+   * Corrects a mistyped Sanaldi or Ertaga qoladi (and, on a first close, Ertalab
+   * kassada). Only the latest close: a later one has already started from its
+   * Ertaga qoladi. The figures are read outside the transaction (one
+   * connection); the "is it still the latest" claim is re-checked inside it,
+   * and a close racing this one re-checks this Ertaga qoladi inside its own.
+   */
+  async correct(input: { id: string; counted: number; carryOver: number; opening?: number; actorUserId: string; actorName: string }) {
+    const c = await dayCloseRepo.findById(input.id);
+    if (!c) throw Errors.NotFound('DayClose');
+    const firstClose = c.previousCloseId === null;
+    // On a first close Ertalab kassada was typed, so it may be retyped; otherwise it is the previous Ertaga qoladi.
+    const error = closeInputError({
+      counted: input.counted, carryOver: input.carryOver,
+      opening: firstClose ? input.opening ?? Number(c.opening) : input.opening, firstClose,
+    });
+    if (error) throw Errors.Validation(error);
+    const opening = firstClose ? input.opening ?? Number(c.opening) : Number(c.opening);
+    const before = await this.figures(c);
+    await getPrisma().$transaction(async (tx) => {
+      if (await dayCloseRepo.hasNext(c.id, tx)) throw Errors.DayCloseNotLatest();
+      await dayCloseRepo.update(c.id, { counted: input.counted, carryOver: input.carryOver, opening }, tx);
+      await auditService.log({
+        userId: input.actorUserId, action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
+        metadata: {
+          day: c.day,
+          before: { opening: Number(c.opening), counted: Number(c.counted), carryOver: Number(c.carryOver), diff: before.diff, handedOver: before.handedOver },
+          after: { opening, counted: input.counted, carryOver: input.carryOver },
+        },
+      }, tx);
+    });
+    // Committed. The owner's message is bounded and never fatal.
+    const fresh = await dayCloseRepo.findById(c.id);
+    if (!fresh) throw Errors.NotFound('DayClose');
+    const after = await this.figures(fresh);
+    try {
+      await alertService.dayCloseCorrected({
+        day: c.day, who: input.actorName,
+        before: { counted: Number(c.counted), diff: before.diff, carryOver: Number(c.carryOver), handedOver: before.handedOver },
+        after: { counted: Number(fresh.counted), diff: after.diff, carryOver: Number(fresh.carryOver), handedOver: after.handedOver },
+      });
+    } catch (error) {
+      console.error('[day-close] owner message failed:', error);
+    }
+    return { close: await this.dto(fresh) };
   },
 
   /**
