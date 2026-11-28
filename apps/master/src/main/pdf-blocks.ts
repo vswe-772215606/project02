@@ -163,11 +163,45 @@ export function expenseTables(expenses: PdfExpenses, ledger: Pick<PdfLedger, 'ou
   };
 }
 
+export type PdfOrderRow = {
+  at: string; orderNumber: string; tableName: string | null; waiterName: string; status: string;
+  gross: string; net: string; cash: string; card: string; debt: string;
+};
+export type OrdersTable = { headers: string[]; rows: DishCell[][]; footer: string[] };
+
+const ORDER_STATUS: Record<string, string> = { CLOSED: 'Yopilgan', CANCELED: 'Bekor' };
+
+/**
+ * The orders register (C2). Every bill of the day is listed, the cancelled ones too, but only the
+ * CLOSED bills are money: the footer totals the closed rows, so a cancelled bill never lands in
+ * `Ovqat jami` or `Chegirmadan keyin`. The bill's debt column is its nasiya leg: `Nasiya`, as on screen.
+ */
+export function ordersTable(orders: PdfOrderRow[]): OrdersTable {
+  const closed = orders.filter((o) => o.status === 'CLOSED');
+  const total = (pick: (o: PdfOrderRow) => string) => formatUZS(String(closed.reduce((s, o) => s + Number(pick(o)), 0)));
+  return {
+    headers: ['Vaqti', '#', 'Stol', 'Ofitsiant', 'Holat', ...PDF_TEXT.ordersMoney, 'Naqd', 'Karta', 'Nasiya'],
+    rows: orders.map((o): DishCell[] => [
+      formatDayMonthTimeUZ(new Date(o.at)),
+      o.orderNumber,
+      o.tableName ?? 'Olib ketish',
+      o.waiterName,
+      ORDER_STATUS[o.status] ?? o.status,
+      formatUZS(o.gross),
+      { text: formatUZS(o.net), bold: true },
+      formatUZS(o.cash),
+      formatUZS(o.card),
+      Number(o.debt) > 0 ? { text: formatUZS(o.debt), tone: 'warn' } : formatUZS(o.debt),
+    ]),
+    footer: ['JAMI', `${closed.length} ta`, '', '', '', total((o) => o.gross), total((o) => o.net), total((o) => o.cash), total((o) => o.card), total((o) => o.debt)],
+  };
+}
+
 /**
  * Fixed PDF wording that is not a money block. Each money column says what it holds: Ovqat jami
  * is food before the bill's discount, Sotuv is food net of discount, 'Chegirmadan keyin' is a
  * single order's food net of discount (the orders table also lists canceled orders, so its column
- * is not the day's Sotuv).
+ * is not the day's Sotuv; its footer totals the closed bills only).
  */
 export const PDF_TEXT = {
   ordersMoney: ['Ovqat jami', 'Chegirmadan keyin'],

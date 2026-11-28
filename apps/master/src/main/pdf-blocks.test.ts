@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, type PdfLedger } from './pdf-blocks';
+import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -212,5 +212,28 @@ describe('expenseTables (C1)', () => {
     expect(t.items.rows.map((r) => text(r.at(-1)!))).toEqual(['55 000', '30 000', '-5 000']);
     expect(55000 + 30000 - 5000).toBe(80000);
     expect(t.items.footer.join(' ')).not.toMatch(/Chiqim|JAMI/);
+  });
+});
+
+// The orders register of a day with one cancelled bill (C2). Hand computed over the CLOSED bills only:
+// Ovqat jami 60 000 + 40 000 = 100 000; after the discount 55 000 + 40 000 = 95 000; Naqd 55 000, Karta 20 000,
+// Nasiya 20 000. The cancelled 30 000 bill is listed but never summed.
+describe('ordersTable (C2)', () => {
+  const rows = [
+    { at: '2026-11-03T07:00:00.000Z', orderNumber: 'A1', tableName: 'Stol 1', waiterName: 'Aziz', status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', cash: '55000', card: '0', debt: '0' },
+    { at: '2026-11-03T08:00:00.000Z', orderNumber: 'A2', tableName: null, waiterName: 'Bekzod', status: 'CANCELED', gross: '30000', discount: '0', net: '30000', cash: '0', card: '0', debt: '0' },
+    { at: '2026-11-03T09:00:00.000Z', orderNumber: 'A3', tableName: 'Stol 2', waiterName: 'Aziz', status: 'CLOSED', gross: '40000', discount: '0', net: '40000', cash: '0', card: '20000', debt: '20000' },
+  ];
+  const t = ordersTable(rows);
+
+  it('the footer totals the closed bills only', () => {
+    expect(t.footer).toEqual(['JAMI', '2 ta', '', '', '', '100 000', '95 000', '55 000', '20 000', '20 000']);
+    expect(t.rows).toHaveLength(3);
+  });
+
+  it("the bill's debt column is Nasiya, as on the screen", () => {
+    expect(t.headers.at(-1)).toBe('Nasiya');
+    expect(t.headers).not.toContain('Qarz');
+    expect(t.headers.slice(5, 7)).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
   });
 });

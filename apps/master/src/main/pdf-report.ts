@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, type KvRow } from './pdf-blocks';
+import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -425,54 +425,13 @@ export async function generateDailyReportPdf(opts: {
   doc.addPage();
   sectionTitle(doc, 'Buyurtmalar ro\'yxati');
   if (data.ordersTable.length > 0) {
-    const totals = {
-      gross: sumStrings(data.ordersTable.map((o) => o.gross)),
-      discount: sumStrings(data.ordersTable.map((o) => o.discount)),
-      net: sumStrings(data.ordersTable.map((o) => o.net)),
-      cash: sumStrings(data.ordersTable.map((o) => o.cash)),
-      card: sumStrings(data.ordersTable.map((o) => o.card)),
-      debt: sumStrings(data.ordersTable.map((o) => o.debt)),
-    };
+    const orders = ordersTable(data.ordersTable);
+    const widths = [1.2, 0.9, 1.4, 1.7, 1, 1.2, 1.2, 1.2, 1.2, 1.2];
     table(
       doc,
-      [
-        { header: 'Vaqti', width: 1.2 },
-        { header: '#', width: 0.9 },
-        { header: 'Stol', width: 1.4 },
-        { header: 'Ofitsiant', width: 1.7 },
-        { header: 'Holat', width: 1 },
-        { header: PDF_TEXT.ordersMoney[0], width: 1.2, align: 'right' },
-        { header: PDF_TEXT.ordersMoney[1], width: 1.2, align: 'right' },
-        { header: 'Naqd', width: 1.2, align: 'right' },
-        { header: 'Karta', width: 1.2, align: 'right' },
-        { header: 'Qarz', width: 1.2, align: 'right' },
-      ],
-      data.ordersTable.map((o) => [
-        fmtDateTimeShort(o.at),
-        o.orderNumber,
-        o.tableName ?? 'Olib ketish',
-        o.waiterName,
-        STATUS_LABEL_UZ[o.status] ?? o.status,
-        fmtUZSDecimal(o.gross),
-        { text: fmtUZSDecimal(o.net), bold: true },
-        fmtUZSDecimal(o.cash),
-        fmtUZSDecimal(o.card),
-        { text: fmtUZSDecimal(o.debt), tone: Number(o.debt) > 0 ? 'warn' : undefined },
-      ]),
-      {
-        footerRow: [
-          'JAMI',
-          `${data.ordersTable.length} ta`,
-          '',
-          '',
-          '',
-          fmtUZSDecimal(totals.gross),
-          fmtUZSDecimal(totals.net),
-          fmtUZSDecimal(totals.cash),
-          fmtUZSDecimal(totals.card),
-          fmtUZSDecimal(totals.debt),
-        ],
-      },
+      orders.headers.map((header, i) => ({ header, width: widths[i]!, ...(i >= 5 ? { align: 'right' as const } : {}) })),
+      orders.rows,
+      { footerRow: orders.footer },
     );
   } else {
     doc.fillColor(COLOR_MUTED).font('Helvetica-Oblique').fontSize(9.5)
