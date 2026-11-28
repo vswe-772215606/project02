@@ -1,12 +1,8 @@
+import { escapeHtml } from './escape-html';
 import { formatDayKeyUZ, formatUZS } from './format';
 
 /** The day's figures a correction reports. Kutilgan and Farq come with day close (P5). */
 export type DaySnapshot = { profit: string; expected?: string; difference?: string };
-
-/** The message is sent as HTML, so typed text must not be read as markup. */
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 /** The owner's message for a corrected past day: what changed, who did it, the figures either side. */
 export function formatDayCorrection(m: {

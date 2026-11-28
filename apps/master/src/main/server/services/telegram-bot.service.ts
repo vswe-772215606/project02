@@ -5,6 +5,7 @@ import { expenseService } from './expense.service';
 import { stockService } from './stock.service';
 import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { chunkTelegramLines } from '../lib/telegram-chunks';
+import { escapeHtml as esc } from '../lib/escape-html';
 import { buildSummaryWorkbook } from './summary-workbook';
 import {
   tradingDayAnchor,
@@ -16,11 +17,6 @@ import {
 
 // Explicit ASCII-space grouping: `uz-UZ` groups with commas or NBSP depending on the ICU data (money rules §4, 33).
 const formatMoney = formatUZS;
-
-/** Names typed by people (dishes, categories, waiters, reasons) go into HTML messages: escape them. */
-function esc(value: unknown): string {
-  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 /** "Kirim: <b>jami</b> so'm (naqd n · karta k)" for a ledger Naqd/Karta split. */
 function splitLine(label: string, split: { naqd: string; karta: string; jami: string }): string {
@@ -780,9 +776,9 @@ export const telegramBotService = {
       .slice(0, 10);
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     top.forEach((d: any, idx: number) => {
-      const phone = d.debtorPhone ? ` (${d.debtorPhone})` : '';
+      const phone = d.debtorPhone ? ` (${esc(d.debtorPhone)})` : '';
       const status = d.status === 'PARTIAL' ? ' · qisman to\'langan' : '';
-      lines.push(`  ${idx + 1}. <b>${d.debtorName}</b>${phone}`);
+      lines.push(`  ${idx + 1}. <b>${esc(d.debtorName)}</b>${phone}`);
       lines.push(`     ${formatMoney(d.remainingAmount)} so'm${status}`);
     });
     if (debts.length > top.length) {
@@ -879,7 +875,7 @@ export const telegramBotService = {
       const count = i.stockCount === null ? '— (sanoq kiritilmagan)' : `${i.stockCount} porsiya`;
       const flag = i.stockCount !== null && i.stockCount <= 0 ? '⚠️ ' : '';
       const cost = i.costPrice ? ` · tan narx ${formatUZS(Number(i.costPrice))} so'm` : '';
-      return `${flag}<b>${i.name}</b> (${i.categoryName}) — ${count}${cost}`;
+      return `${flag}<b>${esc(i.name)}</b> (${esc(i.categoryName)}) — ${count}${cost}`;
     });
     return chunkTelegramLines("📦 <b>Omborxona qoldig'i</b>", lines);
   },

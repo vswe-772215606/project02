@@ -1,3 +1,4 @@
+import { escapeHtml } from '../lib/escape-html';
 import { formatUZS } from '../lib/format';
 import { formatDayCorrection } from '../lib/day-correction-message';
 import { settingsService } from './settings.service';
@@ -32,15 +33,6 @@ import { settingsService } from './settings.service';
 const money = formatUZS;
 
 type DayCorrectionInput = Parameters<typeof formatDayCorrection>[0];
-
-/**
- * Every alert is sent with parse_mode HTML, so typed text — a discount reason,
- * a name — must not be read as markup: a stray "<" makes Telegram refuse the
- * whole message and the owner hears nothing.
- */
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 /** Boolean setting that defaults to `fallback` when the key is missing/blank. */
 function boolSetting(key: string, fallback: boolean): boolean {
