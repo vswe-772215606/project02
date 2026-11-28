@@ -1,7 +1,7 @@
 import { Chip, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 import type { ExpenseItem, ExpenseRepayStatus } from '@/api/expenses';
 import { expenseEmptyText } from '@/lib/chiqim-tile';
 
@@ -94,7 +94,9 @@ export function ExpenseList({
                 {item.purchaseId ? <Chip tone="inert" className="ml-2">Xarid</Chip> : null}
                 {item.paymentMethod === 'CARD' ? <Chip tone="inert" className="ml-2">Karta</Chip> : null}
                 <RowSub>
-                  {formatDateTime(item.occurredAt)} · {item.categoryName}
+                  {item.isCorrection
+                    ? `Tuzatish · ${formatDate(item.createdAt)} da kiritildi · ${item.categoryName}`
+                    : `${formatDateTime(item.occurredAt)} · ${item.categoryName}`}
                 </RowSub>
               </span>
               <span>{chip ? <Chip tone={chip.tone}>{chip.label}</Chip> : null}</span>

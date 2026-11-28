@@ -3,8 +3,10 @@ import {
   buildExpenseBody,
   correctionNotice,
   formatDayKey,
+  isKeldiPayment,
   latestCorrectableDay,
   pickedDay,
+  undoChoice,
 } from './expense-form';
 import { tradingDayKey } from './trading-day';
 
@@ -106,5 +108,35 @@ describe('what is asked and shown', () => {
     expect(correctionNotice('2026-09-30')).toBe(
       "O'tgan kunni tuzatish: 30.09.2026 kunining foydasi qayta hisoblanadi va egasiga Telegram xabar boradi.",
     );
+  });
+});
+
+describe('undoChoice', () => {
+  const item = { status: 'ACTIVE' as const, repayable: false, tradingDay: '2026-10-01' };
+  it("today's entry is undone plainly", () => {
+    expect(undoChoice(item, '2026-10-01')).toEqual({ allowed: true, correctionDay: null });
+  });
+  it("a past day's entry is undone as a correction of that day", () => {
+    expect(undoChoice({ ...item, tradingDay: '2026-09-28' }, '2026-10-01')).toEqual({ allowed: true, correctionDay: '2026-09-28' });
+  });
+  it('an avans is not undone here', () => {
+    expect(undoChoice({ ...item, repayable: true }, '2026-10-01')).toEqual({ allowed: false });
+  });
+  it('an entry already undone, or a reversal row, is not undone again', () => {
+    expect(undoChoice({ ...item, status: 'REVERSED' }, '2026-10-01')).toEqual({ allowed: false });
+    expect(undoChoice({ ...item, status: 'REVERSAL' }, '2026-10-01')).toEqual({ allowed: false });
+  });
+  it('the day turns at 05:00, not at midnight', () => {
+    const e = { ...item, tradingDay: '2026-09-30' };
+    expect(undoChoice(e, tradingDayKey(new Date('2026-10-01T04:59:00+05:00')))).toEqual({ allowed: true, correctionDay: null });
+    expect(undoChoice(e, tradingDayKey(new Date('2026-10-01T05:00:00+05:00')))).toEqual({ allowed: true, correctionDay: '2026-09-30' });
+  });
+});
+
+describe('isKeldiPayment', () => {
+  it('is a Mahsulot xaridi whose reason the Keldi flow wrote', () => {
+    expect(isKeldiPayment({ isFoodPurchase: true, reason: 'Keldi: Osh' })).toBe(true);
+    expect(isKeldiPayment({ isFoodPurchase: true, reason: "Go'sht" })).toBe(false);
+    expect(isKeldiPayment({ isFoodPurchase: false, reason: 'Keldi: Osh' })).toBe(false);
   });
 });

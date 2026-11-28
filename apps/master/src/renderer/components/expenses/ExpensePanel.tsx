@@ -2,8 +2,9 @@ import { ActionBar, Chip, Field, Row, RowMoney, RowSub, Seam, type ChipTone } fr
 import { Panel } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
 import { paymentMethodLabel } from '@/lib/expense-tile';
-import { formatDateTime, formatMoney } from '@/lib/format';
-import { isSameTradingDay } from '@/lib/trading-day';
+import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
+import { isKeldiPayment, undoChoice } from '@/lib/expense-form';
+import { tradingDayKey } from '@/lib/trading-day';
 import type { ExpenseItem, ExpenseRepayStatus } from '@/api/expenses';
 import type { ReturnTarget } from '@/components/expenses/ExpenseReturnDialog';
 import type { WriteOffTarget } from '@/components/expenses/ExpenseWriteOffDialog';
@@ -56,8 +57,7 @@ export function ExpensePanel({
   onReverse: (target: ReversalTarget) => void;
 }) {
   const canReturnOrWriteOff = item.repayable && (item.repayStatus === 'PENDING' || item.repayStatus === 'PARTIAL');
-  const canReverse = item.status === 'ACTIVE' && !item.repayable;
-  const reverseToday = canReverse && isSameTradingDay(item.occurredAt);
+  const undo = undoChoice(item, tradingDayKey());
 
   const chip =
     item.repayable && item.repayStatus !== 'NOT_REPAYABLE'
@@ -99,13 +99,21 @@ export function ExpensePanel({
               </Button>
             </ActionBar>
           </Field>
-        ) : reverseToday ? (
+        ) : undo.allowed ? (
           <Field>
             <Button
               variant="destructive"
               size="action"
               className="w-full"
-              onClick={() => onReverse({ id: item.id, reason: item.reason, amount: item.signedAmount })}
+              onClick={() =>
+                onReverse({
+                  id: item.id,
+                  reason: item.reason,
+                  amount: item.signedAmount,
+                  correctionDay: undo.correctionDay,
+                  keldi: isKeldiPayment(item),
+                })
+              }
             >
               Bekor qilish
             </Button>
@@ -128,6 +136,12 @@ export function ExpensePanel({
           </span>
           <span className="text-[15px] font-semibold">{paymentMethodLabel(item.paymentMethod)}</span>
         </div>
+
+        {item.isCorrection ? (
+          <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">
+            Tuzatish: {formatDate(item.createdAt)} da kiritilgan
+          </div>
+        ) : null}
 
         {item.purchaseId ? (
           <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">
@@ -179,12 +193,6 @@ export function ExpensePanel({
           <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">
             Yo&apos;qotildi: {item.writtenOffReason}
             {item.writtenOffByName ? ` — ${item.writtenOffByName}` : ''}
-          </div>
-        ) : null}
-
-        {canReverse && !reverseToday ? (
-          <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">
-            Faqat bugun kiritilgan chiqimni bekor qilish mumkin.
           </div>
         ) : null}
       </div>

@@ -84,3 +84,15 @@ export function buildExpenseBody(f: {
   body.correction = true;
   return { ok: true, body, correctionDay: day };
 }
+
+type UndoItem = { status: 'ACTIVE' | 'REVERSED' | 'REVERSAL'; repayable: boolean; tradingDay: string };
+
+export function undoChoice(item: UndoItem, today: string): { allowed: false } | { allowed: true; correctionDay: string | null } {
+  if (item.status !== 'ACTIVE' || item.repayable) return { allowed: false };
+  return { allowed: true, correctionDay: item.tradingDay < today ? item.tradingDay : null };
+}
+
+/** A Keldi payment is the Mahsulot xaridi the Keldi flow wrote ("Keldi: <dish>"). */
+export function isKeldiPayment(item: { isFoodPurchase: boolean; reason: string }): boolean {
+  return item.isFoodPurchase && item.reason.startsWith('Keldi: ');
+}

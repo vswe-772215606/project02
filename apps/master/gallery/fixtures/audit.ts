@@ -1,6 +1,6 @@
 import type { AuditLogItem } from '@/api/audit';
 import { orders } from './orders';
-import { daysAgo, hoursAgo, json, minutesAgo, splitPath, type RouteHandler } from './util';
+import { dayKey, daysAgo, hoursAgo, json, minutesAgo, splitPath, type RouteHandler } from './util';
 
 function orderNumberOf(orderId: string): string {
   return orders.find((o) => o.id === orderId)?.orderNumber ?? orderId.slice(-6).toUpperCase();
@@ -95,6 +95,8 @@ const otherRows: AuditLogItem[] = [
   row(daysAgo(10, 20, 0), BOTIR, 'DEBT_CREATED', 'Debt', 'debt-akmal', { debtorName: 'Akmal Rashidov', amount: '900000', orderNumber: 'E15C60' }),
   row(daysAgo(3, 13, 0), SARDOR, 'DEBT_CREATED', 'Debt', 'debt-sherzod', { debtorName: 'Sherzod Aliyev', amount: '95000', orderNumber: 'C29F05' }),
   row(daysAgo(1, 21, 0), AZIZA, 'DEBT_CREATED', 'Debt', 'debt-jasur', { debtorName: 'Jasur Yoqubov', amount: '128000', orderNumber: 'F63B17' }),
+  // A day correction: the expense above (x-113) was entered today for yesterday.
+  row(hoursAgo(1), KAMOLA, 'DAY_CORRECTED', 'TradingDay', null, { tradingDay: dayKey(1), what: "Chiqim qo'shildi: Gaz (kecha) — 60 000 so'm", before: { profit: '640000' }, after: { profit: '580000' } }),
 ];
 
 export let entries: AuditLogItem[] = [...orderRows, ...otherRows].sort(

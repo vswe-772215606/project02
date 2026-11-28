@@ -15,8 +15,18 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { MoneyCell } from '@/components/data/MoneyCell';
+import { Field } from '@/components/blocks';
+import { formatDayKey } from '@/lib/expense-form';
 
-export type ReversalTarget = { id: string; reason: string; amount: string };
+export type ReversalTarget = {
+  id: string;
+  reason: string;
+  amount: string;
+  /** The past trading day this undo corrects, or null for an entry of today. */
+  correctionDay: string | null;
+  /** A Keldi payment: its portions and tan narx are taken back too. */
+  keldi: boolean;
+};
 
 export function ExpenseReverseDialog({
   target,
@@ -25,7 +35,8 @@ export function ExpenseReverseDialog({
 }: {
   target: ReversalTarget | null;
   onClose: () => void;
-  onSuccess?: () => void;
+  /** `correctionDay` is the past day that was corrected, or null for an undo of today's entry. */
+  onSuccess?: (correctionDay: string | null) => void;
 }) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
@@ -39,18 +50,23 @@ export function ExpenseReverseDialog({
   const mutation = useMutation({
     mutationFn: (n: string) => {
       if (!target) throw new Error('Tanlanmagan');
-      return expensesApi.reverse(target.id, n);
+      return expensesApi.reverse(target.id, n, target.correctionDay !== null);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      onSuccess?.();
+      onSuccess?.(target?.correctionDay ?? null);
       onClose();
     },
     onError: (err: Error) => setError(err.message || "Chiqimni bekor qilib bo'lmadi"),
+    // After a refusal too: the list on screen may be out of date.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
+    },
   });
 
   const handleSubmit = () => {
+    // One undo, one owner message: a second press while the first is in flight is ignored.
+    if (mutation.isPending) return;
     const trimmed = note.trim();
     if (trimmed.length < 3) {
       setError('Bekor qilish sababini kamida 3 ta harf bilan yozing');
@@ -75,12 +91,16 @@ export function ExpenseReverseDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Alert>
-          <AlertTriangle className="h-4 w-4 text-warning" />
-          <AlertDescription className="text-xs">
-            Faqat bugun kiritilgan chiqimni bekor qilish mumkin.
-          </AlertDescription>
-        </Alert>
+        {target?.correctionDay ? (
+          <Field tone="owed" className="text-[13px]" role="note">
+            Bu {formatDayKey(target.correctionDay)} kunini tuzatadi: o&apos;sha kunning foydasi qayta hisoblanadi va egasiga xabar boradi.
+          </Field>
+        ) : null}
+        {target?.keldi ? (
+          <p className="text-[13px] text-muted-foreground">
+            Keldi bekor qilinsa, taom soni va tan narxi ham qaytadi
+          </p>
+        ) : null}
 
         <div className="space-y-1.5">
           <Label htmlFor="reverse-note">Bekor qilish sababi</Label>
@@ -106,7 +126,7 @@ export function ExpenseReverseDialog({
             Yopish
           </Button>
           <Button variant="destructive" onClick={handleSubmit} disabled={mutation.isPending}>
-            {mutation.isPending ? 'Bekor qilinmoqda...' : 'Bekor qilish'}
+            {mutation.isPending ? 'Bekor qilinmoqda...' : target?.correctionDay ? 'Tuzatib bekor qilish' : 'Bekor qilish'}
           </Button>
         </DialogFooter>
       </DialogContent>
