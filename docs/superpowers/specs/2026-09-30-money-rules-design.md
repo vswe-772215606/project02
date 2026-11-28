@@ -3,7 +3,7 @@
 **Date:** 2026-09-30 · **Status:** decided by Barkamol on 2026-09-30, D22–D27 on 2026-10-02;
 slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
 P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
-`feat/money-rules-build-p2`; P4 (D4, D13, D15, D23) built on `feat/money-rules-build`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
+`feat/money-rules-build-p2`; P6 (D14, D16, D24, D25) built on `feat/money-rules-build`; P4 (D4, D13, D15, D23) built on `feat/money-rules-build`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
 printed-bill layout is not built (no Windows compiler for `receipt.exe`)
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
@@ -252,6 +252,18 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
   (food 90 000, Chegirma 10 000, Xizmat haqi 15 000, Jami 95 000), not the sum of its lines.
   `11-extras.test.ts`: `[issue 37]` now asserts `/omborxona` arrives in parts, each within 4 096
   characters, every dish once — not one message.
+- `05-expenses.test.ts`: "[issue 18]" (writing off yesterday's avans books the loss today) and
+  "[issue 30]" are met as written (D14, §4).
+- `06-debts.test.ts`: "[D14][D24] a payment on a written-off debt is accepted, keeps it written off
+  until paid in full, and is money in that day" expects WRITTEN_OFF after a part-payment and PAID only
+  when paid in full (D24); both "[issue 31]" tests are met as written. The write-off race test now
+  compares the balance the write-off took through the derived written-off amount, because
+  `Debt.writtenOffAmount` is not a column.
+- `08-staff-access.test.ts`: "[issue 6]" (a payout of Xizmat haqi to a waiter can be recorded) is met
+  as written (D16).
+- New: `20-waiter-pay.test.ts` (D16, D25, D17: payouts, Ishlagan · Berilgan · Qoldiq, `waiter_pay_since`,
+  Chiqim's parts) and `21-write-offs.test.ts` (D14, D24: avans and debt write-offs, their races, and
+  a payment on an older write-off).
 - New, P1 (guards-2): `02-payments` (the losing confirm in Uzbek; a dish added while confirming; a
   dish added as the bill closes; a line removed twice), `04-stock-cost` (`[D26]` ×3, `[D27]`),
   `06-debts` (two full repayments), `08-staff-access` (`[D8]` line audit), `11-extras`
