@@ -402,6 +402,10 @@ export const expenseService = {
     };
 
     if (rule.isCorrection) {
+      // Booked inside the close that counted the day's cash, so it moves that close's Kutilgan.
+      // Only a correction: an ordinary entry after today's count belongs to the next close.
+      const { dayCloseService } = await import('./day-close.service'); // lazy, as in day-correction.service
+      input.occurredAt = await dayCloseService.stampInsideClose(day, input.occurredAt);
       const tags = `${isFoodPurchase ? ' (Mahsulot xaridi)' : ''}${paymentMethod === ExpensePaymentMethod.CARD ? ' (Karta)' : ''}`;
       const { result } = await dayCorrectionService.apply({
         tradingDay: day,

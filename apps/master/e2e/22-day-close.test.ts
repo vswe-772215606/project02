@@ -175,6 +175,42 @@ describe('The next day', () => {
   });
 });
 
+// Before the D3 close below: a correction of the latest close needs D2 to be the latest.
+describe('Corrections', () => {
+  it('[D13] a correction to a closed day recomputes its Kutilgan and Farq; the next day\'s Ertalab kassada stays', async () => {
+    setClock(at(`${D3}T10:00`));
+    await w.relogin();
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    // The 20 000 that left the drawer on D1 and was never entered (P4's explicit correction).
+    const r = await w.admin.call('POST', '/api/expenses', {
+      amount: 20000, reason: 'Qassob', paymentMethod: 'CASH', occurredAt: at(`${D1}T12:00`).toISOString(), correction: true,
+    });
+    expect(r.status).toBeLessThan(300);
+    const d1 = await closeOf(D1);
+    const d2 = await closeOf(D2);
+    expect({ d1: figs(d1), corrected: d1.corrected, d2opening: n(d2.opening), d2expected: n(d2.expected) }).toEqual({
+      d1: { opening: 200000, cashIn: 110000, cashOut: 60000, expected: 250000, counted: 250000, diff: 0, carryOver: 100000, handedOver: 150000 },
+      corrected: true, d2opening: 100000, d2expected: 151000,
+    });
+    // P4's one correction message carries the count, through formatDayCorrection.
+    const msgs = spy.mock.calls.map((c) => String(c[0]));
+    spy.mockRestore();
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toContain("Kutilgan: 270 000 → 250 000 so'm");
+    expect(msgs[0]).toContain("Farq: -20 000 → 0 so'm");
+  });
+
+  it('[D13] a correction is booked inside the closed day\'s window, whatever time it was given', async () => {
+    const row = await env.prisma.expense.findFirstOrThrow({ where: { reason: 'Qassob' } });
+    const c = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: D1 } });
+    expect(row.occurredAt.getTime()).toBeLessThan(c.closedAt.getTime());
+    expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(c.windowStart.getTime());
+    // A stamp at or after the count (a morning count, or 23:50 here) moves to one second before it.
+    const moved = await env.svc.dayClose.stampInsideClose(D1, at(`${D1}T23:50`));
+    expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1000).toISOString());
+  });
+});
+
 // Two admins press Yopish at the same moment (D1 and D2 are closed above, so this is the third
 // close). The interleaving is forced: the first close
 // reads the latest close (outside any transaction) and waits there while the second runs to

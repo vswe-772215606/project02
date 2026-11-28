@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
-import { tradingDayOf } from '../lib/time';
+import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { Errors } from '../lib/errors';
 import { createSerialRunner } from '../lib/serial-runner';
 import type { DaySnapshot } from '../lib/day-correction-message';
@@ -11,12 +11,23 @@ import { alertService } from './alert.service';
 type Tx = Prisma.TransactionClient;
 const serial = createSerialRunner();
 
-/** The day's figures a correction reports: the ledger's Foyda for the trading-day key. P5 adds expected and difference. */
+/**
+ * The day's figures a correction reports: the ledger's Foyda for the trading-day key, and the
+ * Kutilgan and Farq of the count that holds the day's cash. Global client: never inside a transaction.
+ */
 async function snapshot(tradingDay: string): Promise<DaySnapshot> {
-  // Lazy: reports.service imports expense.service, which imports this file.
+  // Lazy: reports.service imports expense.service, which imports this file; day-close.service
+  // imports reports.service.
   const { reportsService } = await import('./reports.service');
+  const { dayCloseService } = await import('./day-close.service');
   const ledger = await reportsService.dailyLedger(tradingDay);
-  return { profit: ledger.pnl.profit };
+  // The close that counted this day's cash covers the day's 05:00: its own close if it has one
+  // (whose window runs from the previous count, made on an earlier trading day, to this day's
+  // count), else the next close, whose window holds the whole day. None yet: no count to report.
+  const count = await dayCloseService.figuresCovering(tradingDayRange(tradingDay).start);
+  return count
+    ? { profit: ledger.pnl.profit, expected: String(count.expected), difference: String(count.diff) }
+    : { profit: ledger.pnl.profit };
 }
 
 export const dayCorrectionService = {
