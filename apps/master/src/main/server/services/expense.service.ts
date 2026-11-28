@@ -330,7 +330,7 @@ export const expenseService = {
       throw Errors.Validation('Bu chiqim qaytariladigan emas');
     }
     if (original.writtenOffAt) {
-      throw Errors.Validation('Bu chiqim allaqachon yo\'qotilgan deb belgilangan');
+      throw Errors.Validation('Bu avans allaqachon hisobdan chiqarilgan');
     }
 
     const amount = new Prisma.Decimal(input.amount);
@@ -388,6 +388,9 @@ export const expenseService = {
     if (!original.repayable) {
       throw Errors.Validation('Bu chiqim qaytariladigan emas');
     }
+    if (original.status === ExpenseStatus.REVERSED) {
+      throw Errors.AvansReversed();
+    }
     if (original.writtenOffAt) {
       throw Errors.ExpenseAlreadyWrittenOff();
     }
@@ -413,7 +416,8 @@ export const expenseService = {
         tx,
       );
       if (!claimed) {
-        throw Errors.ExpenseAlreadyWrittenOff();
+        // Undone after the checks above ran: say that, not "already written off".
+        throw fresh.status === ExpenseStatus.REVERSED ? Errors.AvansReversed() : Errors.ExpenseAlreadyWrittenOff();
       }
 
       const returned = (fresh.returns ?? []).reduce(

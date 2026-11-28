@@ -31,6 +31,7 @@ export const somAmountOrZero = z.union([
  * mistaken payout is corrected by recording the opposite).
  */
 export const somSigned = z.union([
-  z.number().int().refine((v) => v !== 0, { message: "Summa 0 bo'lmasligi kerak" }),
+  z.number().int().refine((v) => v !== 0, { message: "Summa 0 bo'lmasligi kerak" })
+    .refine((v) => Math.abs(v) <= 999_999_999_999_999, { message: 'Summa juda katta' }),
   z.string().regex(/^-?[1-9]\d{0,14}$/).transform(Number),
 ]);

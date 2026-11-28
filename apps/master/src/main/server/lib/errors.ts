@@ -70,6 +70,8 @@ export const Errors = {
     new AppError('EXPENSE_ALREADY_REVERSED', 409, 'Bu chiqim allaqachon bekor qilingan'),
   ExpenseAlreadyWrittenOff: () =>
     new AppError('EXPENSE_ALREADY_WRITTEN_OFF', 409, 'Bu avans allaqachon hisobdan chiqarilgan'),
+  AvansReversed: () =>
+    new AppError('AVANS_REVERSED', 409, 'Bu avans bekor qilingan'),
   PastDayNeedsCorrection: () =>
     new AppError('PAST_DAY_NEEDS_CORRECTION', 409, "Bu kun yopilgan. Uni tuzatish uchun \"O'tgan kun\"ni tanlang"),
   FutureDay: () =>

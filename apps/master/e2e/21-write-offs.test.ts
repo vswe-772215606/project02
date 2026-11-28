@@ -92,6 +92,55 @@ describe('Avans write-off', () => {
   });
 });
 
+describe('Avans written off, or undone', () => {
+  const giveAvans = async (reason: string) => {
+    await w.admin.post('/api/expenses', { amount: 20000, reason, repayable: true, occurredAt: at(`${W}T11:30`).toISOString() });
+    return avansOf(reason);
+  };
+
+  it('[m1] a return on an avans already written off says so in Uzbek', async () => {
+    const r = await w.admin.call('POST', `/api/expenses/${await avansOf('Oshpazga avans')}/returns`, { amount: 1000 });
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toBe('Bu avans allaqachon hisobdan chiqarilgan');
+  });
+
+  it('[m2] writing off an undone avans answers that it was undone, not that it was written off', async () => {
+    setClock(at(`${W}T11:30`));
+    await w.relogin();
+    const id = await giveAvans('Bekor avans');
+    expect((await w.admin.call('POST', `/api/expenses/${id}/reverse`, { note: 'Xato yozildi' })).status).toBe(200);
+    const before = await expenseOf(W);
+    const r = await w.admin.call('POST', `/api/expenses/${id}/write-off`, { reason: 'Topilmadi' });
+    expect(answer(r)).toEqual([409, 'AVANS_REVERSED']);
+    expect(r.body.error.message).toBe('Bu avans bekor qilingan');
+    expect(await env.prisma.auditLog.count({ where: { action: 'EXPENSE_WRITTEN_OFF', entityId: id } })).toBe(0);
+    expect(await expenseOf(W)).toBe(before);
+  });
+
+  it('[m2] an avans undone after the pre-check but before the claim gets the same answer', async () => {
+    const id = await giveAvans('Bekor avans 2');
+    const original = expenseRepo.findById.bind(expenseRepo);
+    let undone = false;
+    const spy = vi.spyOn(expenseRepo, 'findById').mockImplementation(async (rowId: string, tx?: any) => {
+      const row = await original(rowId, tx);
+      if (!tx && rowId === id && !undone) {
+        undone = true;
+        expect((await w.admin.call('POST', `/api/expenses/${id}/reverse`, { note: 'Xato yozildi' })).status).toBe(200);
+      }
+      return row;
+    });
+    let r;
+    try {
+      r = await w.admin.call('POST', `/api/expenses/${id}/write-off`, { reason: 'Topilmadi' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(undone).toBe(true);
+    expect(answer(r)).toEqual([409, 'AVANS_REVERSED']);
+    expect(await env.prisma.auditLog.count({ where: { action: 'EXPENSE_WRITTEN_OFF', entityId: id } })).toBe(0);
+  });
+});
+
 describe('Debt write-off', () => {
   it('[D14] messages the owner, naming the owner when the owner did it', async () => {
     setClock(at(`${W}T12:30`));

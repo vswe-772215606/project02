@@ -62,3 +62,8 @@ export function writtenOffLine(debt: {
   if (debt.writtenOffByName) parts.push(debt.writtenOffByName);
   return `Hisobdan chiqarildi: ${parts.join(' · ')}`;
 }
+
+/** The toast after a write-off: the amount the server actually wrote off, which may differ from the one shown when a repayment landed meanwhile. */
+export function writeOffToast(writtenOffAmount: string | null): string {
+  return writtenOffAmount === null ? 'Qarz hisobdan chiqarildi' : `Qarz hisobdan chiqarildi: ${formatMoney(writtenOffAmount)} so'm`;
+}

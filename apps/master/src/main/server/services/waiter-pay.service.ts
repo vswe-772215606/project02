@@ -1,7 +1,7 @@
 import { Prisma, UserRole } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 import { Errors } from '../lib/errors';
-import { tradingDayRange, tradingMonthOf, tradingMonthRange } from '../lib/time';
+import { isTradingDayKey, tradingDayRange, tradingMonthOf, tradingMonthRange } from '../lib/time';
 import { waiterPayRows } from '../lib/waiter-pay';
 import { userRepo } from '../repositories/user.repo';
 import { waiterPayoutRepo } from '../repositories/waiter-payout.repo';
@@ -25,9 +25,24 @@ function shapePayout(row: PayoutRow) {
   };
 }
 
-/** The day Qoldiq starts counting from (setting waiter_pay_since, a trading-day key). */
+/** The raw setting value a warning was last logged for, so a bad value warns once, not on every read. */
+let warnedAbout: string | null = null;
+
+/**
+ * The day Qoldiq starts counting from (setting waiter_pay_since, a trading-day
+ * key). An empty or malformed value must not count all history as unpaid, nor
+ * make every Maoshlar read throw: it falls back to the first day of the current
+ * trading month, with one warning.
+ */
 function sinceKey(): string {
-  return settingsService.get('waiter_pay_since') || '2000-01-01';
+  const raw = (settingsService.get('waiter_pay_since') ?? '').trim();
+  if (isTradingDayKey(raw)) return raw;
+  const fallback = `${tradingMonthOf()}-01`;
+  if (warnedAbout !== raw) {
+    warnedAbout = raw;
+    console.warn(`[waiter-pay] waiter_pay_since is ${raw === '' ? 'empty' : `not a date (${JSON.stringify(raw)})`}; counting Qoldiq from ${fallback}`);
+  }
+  return fallback;
 }
 
 export const waiterPayService = {

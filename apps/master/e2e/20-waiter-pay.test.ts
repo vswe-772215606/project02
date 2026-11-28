@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Xizmat haqi is the waiter's pay (money rules D16, D25): a payout is recorded,
 // a negative one is cash taken back, and Maoshlar gives each waiter's month.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { at, boot, buildWorld, n, sale, setClock, type Env, type World } from './harness';
 
 let env: Env;
@@ -115,4 +115,36 @@ describe('Waiter pay', () => {
     expect((await w.w1.call('GET', '/api/finance/waiter-pay')).status).toBe(403);
     expect((await w.w1.call('POST', '/api/finance/waiter-payouts', { waiterId: w.waiterIds.w1, amount: 1000 })).status).toBe(403);
   });
+});
+
+describe('waiter_pay_since that cannot be read', () => {
+  const setSince = async (value: string) => {
+    await env.prisma.setting.update({ where: { key: 'waiter_pay_since' }, data: { value } });
+    await env.svc.settings.loadAll();
+  };
+  afterAll(async () => setSince('2026-09-01'));
+
+  it.each([['empty', ''], ['malformed', '2026-13-45'], ['not a date', 'abc']])(
+    '[D25] a %s value counts from the first day of the current trading month, warns once, never from 2000',
+    async (_name, value) => {
+      await clock('2026-10-31T20:00');
+      await setSince(value);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const first = await month('2026-10');
+        expect(first.r.since).toBe('2026-10-01');
+        // The same figures as an explicit first-of-month value: September's earnings are not counted.
+        await setSince('2026-10-01');
+        const explicit = await month('2026-10');
+        expect(figures(first.by.Aziz)).toEqual(figures(explicit.by.Aziz));
+        expect(figures(first.r.totals)).toEqual(figures(explicit.r.totals));
+        await setSince(value);
+        await month('2026-10');
+        const mine = warn.mock.calls.filter((c) => String(c[0]).includes('waiter_pay_since'));
+        expect(mine).toHaveLength(1);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
 });

@@ -6,6 +6,7 @@ import {
   canWriteOff,
   debtStatusChip,
   writeOffReasonError,
+  writeOffToast,
   writtenOffLine,
 } from './debt-view';
 
@@ -88,5 +89,14 @@ describe('writtenOffLine', () => {
     expect(plain(writtenOffLine({ writtenOffAt: '2026-10-10T06:00:00.000Z', writtenOffAmount: '100000', writtenOffByName: null }))).toBe(
       "Hisobdan chiqarildi: 10.10.2026 · 100 000 so'm",
     );
+  });
+});
+
+describe('writeOffToast', () => {
+  it('names the amount the server wrote off', () => {
+    expect(writeOffToast('60000').replace(/\u00a0/g, ' ')).toBe("Qarz hisobdan chiqarildi: 60 000 so'm");
+  });
+  it('falls back to the bare sentence when the response carries no amount', () => {
+    expect(writeOffToast(null)).toBe('Qarz hisobdan chiqarildi');
   });
 });

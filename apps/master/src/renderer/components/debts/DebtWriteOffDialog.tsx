@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { writeOffReasonError } from '@/lib/debt-view';
+import { writeOffReasonError, writeOffToast } from '@/lib/debt-view';
 import { formatMoney } from '@/lib/format';
 
 export type DebtWriteOffTarget = { id: string; debtorName: string; remainingAmount: string };
@@ -41,6 +41,17 @@ export function DebtWriteOffDialog({
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // The balance may have changed since the list was read (a repayment landed), and the server writes off
+  // what the debt holds when the request arrives: read it again when the dialog opens, and show that.
+  const fresh = useQuery({
+    queryKey: ['debts', 'detail', target?.id, 'write-off'],
+    queryFn: () => debtsApi.getById(target?.id as string),
+    enabled: !!target,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const remaining = fresh.data?.remainingAmount ?? target?.remainingAmount ?? '0';
+
   useEffect(() => {
     setReason('');
     setError(null);
@@ -51,8 +62,8 @@ export function DebtWriteOffDialog({
       if (!target) throw new Error('Tanlanmagan');
       return debtsApi.writeOff(target.id, text);
     },
-    onSuccess: () => {
-      toast.success('Qarz hisobdan chiqarildi');
+    onSuccess: (debt) => {
+      toast.success(writeOffToast(debt.writtenOffAmount));
       onClose();
     },
     onError: (err: Error) => setError(err.message || "Saqlab bo'lmadi"),
@@ -83,7 +94,7 @@ export function DebtWriteOffDialog({
             {target ? (
               <>
                 <span className="font-medium text-foreground">{target.debtorName}</span> · Hisobdan chiqariladigan qoldiq:{' '}
-                <span className="font-medium tabular-nums text-foreground">{formatMoney(target.remainingAmount)} so&apos;m</span>
+                <span className="font-medium tabular-nums text-foreground">{formatMoney(remaining)} so&apos;m</span>
               </>
             ) : null}
           </DialogDescription>
@@ -120,7 +131,7 @@ export function DebtWriteOffDialog({
           <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
             Yopish
           </Button>
-          <Button variant="destructive" onClick={submit} disabled={mutation.isPending}>
+          <Button variant="destructive" onClick={submit} disabled={mutation.isPending || fresh.isFetching}>
             {mutation.isPending ? 'Yozilmoqda…' : 'Hisobdan chiqarish'}
           </Button>
         </DialogFooter>
