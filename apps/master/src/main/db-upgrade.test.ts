@@ -360,3 +360,24 @@ describe('startupFailureDialog (U5)', () => {
     expect(startupFailureDialog('plain string', LOG).body.split('\n').at(-1)).toBe('plain string');
   });
 });
+
+describe('the packaged migrations run in sql.js, the way the till applies them', () => {
+  it('every migration.sql applies in order; waiter_pay_since is the UTC date; the U6 relabel runs', () => {
+    const migrations = join(__dirname, '..', '..', 'prisma', 'migrations');
+    const ids = readdirSync(migrations, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+    expect(ids).toContain('20261006100000_written_off_debt_status');
+    const db = new SQL.Database();
+    try {
+      for (const id of ids) {
+        const file = join(migrations, id, 'migration.sql');
+        if (existsSync(file)) db.exec(readFileSync(file, 'utf8'));
+      }
+      const since = db.exec(`SELECT value FROM "Setting" WHERE key = 'waiter_pay_since'`)[0]?.values[0]?.[0];
+      // date('now') in SQLite is the UTC date = the Tashkent trading date (the day starts 05:00 = 00:00 UTC).
+      expect(since).toBe(new Date().toISOString().slice(0, 10));
+      expect(db.exec('PRAGMA integrity_check')[0]?.values[0]?.[0]).toBe('ok');
+    } finally {
+      db.close();
+    }
+  });
+});
