@@ -247,13 +247,13 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
 
     // ─── Discounts and timing ─────────────────────────────────────────────
     const disc = await one(`SELECT COUNT(*) n, SUM(discountAmountSnapshot) total, MAX(discountAmountSnapshot) max,
-      SUM(CASE WHEN discountAmountSnapshot > ${OLD_DISCOUNT_CAP} THEN 1 ELSE 0 END) aboveMax,
+      SUM(CASE WHEN discountAmountSnapshot > ${OLD_DISCOUNT_CAP} THEN 1 ELSE 0 END) above100k,
       SUM(CASE WHEN discountAmountSnapshot >= subtotalSnapshot AND subtotalSnapshot > 0 THEN 1 ELSE 0 END) fullComp
       FROM "Order" WHERE status = 'CLOSED' AND discountAmountSnapshot > 0 AND ${W('closedAt')}`);
     add({
       id: 'discounts', area: 'Discounts', issue: '15', title: 'Discounts in the period',
       count: num(disc.n), amount: num(disc.total),
-      meaning: `Largest ${fmt(disc.max)}; discounts above ${fmt(OLD_DISCOUNT_CAP)} so'm (the old default cap): ${num(disc.aboveMax)}; whole food bill given away: ${num(disc.fullComp)}. No reason is recorded for any of them.`,
+      meaning: `Largest ${fmt(disc.max)}; discounts above ${fmt(OLD_DISCOUNT_CAP)} so'm (the old default cap): ${num(disc.above100k)}; whole food bill given away: ${num(disc.fullComp)}. No reason is recorded for any of them.`,
       detail: [],
     });
 
