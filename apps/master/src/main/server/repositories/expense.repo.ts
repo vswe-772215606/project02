@@ -52,13 +52,6 @@ export const expenseRepo = {
     });
   },
 
-  async updateStatus(id: string, status: ExpenseStatus, tx?: Tx) {
-    return (tx ?? getPrisma()).expense.update({
-      where: { id },
-      data: { status },
-    });
-  },
-
   /**
    * ACTIVE → REVERSED as one conditional statement, so two undos at the same
    * moment reverse it once. False when it was no longer ACTIVE.

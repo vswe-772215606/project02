@@ -174,6 +174,47 @@ describe('Day 1', () => {
     });
   });
 
+  it('[review] undoing B then A restores the tan narx A replaced (an undone later Keldi does not block it)', async () => {
+    setClock(at(`${D1}T13:32`));
+    const dish = await newDish('Qaytarilgan Keldi', 100, 25000);
+    const a = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true });
+    setClock(at(`${D1}T13:33`));
+    const b = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true });
+    const during = await itemState(env, dish);
+    await w.admin.post(`/api/expenses/${b.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const afterB = await itemState(env, dish);
+    await w.admin.post(`/api/expenses/${a.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const afterA = await itemState(env, dish);
+    // Start: stock 100, cost 25 000. A: +10 = 110, cost 300 000 / 10 = 30 000 (A before 25 000).
+    // B: +10 = 120, cost 30 000 (B before 30 000). Undo B: 110, cost back to B's before = 30 000.
+    // Undo A: B is undone, so nothing later stands: 100, cost back to A's before = 25 000.
+    expect({ during, afterB, afterA }).toEqual({
+      during: { stock: 120, cost: 30000 },
+      afterB: { stock: 110, cost: 30000 },
+      afterA: { stock: 100, cost: 25000 },
+    });
+  });
+
+  it('[review] three Keldi, undo the middle one: a later standing Keldi set the tan narx, so it stays', async () => {
+    setClock(at(`${D1}T13:34`));
+    const dish = await newDish('Uch Keldi', 100, 25000);
+    await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true });
+    setClock(at(`${D1}T13:35`));
+    const b = await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 320000, setCostFromPaid: true });
+    setClock(at(`${D1}T13:36`));
+    await w.admin.post(`/api/stock/${dish}/restock`, { qty: 10, paidUzs: 300000, setCostFromPaid: true });
+    const during = await itemState(env, dish);
+    await w.admin.post(`/api/expenses/${b.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const afterB = await itemState(env, dish);
+    // Start 100 / 25 000. A: 110, 30 000. B: 120, 320 000 / 10 = 32 000 (before 30 000). C: 130, 30 000 (before 32 000).
+    // Undo B: 10 portions back = 120. B's unit cost 32 000 is not the current cost 30 000 (C replaced it),
+    // and C, a later standing Keldi, set the cost: nothing is restored, the cost stays 30 000.
+    expect({ during, afterB }).toEqual({
+      during: { stock: 130, cost: 30000 },
+      afterB: { stock: 120, cost: 30000 },
+    });
+  });
+
   it('[review] a fractional tan narx survives a Menyu save that only renames the dish, and the undo still restores', async () => {
     setClock(at(`${D1}T13:40`));
     const dish = await newDish('Kasr narx', 10, 7000);

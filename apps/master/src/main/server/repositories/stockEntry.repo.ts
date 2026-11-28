@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { ExpenseStatus, Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 
 type Tx = Prisma.TransactionClient;
@@ -36,16 +36,25 @@ export const stockEntryRepo = {
     return n > 0;
   },
 
-  /** A later Keldi of this dish that set the tan narx (same ordering as hasCountAfter). */
+  /**
+   * A later Keldi of this dish that set the tan narx and still stands (same ordering as hasCountAfter).
+   * A later Keldi whose expense was undone is ignored: the undo already gave its cost back. Run with the
+   * caller's tx: the expense being undone is claimed REVERSED before this runs, in the same transaction.
+   */
   async hasCostSetAfter(menuItemId: string, entry: { occurredAt: Date; createdAt: Date }, tx: Tx): Promise<boolean> {
     const n = await tx.stockEntry.count({
       where: {
         menuItemId,
         kind: 'RESTOCK',
         costPriceSet: true,
-        OR: [
-          { occurredAt: { gt: entry.occurredAt } },
-          { occurredAt: entry.occurredAt, createdAt: { gt: entry.createdAt } },
+        AND: [
+          {
+            OR: [
+              { occurredAt: { gt: entry.occurredAt } },
+              { occurredAt: entry.occurredAt, createdAt: { gt: entry.createdAt } },
+            ],
+          },
+          { OR: [{ expenseId: null }, { expense: { is: { status: { not: ExpenseStatus.REVERSED } } } }] },
         ],
       },
     });
