@@ -132,6 +132,9 @@ export const expenseService = {
     // The two parts of naqd Chiqim: ingredient-category rows (Mahsulot xaridi, Keldi) and the rest.
     let cashOutNaqdIngredient = new Prisma.Decimal(0);
     let cashOutNaqdOther = new Prisma.Decimal(0);
+    // Karta-paid Mahsulot xaridi, and every row's share of Chiqim (`sign` below), for Kunlik moliya's purchases block.
+    let cashOutKartaIngredient = new Prisma.Decimal(0);
+    const rowCounted: Record<string, string> = {};
 
     const byCategoryMap = new Map<string, { categoryId: string; categoryName: string; amount: Prisma.Decimal }>();
 
@@ -175,8 +178,10 @@ export const expenseService = {
       const sign = item.status === ExpenseStatus.REVERSAL
         ? (isSameDayReversal ? item.amount.negated() : new Prisma.Decimal(0))
         : item.amount;
+      rowCounted[item.id] = decimalToString(sign);
       if (item.paymentMethod === ExpensePaymentMethod.CARD) {
         cashOutKarta = cashOutKarta.plus(sign);
+        if (item.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID) cashOutKartaIngredient = cashOutKartaIngredient.plus(sign);
       } else {
         cashOutNaqd = cashOutNaqd.plus(sign);
         if (item.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID) cashOutNaqdIngredient = cashOutNaqdIngredient.plus(sign);
@@ -216,11 +221,13 @@ export const expenseService = {
         cashOutKarta: decimalToString(cashOutKarta),
         cashOutNaqdIngredient: decimalToString(cashOutNaqdIngredient),
         cashOutNaqdOther: decimalToString(cashOutNaqdOther),
+        cashOutKartaIngredient: decimalToString(cashOutKartaIngredient),
         operating: decimalToString(operating),
         pendingRepayable: decimalToString(pendingRepayable),
         writeOffLoss: decimalToString(writeOffLoss),
       },
       rowContributions,
+      rowCounted,
       writeOffs: writeOffs.map((loss) => ({
         kind: loss.kind,
         id: loss.id,

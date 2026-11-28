@@ -170,6 +170,26 @@ export const financeService = {
         status: e.status,
         paymentMethod: e.paymentMethod,
       })),
+      // Every Mahsulot xaridi of the day, Keldi payments and form entries alike: the ingredient-category rows
+      // of the one list that builds Chiqim. `counted` is each row's share of the total (a cross-day undo is 0),
+      // `total` the category's amount from listByDate (same-day undo netted), `naqd`/`karta` its two parts.
+      foodPurchases: {
+        items: expenseSummary.items
+          .filter((e) => e.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID)
+          .map((e) => ({
+            id: e.id,
+            occurredAt: e.occurredAt,
+            reason: e.reason,
+            amount: e.amount,
+            counted: expenseSummary.rowCounted[e.id] ?? '0',
+            status: e.status,
+            paymentMethod: e.paymentMethod,
+            reversedExpenseId: e.reversedExpenseId,
+          })),
+        total: expenseSummary.byCategory.find((c) => c.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID)?.amount ?? '0',
+        naqd: expenseSummary.totals.cashOutNaqdIngredient,
+        karta: expenseSummary.totals.cashOutKartaIngredient,
+      },
       closedOrders: closedOrderRows.map((o) => ({
         id: o.id,
         closedAt: o.closedAt?.toISOString() ?? null,

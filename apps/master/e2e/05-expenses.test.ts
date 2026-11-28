@@ -50,6 +50,42 @@ describe('Day 1', () => {
     }).toEqual({ operating: 0, cashOut: 80000 });
   });
 
+  it('[D15] Kunlik moliya lists every Mahsulot xaridi of the day: Keldi payments and form entries, Naqd and Karta, an undo by the same-day rule', async () => {
+    // Its own day (27 Sep; the server refuses an undo on a later day, so no cross-day reversal exists) so the figures of Day 1 stay as the tests below expect them.
+    const DB = '2026-09-27';
+    const INGREDIENTS = 'seed-cat-ingredients';
+    const cat = (await w.admin.get('/api/menu/categories'))[0].id as string;
+    setClock(at(`${DB}T09:00`));
+    const dish = (await w.admin.post('/api/menu/items', { categoryId: cat, name: 'Bozor taomi', price: 10000, mode: 'COUNTED', costPrice: 1000, initialCount: 5 })).id as string;
+    const form = (reason: string, amount: number, day: string, time: string, extra: object = {}) =>
+      w.admin.post('/api/expenses', { amount, reason, categoryId: INGREDIENTS, occurredAt: at(`${day}T${time}`).toISOString(), ...extra });
+
+    setClock(at(`${DB}T10:00`));
+    await form('Piyoz', 15000, DB, '10:00'); // a bazaar purchase typed in the form, naqd
+    await form('Ziravor', 5000, DB, '10:05', { paymentMethod: 'CARD' });
+    await w.admin.post(`/api/stock/${dish}/restock`, { qty: 4, paidUzs: 40000 }); // a Keldi payment, naqd
+    const xato = await form('Xato', 7000, DB, '10:10');
+    setClock(at(`${DB}T10:30`));
+    await w.admin.post(`/api/expenses/${xato.id}/reverse`, { note: "Noto'g'ri kiritildi" }); // undone the same day
+
+    const daily = await w.admin.get(`/api/finance/daily?date=${DB}`);
+    const fp = daily.foodPurchases;
+    const rows = fp.items.map((i: any) => `${i.reason}|${i.status}|${i.paymentMethod}|${i.amount}|${i.counted}`).sort();
+    expect(rows).toEqual([
+      'Keldi: Bozor taomi|ACTIVE|CASH|40000|40000',
+      'Piyoz|ACTIVE|CASH|15000|15000',
+      'REVERSAL: Xato|REVERSAL|CASH|7000|-7000',
+      'Xato|REVERSED|CASH|7000|7000',
+      'Ziravor|ACTIVE|CARD|5000|5000',
+    ].sort());
+    // 15 000 + 40 000 + 5 000 + (7 000 − 7 000) = 60 000: the rows add up to the total, naqd 55 000 is the drawer's row, karta 5 000
+    expect({
+      sum: fp.items.reduce((s: number, i: any) => s + n(i.counted), 0),
+      total: n(fp.total), naqd: n(fp.naqd), karta: n(fp.karta),
+      drawerRow: n(daily.outflow.cashOutNaqdIngredient),
+    }).toEqual({ sum: 60000, total: 60000, naqd: 55000, karta: 5000, drawerRow: 55000 });
+  });
+
   it('[issue 8] Telegram /xarajatlar "Xarajat" equals the expense counted in profit (as /bugun shows it)', async () => {
     const l = await ledger(D1);
     const msg: string = await env.svc.telegram.buildExpensesMessage(D1);
