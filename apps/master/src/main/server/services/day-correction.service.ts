@@ -17,7 +17,7 @@ const serial = createSerialRunner();
  * The day's figures a correction reports: the ledger's Foyda for the trading-day key, and the
  * Kutilgan and Farq of the count that holds the day's cash. Global client: never inside a transaction.
  */
-async function snapshot(tradingDay: string): Promise<DaySnapshot> {
+async function snapshot(tradingDay: string, at?: Date): Promise<DaySnapshot> {
   // Lazy: reports.service imports expense.service, which imports this file; day-close.service
   // imports reports.service.
   const { reportsService } = await import('./reports.service');
@@ -26,9 +26,11 @@ async function snapshot(tradingDay: string): Promise<DaySnapshot> {
   // The close that counted this day's cash covers the day's 05:00: its own close if it has one
   // (whose window runs from the previous count, made on an earlier trading day, to this day's
   // count), else the next close, whose window holds the whole day. None yet: no count to report.
-  const count = await dayCloseService.figuresCovering(tradingDayRange(tradingDay).start);
+  // The close that holds the MONEY's moment: a day split by a count has two, and the entry after the
+  // first count belongs to the next one.
+  const count = await dayCloseService.figuresCovering(at ?? tradingDayRange(tradingDay).start);
   return count
-    ? { profit: ledger.pnl.profit, expected: String(count.expected), difference: String(count.diff) }
+    ? { profit: ledger.pnl.profit, expected: String(count.expected), difference: String(count.diff), countDay: count.day }
     : { profit: ledger.pnl.profit };
 }
 
@@ -88,7 +90,7 @@ export const dayCorrectionService = {
     const done = await serial(async () => {
       // The profit "before" and "after" are read outside the transaction: the master has one SQLite
       // connection, and a ledger read inside the callback would wait for the transaction holding it.
-      const before = await snapshot(input.tradingDay);
+      const before = await snapshot(input.tradingDay, input.at);
       let record: Record<string, unknown> = {};
       const { result, auditId } = await getPrisma().$transaction(async (tx) => {
         const result = await input.write(tx);
@@ -116,7 +118,7 @@ export const dayCorrectionService = {
       // The change and its record are committed. Nothing below may make the caller think they are not.
       let after: DaySnapshot | null = null;
       try {
-        const read = await snapshot(input.tradingDay);
+        const read = await snapshot(input.tradingDay, input.at);
         await auditRepo.updateMetadata(auditId, { ...record, after: read } as Prisma.InputJsonValue);
         after = read;
       } catch (error) {

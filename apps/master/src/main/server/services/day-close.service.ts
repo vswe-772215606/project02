@@ -216,11 +216,11 @@ export const dayCloseService = {
   },
 
   /** Kutilgan and Farq of the close whose window holds the moment; null when no count covers it. Global client. */
-  async figuresCovering(at: Date): Promise<{ expected: number; diff: number } | null> {
+  async figuresCovering(at: Date): Promise<{ expected: number; diff: number; day: string } | null> {
     const c = await dayCloseRepo.findCovering(at);
     if (!c) return null;
     const f = await this.figures(c);
-    return { expected: f.expected, diff: f.diff };
+    return { expected: f.expected, diff: f.diff, day: c.day };
   },
 
   /** Live figures: the window re-read now, so a correction moves Kutilgan and Farq. */
