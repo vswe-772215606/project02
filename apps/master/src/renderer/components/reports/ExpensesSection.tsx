@@ -40,7 +40,7 @@ export function ExpensesSection({ report }: { report: DailyReport }) {
       header: 'Summa',
       align: 'right',
       cell: (row) => (
-        <RowMoney className={cn(row.status === 'REVERSAL' && 'text-destructive')}>
+        <RowMoney className={cn(row.status === 'REVERSAL' && 'text-destructive-ink')}>
           {formatMoney(row.signedAmount)}
         </RowMoney>
       ),

@@ -26,6 +26,13 @@ function weekdayLabel(dateStr: string): string {
   return names[dayOfWeek] ?? '';
 }
 
+/*
+ * Width at 1236 px, no side panel: 1236 - 4 - 168 - 2 = 1062 work area; - 24 (view p-pad) - 2 (Card border) - 24
+ * (CardContent px-3) - 2 (table border) = 1010 (995 beside a 15 px scrollbar). Nine auto columns, 16 px cell padding:
+ * Sana 80 + Buyurtmalar (header "BUYURTMALAR", 104-113) + 7 money columns of 8-digit totals (8 digits + 2 spaces + a
+ * sign at 17 px semibold, 95-101 + 16 = 111-117) = 961-1012 in all, so the old 6rem Sana and p-6 content padding
+ * (986 wide) left no room for it.
+ */
 export function MonthlyTable({ report, onSelectDay }: Props) {
   // Every day in the month, including days with no activity — a blank row is
   // how a closed day shows up, so filtering them out would hide it.
@@ -47,7 +54,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
             </span>
           </div>
         ),
-      width: '6rem',
+      width: '5rem',
     },
     {
       key: 'orders',
@@ -79,14 +86,14 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       align: 'right',
       cell: (row) => {
         const c = monthlyRowCells(row);
-        return <RowMoney className={c.foydaSign === 'good' ? 'text-success-ink' : 'text-destructive'}>{c.foyda}</RowMoney>;
+        return <RowMoney className={c.foydaSign === 'good' ? 'text-success-ink' : 'text-destructive-ink'}>{c.foyda}</RowMoney>;
       },
     },
     {
       key: 'chiqim',
       header: MONTH_TABLE_HEAD[6],
       align: 'right',
-      cell: (row) => <RowMoney className="text-warning">{monthlyRowCells(row).chiqim}</RowMoney>,
+      cell: (row) => <RowMoney className="text-warning-ink">{monthlyRowCells(row).chiqim}</RowMoney>,
     },
     {
       key: 'kassa',
@@ -94,7 +101,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       align: 'right',
       cell: (row) => {
         const c = monthlyRowCells(row);
-        return <RowMoney className={c.kassaSign === 'good' ? undefined : 'text-destructive'}>{c.kassa}</RowMoney>;
+        return <RowMoney className={c.kassaSign === 'good' ? undefined : 'text-destructive-ink'}>{c.kassa}</RowMoney>;
       },
     },
     {
@@ -104,7 +111,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
       cell: (row) => {
         const v = Number(row.debtSnapshot.outstandingTotal);
         return (
-          <RowMoney className={v > 0 ? 'text-destructive' : 'text-muted-foreground'}>
+          <RowMoney className={v > 0 ? 'text-destructive-ink' : 'text-muted-foreground'}>
             {formatMoney(row.debtSnapshot.outstandingTotal)}
           </RowMoney>
         );
@@ -120,7 +127,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
           Qatorni bossangiz o'sha kunning to'liq hisoboti ochiladi.
         </p>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-3 pb-3">
         <DataTable
           columns={columns}
           data={rows}

@@ -28,7 +28,7 @@ export function GrandSummarySection({ report }: { report: DailyReport }) {
           className={cn(
             'text-3xl font-bold tabular-nums leading-none',
             Number(money.foyda) > 0 && 'text-success-ink',
-            Number(money.foyda) < 0 && 'text-destructive',
+            Number(money.foyda) < 0 && 'text-destructive-ink',
           )}
         >
           {formatMoney(money.foyda)} <span className="text-base text-muted-foreground font-normal">so&apos;m</span>
@@ -75,9 +75,9 @@ function SummaryRow({ row }: { row: RowSpec }) {
           (row.emphasis === 'bold' || row.emphasis === 'subtotal') && 'font-semibold',
           row.emphasis === 'total' && 'text-lg font-bold',
           row.tone === 'good' && 'text-success-ink',
-          row.tone === 'warn' && 'text-warning',
-          row.tone === 'danger' && 'text-destructive',
-          row.tone === 'expense' && 'text-warning',
+          row.tone === 'warn' && 'text-warning-ink',
+          row.tone === 'danger' && 'text-destructive-ink',
+          row.tone === 'expense' && 'text-warning-ink',
           row.tone === 'muted' && 'text-muted-foreground',
         )}
       >

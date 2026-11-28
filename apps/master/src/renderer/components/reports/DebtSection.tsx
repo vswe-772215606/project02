@@ -59,7 +59,7 @@ export function DebtSection({ report }: { report: DailyReport }) {
       header: 'Qoldiq',
       align: 'right',
       cell: (row) => (
-        <RowMoney className={Number(row.remainingAmount) > 0 ? 'text-destructive' : ''}>
+        <RowMoney className={Number(row.remainingAmount) > 0 ? 'text-destructive-ink' : ''}>
           {formatMoney(row.remainingAmount)}
         </RowMoney>
       ),

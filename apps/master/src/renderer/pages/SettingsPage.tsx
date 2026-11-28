@@ -9,6 +9,7 @@ import {
   RefreshCw,
   AlertTriangle,
   Download,
+  Coins,
 } from 'lucide-react';
 
 import { settingsApi } from '../api/settings';
@@ -26,6 +27,8 @@ import { PrinterPicker } from '@/components/settings/PrinterPicker';
 import { formatDateTime } from '@/lib/format';
 import { updaterSettingsModel } from '@/lib/updater-view';
 import { useUpdaterStore } from '@/stores/updater.store';
+import { tradingDayKey } from '@/lib/trading-day';
+import { WAITER_PAY_SINCE_LABEL, WAITER_PAY_SINCE_NOTE, waiterPaySinceError } from '@/lib/waiter-pay-since';
 
 /**
  * Sozlamalar — rebuilt on Blocks C1.
@@ -70,12 +73,15 @@ export function SettingsPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (Object.keys(formState).length === 0) return;
+    if (Object.keys(formState).length === 0 || sinceError) return;
     updateMutation.mutate(formState);
   };
 
   const getVal = (key: string) => formState[key] ?? settings[key] ?? '';
   const dirty = Object.keys(formState).length > 0;
+  const today = tradingDayKey();
+  const sinceError =
+    formState.waiter_pay_since === undefined ? null : waiterPaySinceError(formState.waiter_pay_since, today);
 
   return (
     <Screen title="Sozlamalar" status={isSaved ? <Chip tone="settled">Saqlandi</Chip> : null}>
@@ -120,6 +126,24 @@ export function SettingsPage() {
                     />
                   </SettingField>
                 </SettingsGroup>
+
+                {/* OWNER only: moving the start changes every waiter's Qoldiq. */}
+                {isOwner ? (
+                  <SettingsGroup title="Ofitsiantlar haqi" icon={Coins}>
+                    <SettingField label={WAITER_PAY_SINCE_LABEL}>
+                      <div className="flex flex-col gap-2">
+                        <Input
+                          type="date"
+                          max={today}
+                          value={getVal('waiter_pay_since')}
+                          onChange={(e) => handleChange('waiter_pay_since', e.target.value)}
+                        />
+                        <p className="text-[13px] text-muted-foreground">{WAITER_PAY_SINCE_NOTE}</p>
+                        {sinceError ? <p className="text-[13px] text-destructive">{sinceError}</p> : null}
+                      </div>
+                    </SettingField>
+                  </SettingsGroup>
+                ) : null}
               </div>
 
               {/* Right column — Telegram: the daily report and the alert triggers. */}
@@ -225,7 +249,7 @@ export function SettingsPage() {
             <Button
               type="submit"
               size="action"
-              disabled={!dirty || updateMutation.isPending}
+              disabled={!dirty || sinceError !== null || updateMutation.isPending}
               className="min-w-[240px] justify-center"
             >
               <Save className="h-[18px] w-[18px]" />

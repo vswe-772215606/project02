@@ -36,6 +36,7 @@ import { APP_IDENTITY } from './app-identity';
   }
 })();
 import { bootstrapPackagedWindowsSqlite } from './sqlite-bootstrap';
+import { startupFailureDialog } from './db-upgrade';
 import { saveFinancePdf } from './print-pdf';
 import { generateDailyReportPdf } from './pdf-report';
 import { tradingDayStart } from './server/lib/time';
@@ -465,10 +466,9 @@ if (singleInstanceLockAcquired) {
       logger.error(`startup failure: ${message}`);
 
       if (app.isPackaged) {
-        dialog.showErrorBox(
-          'Startup failed',
-          `The app could not start.\n\n${message}\n\nSee startup log:\n${logger.path}`,
-        );
+        // Uzbek, with the failure kind and the backup path (an upgrade failure says the data is unchanged).
+        const { title, body } = startupFailureDialog(error, logger.path);
+        dialog.showErrorBox(title, body);
       }
 
       app.quit();

@@ -33,6 +33,13 @@ const dateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
   hour12: false,
 });
 
+const timeFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TASHKENT_TZ,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23', // hour12:false prints midnight as "24:05" in some engines
+});
+
 function toDate(value: string | Date | null | undefined): Date | null {
   if (value === null || value === undefined || value === '') return null;
   return value instanceof Date ? value : new Date(value);
@@ -75,6 +82,13 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   if (!d || Number.isNaN(d.getTime())) return '—';
   // Intl en-GB returns "15/05/2026, 14:32" — swap slashes for dots and drop the comma.
   return dateTimeFormatter.format(d).replace(/\//g, '.').replace(',', '');
+}
+
+/** "14:32" in Asia/Tashkent: the time of day only. Null → "—". */
+export function formatTime(value: string | Date | null | undefined): string {
+  const d = toDate(value);
+  if (!d || Number.isNaN(d.getTime())) return '—';
+  return timeFormatter.format(d);
 }
 
 /** "500 g" — quantity with unit. Null → "—". */

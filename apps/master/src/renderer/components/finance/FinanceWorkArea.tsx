@@ -161,7 +161,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
             <RowSub>{chegirma.sub}</RowSub>
           </span>
           <span />
-          <RowMoney className="text-owed">{chegirma.value}</RowMoney>
+          <RowMoney className="text-owed-ink">{chegirma.value}</RowMoney>
           <span />
           <span />
         </Row>
@@ -242,7 +242,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
                 {expense.paymentMethod === 'CARD' ? <Chip tone="inert">Karta</Chip> : null}
                 {expense.cancelled ? <Chip tone="inert">Bekor qilingan</Chip> : null}
               </span>
-              <RowMoney className={Number(expense.amount) < 0 ? 'text-owed' : undefined}>
+              <RowMoney className={Number(expense.amount) < 0 ? 'text-owed-ink' : undefined}>
                 {formatMoney(expense.amount)}
               </RowMoney>
             </Row>
@@ -312,7 +312,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           Bugun ochilgan
           <RowSub>{data.debtToday.openedCount} ta</RowSub>
         </span>
-        <RowMoney className="text-owed">+{formatMoney(data.debtToday.openedAmount)}</RowMoney>
+        <RowMoney className="text-owed-ink">+{formatMoney(data.debtToday.openedAmount)}</RowMoney>
       </Row>
       <Row columns={DEBT_COLUMNS}>
         <span>

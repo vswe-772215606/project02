@@ -229,7 +229,7 @@ function IncomesByCategory({ report }: { report: SummaryReport }) {
                 <span className="text-right text-[14px] tabular-nums">{row.qty}</span>
                 <RowMoney>{formatMoney(row.revenue)}</RowMoney>
                 <RowMoney className="text-muted-foreground">{formatMoney(row.cogs)}</RowMoney>
-                <RowMoney className={cn(p > 0 && 'text-success-ink', p < 0 && 'text-destructive')}>
+                <RowMoney className={cn(p > 0 && 'text-success-ink', p < 0 && 'text-destructive-ink')}>
                   {formatMoney(row.profit)}
                 </RowMoney>
               </Row>
@@ -277,7 +277,7 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
               {report.pnl.expensesByCategory.map((row) => (
                 <div key={row.categoryId} className="flex items-baseline justify-between gap-3">
                   <span className="text-[14px]">{row.categoryName}</span>
-                  <span className="text-[15px] font-semibold tabular-nums">{formatMoney(row.amount)}</span>
+                  <span className="text-[17px] font-semibold tabular-nums">{formatMoney(row.amount)}</span>
                 </div>
               ))}
             </div>
@@ -289,14 +289,14 @@ function PnlBreakdownCard({ report }: { report: SummaryReport }) {
             r.emphasis === 'total' ? (
               <div key={r.label} className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
                 <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">{r.label}</span>
-                <span className={cn('tabular-nums', r.tone === 'good' && 'text-success-ink', r.tone === 'danger' && 'text-destructive')}>
+                <span className={cn('tabular-nums', r.tone === 'good' && 'text-success-ink', r.tone === 'danger' && 'text-destructive-ink')}>
                   {rowValue(r)}
                 </span>
               </div>
             ) : (
               <div key={r.label} className="flex items-baseline justify-between text-[14px]">
                 <span className={cn(r.tone === 'muted' && 'text-muted-foreground')}>{r.label}</span>
-                <span className={cn('tabular-nums', r.emphasis === 'subtotal' && 'font-semibold', r.tone === 'muted' && 'text-muted-foreground')}>
+                <span className={cn('text-[17px] tabular-nums', r.emphasis === 'subtotal' && 'font-semibold', r.tone === 'muted' && 'text-muted-foreground')}>
                   {rowValue(r)}
                 </span>
               </div>
@@ -342,7 +342,7 @@ function CashBreakdownCard({ report }: { report: SummaryReport }) {
 
         <div className="flex items-baseline justify-between bg-field-raised px-3 py-2.5 text-[17px] font-bold">
           <span className="text-[12px] uppercase tracking-[0.08em] text-muted-foreground">{v.kassa.label}</span>
-          <span className={cn('tabular-nums', v.kassa.tone === 'good' && 'text-success-ink', v.kassa.tone === 'danger' && 'text-destructive')}>
+          <span className={cn('tabular-nums', v.kassa.tone === 'good' && 'text-success-ink', v.kassa.tone === 'danger' && 'text-destructive-ink')}>
             {v.kassa.value}
           </span>
         </div>

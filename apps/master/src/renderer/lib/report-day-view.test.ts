@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DailyReport } from '@/api/reports';
-import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, orderMoneyText, ORDERS_FIGURES, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, orderDiscountText, orderMoneyText, orderPayLines, ORDERS_FIGURES, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
 
 const NB = ' ';
 // The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
@@ -55,7 +55,7 @@ describe('cashflowView', () => {
   const v = cashflowView(report);
   it('Kirim lines add up to Kirim and Chiqim Naqd + Karta to Chiqim', () => {
     expect(v.kirim.map((r) => r.label)).toEqual([
-      'Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim',
+      "Naqd to'lov", "Karta to'lov", "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim',
     ]);
     const lines = v.kirim.slice(0, -1).reduce((s, r) => s + n(r.value), 0);
     expect(lines).toBe(n(v.kirim.at(-1)!.value));
@@ -256,5 +256,50 @@ describe('orderMoneyText', () => {
     expect(orderMoneyText('CANCELED', '0')).toBe('—');
     expect(orderMoneyText('CLOSED', '30000').replace(/\u00a0/g, ' ')).toBe('30 000');
     expect(orderMoneyText('CLOSED', '0')).toBe('0');
+  });
+});
+
+describe('orderPayLines', () => {
+  const nb = (t: string) => t.replace(/\u00a0/g, ' ');
+  const lines = (row: Parameters<typeof orderPayLines>[0]) => orderPayLines(row).map((l) => ({ ...l, amount: nb(l.amount) }));
+
+  it('lists all three legs in the order Naqd, Karta, Nasiya, each labelled', () => {
+    expect(lines({ status: 'CLOSED', cash: '117000', card: '63000', debt: '176000' })).toEqual([
+      { key: 'cash', label: 'Naqd', amount: '117 000' },
+      { key: 'card', label: 'Karta', amount: '63 000' },
+      { key: 'debt', label: 'Nasiya', amount: '176 000' },
+    ]);
+  });
+
+  it('lists only the legs that are not 0', () => {
+    expect(lines({ status: 'CLOSED', cash: '60000', card: '0', debt: '0' })).toEqual([{ key: 'cash', label: 'Naqd', amount: '60 000' }]);
+    expect(lines({ status: 'CLOSED', cash: '0', card: '20000', debt: '20000' }).map((l) => l.key)).toEqual(['card', 'debt']);
+  });
+
+  it('a cancelled bill is one dash, whatever the legs hold', () => {
+    expect(lines({ status: 'CANCELED', cash: '30000', card: '0', debt: '0' })).toEqual([{ key: 'none', label: '', amount: '—' }]);
+  });
+
+  it('a closed bill with no leg at all is one 0', () => {
+    expect(lines({ status: 'CLOSED', cash: '0', card: '0', debt: '0' })).toEqual([{ key: 'none', label: '', amount: '0' }]);
+  });
+
+  it('the closed rows lines add up to the strip figures Naqd, Karta and Nasiya', () => {
+    const rows = [
+      { status: 'CLOSED' as const, cash: '60000', card: '0', debt: '0' },
+      { status: 'CANCELED' as const, cash: '0', card: '0', debt: '0' },
+      { status: 'CLOSED' as const, cash: '0', card: '20000', debt: '20000' },
+    ];
+    const sum = (key: 'cash' | 'card' | 'debt') =>
+      rows.flatMap((r) => orderPayLines(r)).filter((l) => l.key === key).reduce((s, l) => s + Number(l.amount.replace(/\s/g, '')), 0);
+    expect([sum('cash'), sum('card'), sum('debt')]).toEqual([60000, 20000, 20000]);
+  });
+});
+
+describe('orderDiscountText', () => {
+  it('shows the Chegirma line only when the discount is not 0 and the bill is closed', () => {
+    expect(orderDiscountText({ status: 'CLOSED', discount: '5000' })?.replace(/\u00a0/g, ' ')).toBe('Chegirma: 5 000');
+    expect(orderDiscountText({ status: 'CLOSED', discount: '0' })).toBeNull();
+    expect(orderDiscountText({ status: 'CANCELED', discount: '5000' })).toBeNull();
   });
 });

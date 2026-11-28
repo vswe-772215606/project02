@@ -72,9 +72,9 @@ export function signedOut(value: string | number): string {
 }
 
 /** The colour of a figure shown with `signedOut`: owed for a `-` (paid out), settled for a `+` (taken back), none at zero. */
-export function outTone(value: string | number): 'text-owed' | 'text-success-ink' | undefined {
+export function outTone(value: string | number): 'text-owed-ink' | 'text-success-ink' | undefined {
   const n = Number(value);
-  return n > 0 ? 'text-owed' : n < 0 ? 'text-success-ink' : undefined;
+  return n > 0 ? 'text-owed-ink' : n < 0 ? 'text-success-ink' : undefined;
 }
 
 /** The Xizmat haqi row under the dish table: the waiters' money, not part of the food `Jami`. */

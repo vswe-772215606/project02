@@ -102,9 +102,12 @@ export function ApprovalQueuePage() {
 
   const confirmMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body: ConfirmBody }) => ordersApi.confirm(id, body),
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['finance'] });
+      // A bill with a nasiya leg names a debtor (maybe a new one): the ticket's debtor picker reads ['debts'] with a 60 s
+      // staleTime and would not list that name, nor the new balances beside the others, until it aged out.
+      if (variables.body.debt) queryClient.invalidateQueries({ queryKey: ['debts'] });
       // order:closed reaches the screens before the bill prints, so the admin may
       // have picked another bill while this one printed: clear the selection only
       // if it is still the bill that was just confirmed.

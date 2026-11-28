@@ -91,7 +91,7 @@ export function OmborPage() {
   const restockMutation = useMutation({
     mutationFn: (body: { qty: number; paidUzs: number | null; setCostFromPaid: boolean }) =>
       stockApi.restock(selectedId as string, body),
-    onSuccess: () => done('Kirim saqlandi', false),
+    onSuccess: () => done('Keldi saqlandi', false),
     onError: (err: Error) => toast.error(err.message),
   });
 

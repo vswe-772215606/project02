@@ -1,5 +1,5 @@
 import { Chip, type ChipTone, Row, RowMoney, RowSub, Seam } from '@/components/blocks';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatTime } from '@/lib/format';
 import type { Order } from '@/api/orders';
 
 const STATUS_LABEL: Record<Order['status'], string> = {
@@ -24,7 +24,7 @@ function placeOf(order: Order): string {
 }
 
 function timeOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+  return formatTime(iso);
 }
 
 /**

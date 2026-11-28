@@ -32,6 +32,8 @@ module.exports = {
         destructive: {
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',
+          // Text-only: the fill token above is 3.6:1 as text on the page.
+          ink: 'hsl(var(--destructive-ink))',
         },
         muted: {
           DEFAULT: 'hsl(var(--muted))',
@@ -58,6 +60,8 @@ module.exports = {
         warning: {
           DEFAULT: 'hsl(var(--warning))',
           foreground: 'hsl(var(--warning-foreground))',
+          // Text-only: the fill token above is 1.7:1 as text on the page.
+          ink: 'hsl(var(--warning-ink))',
         },
         info: {
           DEFAULT: 'hsl(var(--info))',
@@ -88,6 +92,7 @@ module.exports = {
         owed: {
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',
+          ink: 'hsl(var(--destructive-ink))',
         },
       },
 

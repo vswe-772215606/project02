@@ -1,6 +1,6 @@
 import { Input } from '@/components/ui/input';
 import { Row, RowMoney, RowSub, Seam } from '@/components/blocks';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatTime } from '@/lib/format';
 import type { Order } from '@/api/orders';
 
 const COLUMNS = '1fr 132px';
@@ -17,7 +17,7 @@ function shortOrderNumber(orderNumber: string | null | undefined): string {
 
 function timeOf(order: Order): string {
   const iso = order.status === 'CLOSED' && order.closedAt ? order.closedAt : order.createdAt;
-  return new Date(iso).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+  return formatTime(iso);
 }
 
 /**

@@ -28,7 +28,7 @@ export function PayoutRows({ ledger }: { ledger: Pick<DailyLedger, 'outflow' | '
               {formatDateTime(p.paidAt)}
             </RowSub>
           </span>
-          <RowMoney className={Number(p.amount) < 0 ? 'text-owed' : undefined}>{payoutAmountText(p.amount)}</RowMoney>
+          <RowMoney className={Number(p.amount) < 0 ? 'text-owed-ink' : undefined}>{payoutAmountText(p.amount)}</RowMoney>
         </Row>
       ))}
       <Row inert columns={COLUMNS}>

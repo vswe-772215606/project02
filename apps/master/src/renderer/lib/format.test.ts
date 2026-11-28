@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatMoney } from './format';
+import { formatMoney, formatTime } from './format';
 
 /**
  * The separator is the whole point of these tests.
@@ -61,5 +61,21 @@ describe('formatMoney', () => {
     expect(formatMoney(Number.NaN)).toBe('—');
     expect(formatMoney(Number.POSITIVE_INFINITY)).toBe('—');
     expect(formatMoney(0)).toBe('0');
+  });
+});
+
+describe('formatTime', () => {
+  it('prints HH:MM in Asia/Tashkent (UTC+5), whatever the machine zone', () => {
+    expect(formatTime('2026-11-02T09:32:00.000Z')).toBe('14:32');
+    expect(formatTime(new Date('2026-11-02T04:05:00.000Z'))).toBe('09:05');
+  });
+
+  it('prints midnight as 00:xx, never 24:xx', () => {
+    expect(formatTime('2026-11-01T19:05:00.000Z')).toBe('00:05');
+  });
+
+  it('renders a dash for absent or invalid values', () => {
+    expect(formatTime(null)).toBe('—');
+    expect(formatTime('nope')).toBe('—');
   });
 });

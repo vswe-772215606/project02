@@ -4,7 +4,7 @@ import { Panel } from '@/components/layout/Screen';
 import { Keypad, Row, RowSub, Seam, type KeypadKey } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { formatMoney } from '@/lib/format';
+import { formatDate, formatMoney } from '@/lib/format';
 import type { StockEntry, StockItem } from '@/api/stock';
 
 export type StockVerb = 'count' | 'restock';
@@ -92,7 +92,7 @@ export function StockPanel({
       ? hasNextUncounted
         ? 'SAQLA VA KEYINGISI'
         : 'SAQLA'
-      : 'KIRIMNI SAQLA';
+      : 'KELDINI SAQLASH';
 
   return (
     <Panel
@@ -186,7 +186,7 @@ export function StockPanel({
               entries.slice(0, 4).map((entry) => (
                 <Row key={entry.id} columns="1fr auto">
                   <span className="text-[13px] text-muted-foreground">
-                    {new Date(entry.occurredAt).toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit' })}
+                    {formatDate(entry.occurredAt).slice(0, 5)}
                     {' · '}
                     {entry.kind === 'RESTOCK' ? (entry.undone ? 'Keldi (bekor qilingan)' : 'Keldi') : 'Sanoq'}
                   </span>

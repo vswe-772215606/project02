@@ -3,6 +3,7 @@ import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Row, RowMoney, Seam } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { drawerFigures, outTone, signedKassa, signedOut } from '@/lib/day-money-view';
+import { dayWord, tradingDayKey } from '@/lib/trading-day';
 import type { FinanceDaily } from '@/api/finance';
 
 const ROW_COLUMNS = '1fr 130px';
@@ -43,7 +44,7 @@ export function FinanceDrawerPanel({
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="text-[15px] font-semibold">Kassa</div>
-            <div className="text-[13px] text-muted-foreground">Bugungi naqd pul</div>
+            <div className="text-[13px] text-muted-foreground">{dayWord(data.date, tradingDayKey())} naqd pul</div>
           </div>
           {headChip}
         </div>
@@ -61,7 +62,7 @@ export function FinanceDrawerPanel({
       <div className="min-h-0 flex-1 overflow-auto">
         <Seam className="content-start">
           <Row columns={ROW_COLUMNS}>
-            <span>Naqd sotuv</span>
+            <span>Naqd to&apos;lov</span>
             <RowMoney>{formatMoney(data.cashflow.cashIn)}</RowMoney>
           </Row>
           <Row columns={ROW_COLUMNS}>

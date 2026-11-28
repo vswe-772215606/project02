@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'url';
@@ -8,6 +8,15 @@ import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
 import { setupPrismaRuntime } from './prisma-runtime';
 import { backupBeforeMigrating, backupDirFor, BACKUP_KEEP, migrateWithBackup, pruneBackups } from './db-backup';
+import {
+  removeStaleMigratingFile,
+  replaceDatabaseAtomically,
+  sideFileSizes,
+  unfinishedWriteDecision,
+  UpgradeFailedError,
+  verifyMigratedFile,
+} from './db-upgrade';
+import { singleConnectionUrl } from './server/lib/sqlite-url';
 import type { StartupLogger } from './startup-log';
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -32,6 +41,63 @@ function computeChecksum(sql: string): string {
   return createHash('sha256').update(normalized, 'utf8').digest('hex');
 }
 
+/**
+ * Lets real SQLite (Prisma's query engine, which honours a rollback journal and a WAL) open the
+ * file once: a hot journal is rolled back, a WAL is checkpointed into the main file. A client of
+ * its own, disconnected before sql.js reads the file; the app's own client is created later.
+ */
+async function recoverWithSqlite(
+  dbPath: string,
+  hasWal: boolean,
+  logger: StartupLogger,
+): Promise<{ ok: boolean; error?: string }> {
+  const { PrismaClient } = await import('@prisma/client');
+  const client = new PrismaClient({ datasourceUrl: singleConnectionUrl(toSqliteUrl(dbPath)) });
+  try {
+    await client.$connect();
+    if (hasWal) await client.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)');
+    // Any read of the file makes SQLite check for, and roll back, a hot journal.
+    await client.$queryRawUnsafe('SELECT count(*) AS n FROM sqlite_master');
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error(`SQLite recovery of the unfinished write failed: ${message}`);
+    return { ok: false, error: message };
+  } finally {
+    await client.$disconnect().catch(() => undefined);
+  }
+}
+
+/**
+ * A non-empty `-journal` / `-wal` beside the database means the old app stopped mid-write.
+ * Back it up as it is (side files included), let real SQLite recover it, and check the side
+ * files are gone or empty. Returns the backup path (null when there was nothing to recover);
+ * throws an 'unfinished-write' UpgradeFailedError when the recovery did not finish.
+ */
+async function recoverUnfinishedWrite(dbPath: string, appVersion: string, logger: StartupLogger): Promise<string | null> {
+  if (!existsSync(dbPath)) return null;
+  const before = sideFileSizes(dbPath);
+  if (unfinishedWriteDecision(before).action === 'migrate') return null;
+
+  logger.error(
+    `unfinished write beside the database (journal ${before.journal ?? 'none'} bytes, wal ${before.wal ?? 'none'} bytes): ` +
+      'backing it up, then letting SQLite recover it',
+  );
+  // Throws BackupFailedError (Uzbek) before anything is touched.
+  const backupPath = backupBeforeMigrating({
+    dbPath, appVersion, now: new Date(), logger, appliedCount: 0, pendingCount: 0, force: true,
+  });
+  const recovery = await recoverWithSqlite(dbPath, (before.wal ?? 0) > 0, logger);
+  const decision = unfinishedWriteDecision(before, { ...recovery, after: sideFileSizes(dbPath) });
+  if (decision.action !== 'migrate') {
+    const reason = decision.action === 'refuse' ? decision.reason : 'recovery not attempted';
+    logger.error(`not migrating: ${reason}`);
+    throw new UpgradeFailedError('unfinished-write', reason, backupPath);
+  }
+  logger.info('unfinished write recovered by SQLite; side files gone or empty');
+  return backupPath;
+}
+
 async function applyMigrationsInProcess(
   dbPath: string,
   migrationsDir: string,
@@ -44,6 +110,11 @@ async function applyMigrationsInProcess(
   const SQL = await initSqlJs({
     locateFile: (filename: string) => join(dirname(sqlJsEntry), filename),
   });
+
+  // A temp file from a start that died mid-write is never the database.
+  removeStaleMigratingFile(dbPath, logger);
+  // Before sql.js reads the file (it ignores a journal): back up, then let SQLite recover.
+  const recoveryBackup = await recoverUnfinishedWrite(dbPath, appVersion, logger);
 
   const dbBuf = existsSync(dbPath) ? readFileSync(dbPath) : null;
   const db = new SQL.Database(dbBuf ? new Uint8Array(dbBuf) : undefined);
@@ -86,6 +157,7 @@ async function applyMigrationsInProcess(
     ).length;
 
     const migrateAndWrite = (): boolean => {
+      const appliedNow: string[] = [];
       for (const migrationId of migrationDirs) {
         const sqlPath = join(migrationsDir, migrationId, 'migration.sql');
         if (!existsSync(sqlPath)) {
@@ -126,20 +198,27 @@ async function applyMigrationsInProcess(
         logger.info(`migration ${migrationId}: applying`);
         db.exec(migrationSql);
         db.run('INSERT INTO _app_migrations (id, checksum) VALUES (?, ?)', [migrationId, checksum]);
+        appliedNow.push(migrationId);
         dirty = true;
         logger.info(`migration ${migrationId}: applied`);
       }
 
+      // Nothing applied and nothing healed: the file is not rewritten at all.
       if (dirty) {
-        const data = db.export();
-        writeFileSync(dbPath, Buffer.from(data));
-        logger.info('database written to disk');
+        replaceDatabaseAtomically({
+          dbPath,
+          data: db.export(),
+          verify: (tempPath) => verifyMigratedFile(SQL, tempPath, appliedNow),
+          logger,
+        });
       }
       return dirty;
     };
 
     migrateWithBackup({
+      // The backup taken before a recovery is this start's backup; otherwise take one now.
       backup: () =>
+        recoveryBackup ??
         backupBeforeMigrating({
           dbPath,
           appVersion,

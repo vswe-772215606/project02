@@ -1,5 +1,6 @@
 import type { DailyLedger } from '@/api/reports';
 import { formatMoney } from './format';
+import { dayWord, tradingDayKey } from './trading-day';
 
 /**
  * Chiqimlar' Chiqim tile for a day: the ledger's `money.chiqim` (payouts included), so it is the
@@ -51,8 +52,10 @@ export function payoutBlock(ledger: Pick<PayoutLedger, 'outflow' | 'lines'>): {
  * What the expense list says when it has no rows. "Bugun chiqimlar yo'q" only when the day has neither
  * expenses nor payouts: a payout is Chiqim too, listed under the expense rows.
  */
-export function expenseEmptyText(input: { isLoading: boolean; searching: boolean; payoutCount: number }): string | null {
+export function expenseEmptyText(input: { isLoading: boolean; searching: boolean; payoutCount: number; /** The day on screen; leave out for the current one. */ day?: string }): string | null {
   if (input.isLoading) return 'Yuklanmoqda…';
   if (input.searching) return 'Hech narsa topilmadi';
-  return input.payoutCount > 0 ? null : "Bugun chiqimlar yo'q";
+  if (input.payoutCount > 0) return null;
+  const today = tradingDayKey();
+  return `${dayWord(input.day ?? today, today)} chiqimlar yo'q`;
 }

@@ -26,7 +26,7 @@ export function WaiterPayoutLines({ ledger }: { ledger: DailyLedger }) {
             <span className="block truncate">{payoutLine(row)}</span>
             <RowSub>{formatDateTime(row.paidAt)}</RowSub>
           </span>
-          <RowMoney className={Number(row.amount) < 0 ? 'text-owed' : undefined}>{payoutAmountText(row.amount)}</RowMoney>
+          <RowMoney className={Number(row.amount) < 0 ? 'text-owed-ink' : undefined}>{payoutAmountText(row.amount)}</RowMoney>
         </Row>
       ))}
       <Row inert columns={COLUMNS}>

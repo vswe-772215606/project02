@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { UpgradeFailedError } from './db-upgrade';
 import type { StartupLogger } from './startup-log';
 
 /** How many `master-before-*.sqlite` backups survive a successful migration. */
@@ -77,9 +78,10 @@ const UZ_FAIL = (detail: string): string =>
   `Yangilanish to'xtatildi, ma'lumotlar bazasi o'zgartirilmadi.`;
 
 /** The backup could not be made; the database was left untouched. Message is Uzbek. */
-export class BackupFailedError extends Error {
-  constructor(detail: string) {
-    super(UZ_FAIL(detail));
+export class BackupFailedError extends UpgradeFailedError {
+  /** `neededBytes`: free space the upgrade needs, when the copy failed on a full disk. */
+  constructor(detail: string, neededBytes: number | null = null) {
+    super('backup', detail, null, neededBytes, UZ_FAIL(detail));
     this.name = 'BackupFailedError';
   }
 }
@@ -93,6 +95,8 @@ export interface BackupInput {
   pendingCount: number;
   /** Injectable for tests; defaults to an exclusive fs.copyFileSync (never overwrites). */
   copy?: CopyFn;
+  /** Back up whenever the file exists, whatever the migration counts (before an unfinished-write recovery). */
+  force?: boolean;
 }
 
 const exclusiveCopy: CopyFn = (from, to) => copyFileSync(from, to, constants.COPYFILE_EXCL);
@@ -152,11 +156,12 @@ function freeTarget(dir: string, fileName: string): string {
  */
 export function backupBeforeMigrating(input: BackupInput): string | null {
   const { dbPath, appVersion, now, logger } = input;
-  const decision = shouldBackup({
-    dbExists: existsSync(dbPath),
-    appliedCount: input.appliedCount,
-    pendingCount: input.pendingCount,
-  });
+  const dbExists = existsSync(dbPath);
+  const decision: BackupDecision = input.force
+    ? dbExists
+      ? { backup: true }
+      : { backup: false, reason: 'database file does not exist' }
+    : shouldBackup({ dbExists, appliedCount: input.appliedCount, pendingCount: input.pendingCount });
   if (!decision.backup) {
     logger.info(`database backup not needed: ${decision.reason}`);
     return null;
@@ -171,6 +176,7 @@ export function backupBeforeMigrating(input: BackupInput): string | null {
   }
 
   const created: string[] = []; // only files this call made
+  let neededBytes = 0;
   try {
     mkdirSync(dir, { recursive: true });
     const target = freeTarget(dir, backupFileName(appVersion, now));
@@ -178,6 +184,8 @@ export function backupBeforeMigrating(input: BackupInput): string | null {
     for (const suffix of SIDE_SUFFIXES) {
       if (existsSync(dbPath + suffix)) pairs.push([dbPath + suffix, target + suffix]);
     }
+    // On a full disk: the copy, plus the migrated database written beside the live one.
+    neededBytes = pairs.reduce((sum, [from]) => sum + statSync(from).size, 0) + statSync(dbPath).size;
     const staged: Array<[string, string]> = [];
     for (const [from, to] of pairs) {
       const partial = to + PARTIAL_SUFFIX;
@@ -207,7 +215,8 @@ export function backupBeforeMigrating(input: BackupInput): string | null {
     }
     const detail = error instanceof Error ? error.message : String(error);
     logger.error(`database backup failed: ${detail}`);
-    throw new BackupFailedError(detail);
+    const diskFull = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOSPC';
+    throw new BackupFailedError(detail, diskFull && neededBytes > 0 ? neededBytes : null);
   }
 }
 
@@ -256,7 +265,20 @@ export function migrateWithBackup(steps: MigrationSteps): void {
     if (error instanceof BackupFailedError) throw error;
     throw new BackupFailedError(error instanceof Error ? error.message : String(error));
   }
-  const wrote = steps.migrate();
+  let wrote: boolean;
+  try {
+    wrote = steps.migrate();
+  } catch (error) {
+    // Migrations run on an in-memory copy and the file is replaced only after a verified
+    // write, so the live database is unchanged here: say so, and where the backup is.
+    if (error instanceof UpgradeFailedError) {
+      error.backupPath ??= backupPath;
+      throw error;
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    steps.logger.error(`migration failed, database left as it was: ${detail}`);
+    throw new UpgradeFailedError('migrate', detail, backupPath);
+  }
   if (backupPath && wrote) {
     try {
       steps.prune(backupPath);
