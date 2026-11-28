@@ -113,3 +113,37 @@ describe('alertService.largeDiscount (money rules §3.8)', () => {
     expect(telegram.sendMessage.mock.calls[0]?.[0]).toContain("Sabab: Mehmon &lt;VIP&gt; &amp; do'st");
   });
 });
+
+describe('alertService write-off messages (money rules D14)', () => {
+  beforeAll(async () => {
+    await import('./telegram-bot.service');
+  });
+
+  afterEach(() => {
+    telegram.sendMessage.mockReset();
+  });
+
+  it('an avans write-off names the avans, the loss, the reason and who did it', async () => {
+    telegram.sendMessage.mockResolvedValue(undefined);
+    await alertService.avansWriteOff({ reason: 'Oshpazga avans', amount: 50000, writeOffReason: 'Ishdan ketdi', actorName: 'Admin' });
+    const text = telegram.sendMessage.mock.calls[0]![0];
+    for (const part of ['Avans hisobdan chiqarildi', 'Oshpazga avans', '50 000', 'Ishdan ketdi', 'Kim: Admin']) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it('a debt write-off names the debtor, the amount, the reason and who did it', async () => {
+    telegram.sendMessage.mockResolvedValue(undefined);
+    await alertService.debtWriteOff({ debtorName: 'Karim aka', amount: 100000, reason: 'Shahardan ketgan', actorName: 'Admin' });
+    const text = telegram.sendMessage.mock.calls[0]![0];
+    for (const part of ['Qarz hisobdan chiqarildi', 'Karim aka', '100 000', 'Shahardan ketgan', 'Kim: Admin']) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it('leaves the Kim line out when the actor is unknown', async () => {
+    telegram.sendMessage.mockResolvedValue(undefined);
+    await alertService.debtWriteOff({ debtorName: 'Karim aka', amount: 100000, reason: 'Shahardan ketgan' });
+    expect(telegram.sendMessage.mock.calls[0]![0]).not.toContain('Kim:');
+  });
+});
