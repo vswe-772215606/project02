@@ -121,7 +121,7 @@ export const alertService = {
     await send(
       `📝 <b>Nasiyaga sotildi</b>\n` +
         `Buyurtma #${p.orderNumber}\n` +
-        `Qarzdor: <b>${p.debtorName}</b>\n` +
+        `Qarzdor: <b>${escapeHtml(p.debtorName)}</b>\n` +
         `Summa: <b>${money(p.amount)}</b> so'm`,
     );
   },
@@ -136,12 +136,12 @@ export const alertService = {
     reason: string;
     actorName?: string | null;
   }): Promise<void> {
-    const who = p.actorName ? `\nKim: ${p.actorName}` : '';
+    const who = p.actorName ? `\nKim: ${escapeHtml(p.actorName)}` : '';
     await send(
       `❌ <b>Qarz hisobdan chiqarildi</b>\n` +
-        `Qarzdor: <b>${p.debtorName}</b>\n` +
+        `Qarzdor: <b>${escapeHtml(p.debtorName)}</b>\n` +
         `Summa: <b>${money(p.amount)}</b> so'm\n` +
-        `Sabab: ${p.reason}${who}`,
+        `Sabab: ${escapeHtml(p.reason)}${who}`,
     );
   },
 
@@ -155,11 +155,11 @@ export const alertService = {
     writeOffReason: string;
     actorName?: string | null;
   }): Promise<void> {
-    const who = p.actorName ? `\nKim: ${p.actorName}` : '';
+    const who = p.actorName ? `\nKim: ${escapeHtml(p.actorName)}` : '';
     await send(
       `❌ <b>Avans hisobdan chiqarildi</b>\n` +
-        `${p.reason}: <b>${money(p.amount)}</b> so'm\n` +
-        `Sabab: ${p.writeOffReason}${who}`,
+        `${escapeHtml(p.reason)}: <b>${money(p.amount)}</b> so'm\n` +
+        `Sabab: ${escapeHtml(p.writeOffReason)}${who}`,
     );
   },
 
@@ -171,10 +171,10 @@ export const alertService = {
   }): Promise<void> {
     const threshold = settingsService.getInt('alert_expense_threshold', 500_000);
     if (Number(p.amount) < threshold) return;
-    const cat = p.categoryName ? `\nTurkum: ${p.categoryName}` : '';
+    const cat = p.categoryName ? `\nTurkum: ${escapeHtml(p.categoryName)}` : '';
     await send(
       `💸 <b>Katta chiqim kiritildi</b>\n` +
-        `${p.reason} — <b>${money(p.amount)}</b> so'm${cat}`,
+        `${escapeHtml(p.reason)} — <b>${money(p.amount)}</b> so'm${cat}`,
     );
   },
 
@@ -188,7 +188,7 @@ export const alertService = {
     if (!boolSetting('alert_low_stock_enabled', true)) return;
     await send(
       `📦 <b>Taom tugadi</b>\n` +
-        `<b>${p.itemName}</b> — qoldiq 0`,
+        `<b>${escapeHtml(p.itemName)}</b> — qoldiq 0`,
     );
   },
 };
