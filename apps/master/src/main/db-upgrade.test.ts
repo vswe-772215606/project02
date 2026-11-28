@@ -8,6 +8,8 @@ import {
   migratingPathFor,
   removeStaleMigratingFile,
   replaceDatabaseAtomically,
+  sideFileSizes,
+  unfinishedWriteDecision,
   UpgradeFailedError,
   verifyMigratedFile,
 } from './db-upgrade';
@@ -253,5 +255,43 @@ describe('verifyMigratedFile (U1)', () => {
     const bytes = sqliteBytes(['m1']);
     writeFileSync(dbPath, bytes.subarray(0, 1000));
     expect(() => verifyMigratedFile(SQL, dbPath, ['m1'])).toThrow();
+  });
+});
+
+describe('unfinishedWriteDecision (U2)', () => {
+  const clean = { journal: null, wal: null };
+  it('no side files, or empty ones: migrate without a recovery', () => {
+    expect(unfinishedWriteDecision(clean)).toEqual({ action: 'migrate' });
+    expect(unfinishedWriteDecision({ journal: 0, wal: 0 })).toEqual({ action: 'migrate' });
+  });
+  it('a non-empty rollback journal or WAL: recover first', () => {
+    expect(unfinishedWriteDecision({ journal: 4096, wal: null })).toEqual({ action: 'recover' });
+    expect(unfinishedWriteDecision({ journal: null, wal: 8192 })).toEqual({ action: 'recover' });
+  });
+  it('recovered and the side files are gone or empty: migrate', () => {
+    expect(unfinishedWriteDecision({ journal: 4096, wal: null }, { ok: true, after: clean })).toEqual({ action: 'migrate' });
+    expect(unfinishedWriteDecision({ journal: null, wal: 8192 }, { ok: true, after: { journal: null, wal: 0 } })).toEqual({
+      action: 'migrate',
+    });
+  });
+  it('the recovery failed: refuse, naming the cause', () => {
+    const d = unfinishedWriteDecision({ journal: 4096, wal: null }, { ok: false, error: 'SQLITE_BUSY', after: { journal: 4096, wal: null } });
+    expect(d.action).toBe('refuse');
+    expect(d.action === 'refuse' && d.reason).toContain('SQLITE_BUSY');
+  });
+  it('recovered but a side file is still not empty: refuse, naming it', () => {
+    const d = unfinishedWriteDecision({ journal: 4096, wal: null }, { ok: true, after: { journal: 512, wal: null } });
+    expect(d.action).toBe('refuse');
+    expect(d.action === 'refuse' && d.reason).toContain('-journal');
+  });
+});
+
+describe('sideFileSizes (U2)', () => {
+  it('reports the size of each side file, null when absent', () => {
+    writeFileSync(dbPath, 'db');
+    expect(sideFileSizes(dbPath)).toEqual({ journal: null, wal: null });
+    writeFileSync(dbPath + '-journal', 'abc');
+    writeFileSync(dbPath + '-wal', '');
+    expect(sideFileSizes(dbPath)).toEqual({ journal: 3, wal: 0 });
   });
 });

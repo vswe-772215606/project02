@@ -119,6 +119,31 @@ describe('backupBeforeMigrating / pruneBackups (real files)', () => {
     expect(existsSync(out + '-journal')).toBe(false);
   });
 
+  it('copies a rollback journal too (U2: the backup before a recovery holds the unfinished write)', () => {
+    writeFileSync(dbPath, 'main');
+    writeFileSync(dbPath + '-journal', 'hot journal pages');
+    const out = backupBeforeMigrating({ dbPath, appVersion: '0.2.0', now, appliedCount: 1, pendingCount: 1, logger: memLogger() })!;
+    expect(readFileSync(out, 'utf8')).toBe('main');
+    expect(readFileSync(out + '-journal', 'utf8')).toBe('hot journal pages');
+    expect(readFileSync(dbPath + '-journal', 'utf8')).toBe('hot journal pages');
+  });
+
+  it('force: backs up even with nothing pending (an unfinished write is recovered on every start)', () => {
+    writeFileSync(dbPath, 'main');
+    writeFileSync(dbPath + '-journal', 'hot');
+    const out = backupBeforeMigrating({
+      dbPath, appVersion: '0.2.0', now, appliedCount: 26, pendingCount: 0, force: true, logger: memLogger(),
+    });
+    expect(out).not.toBeNull();
+    expect(readFileSync(out! + '-journal', 'utf8')).toBe('hot');
+  });
+
+  it('force on a missing database backs up nothing', () => {
+    expect(
+      backupBeforeMigrating({ dbPath, appVersion: '0.2.0', now, appliedCount: 0, pendingCount: 0, force: true, logger: memLogger() }),
+    ).toBeNull();
+  });
+
   it('a failing copy throws an Uzbek error and leaves the source byte-identical', () => {
     const bytes = Buffer.from('precious till data');
     writeFileSync(dbPath, bytes);

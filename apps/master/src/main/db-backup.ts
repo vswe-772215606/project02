@@ -93,6 +93,8 @@ export interface BackupInput {
   pendingCount: number;
   /** Injectable for tests; defaults to an exclusive fs.copyFileSync (never overwrites). */
   copy?: CopyFn;
+  /** Back up whenever the file exists, whatever the migration counts (before an unfinished-write recovery). */
+  force?: boolean;
 }
 
 const exclusiveCopy: CopyFn = (from, to) => copyFileSync(from, to, constants.COPYFILE_EXCL);
@@ -152,11 +154,12 @@ function freeTarget(dir: string, fileName: string): string {
  */
 export function backupBeforeMigrating(input: BackupInput): string | null {
   const { dbPath, appVersion, now, logger } = input;
-  const decision = shouldBackup({
-    dbExists: existsSync(dbPath),
-    appliedCount: input.appliedCount,
-    pendingCount: input.pendingCount,
-  });
+  const dbExists = existsSync(dbPath);
+  const decision: BackupDecision = input.force
+    ? dbExists
+      ? { backup: true }
+      : { backup: false, reason: 'database file does not exist' }
+    : shouldBackup({ dbExists, appliedCount: input.appliedCount, pendingCount: input.pendingCount });
   if (!decision.backup) {
     logger.info(`database backup not needed: ${decision.reason}`);
     return null;

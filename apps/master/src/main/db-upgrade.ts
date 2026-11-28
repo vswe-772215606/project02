@@ -169,3 +169,41 @@ export function verifyMigratedFile(SQL: SqlJsStatic, path: string, ids: readonly
     db.close();
   }
 }
+
+// ─── U2: an unfinished write is recovered before the database is migrated ─
+
+/** Sizes of the SQLite side files beside the database; null when the file is absent. */
+export type SideFileSizes = { journal: number | null; wal: number | null };
+
+export function sideFileSizes(dbPath: string): SideFileSizes {
+  const size = (p: string): number | null => (existsSync(p) ? statSync(p).size : null);
+  return { journal: size(dbPath + '-journal'), wal: size(dbPath + '-wal') };
+}
+
+const pendingSideFiles = (s: SideFileSizes): string[] => [
+  ...((s.journal ?? 0) > 0 ? [`-journal (${s.journal} bytes)`] : []),
+  ...((s.wal ?? 0) > 0 ? [`-wal (${s.wal} bytes)`] : []),
+];
+
+export type UnfinishedWriteDecision =
+  | { action: 'migrate' }
+  | { action: 'recover' }
+  | { action: 'refuse'; reason: string };
+
+/**
+ * sql.js reads only the main file; a non-empty rollback journal or WAL beside it is a write the
+ * old app did not finish, which real SQLite would replay onto the migrated file. So: no such file
+ * → migrate; one exists and no recovery was tried → recover (with real SQLite); recovery failed,
+ * or a side file is still not empty after it → refuse to migrate.
+ */
+export function unfinishedWriteDecision(
+  before: SideFileSizes,
+  recovery?: { ok: boolean; error?: string; after: SideFileSizes },
+): UnfinishedWriteDecision {
+  if (pendingSideFiles(before).length === 0) return { action: 'migrate' };
+  if (!recovery) return { action: 'recover' };
+  if (!recovery.ok) return { action: 'refuse', reason: `recovery failed: ${recovery.error ?? 'unknown error'}` };
+  const left = pendingSideFiles(recovery.after);
+  if (left.length > 0) return { action: 'refuse', reason: `still present after recovery: ${left.join(', ')}` };
+  return { action: 'migrate' };
+}
