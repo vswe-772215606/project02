@@ -451,6 +451,11 @@ describe('4. Keldi — Manti, count 50, tan narx 25 000, on a day of its own (D2
       JSON.stringify(keldi2),
     ).toEqual({ qty: 3, countBefore: 79, countAfter: 82, paidUzs: '100000', unitCost: '33333' });
     expect.soft((await env.prisma.expense.count()) - expenseRows, 'Expense rows after two Keldis').toBe(2);
+    // The wire carries it unrounded too (was block 9, which ran after the undo; the undo now puts 30 000 back).
+    const items = await w.admin.get('/api/menu/items');
+    const row = items.find((i: any) => i.id === manti);
+    expect.soft(Number(row?.costPrice), `costPrice on the wire: ${row?.costPrice}`).toBeCloseTo(100000 / 3, 5);
+    expect.soft(Number.isInteger(Number(row?.costPrice)), 'wire tan narx not rounded').toBe(false);
   });
 
   it('Keldi 5 for 200 000 without setCostFromPaid: count 82 → 87; tan narx stays 33 333.333…; the unit cost 40 000 is on the entry only; Expense 200 000', async () => {
@@ -564,14 +569,19 @@ describe('4. Keldi — Manti, count 50, tan narx 25 000, on a day of its own (D2
     expect.soft(n(d.ledger.cashflow.realCashIn) - n(d.ledger.cashflow.cashOut), 'ledger drawerMovement').toBe(n(d.ledger.cashflow.drawerMovement));
   });
 
-  it('[issue 19] undoing Keldi 2 (100 000) the same day: cash comes back, and the 3 portions and the tan narx it set come back too — count 87 → 84, tan narx → 30 000', async () => {
+  it('[issue 19] undoing Keldi 2 (100 000) the same day: cash comes back; a Sanoq (87) was taken after it, so the count stays 87; the tan narx it set goes back to 30 000', async () => {
     tick(D2);
     const r = await w.admin.call('POST', `/api/expenses/${keldi2.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
     expect(r.status, err(r)).toBe(200);
     const expense = await env.prisma.expense.findUniqueOrThrow({ where: { id: keldi2.expenseId } });
     expect.soft(expense.status, 'the Keldi expense').toBe('REVERSED');
     const state = await itemState(env, manti);
-    expect.soft(state, `Manti after the undo (stock/cost); §4 "Corrections" documents the current behaviour — the undo unwinds cash only`).toEqual({ stock: 84, cost: 30000 });
+    // Hand computation (money rules §4 (19)): Keldi 2 brought 3 portions (79 → 82). Since then Keldi 3 (+5) and a free
+    // Keldi (+10) came, and then the Sanoq set the count to 87. A Sanoq after the Keldi means the count already says
+    // what is on the shelf, so the undo takes no portions off: stock stays 87 (not 87 − 3 = 84).
+    // The tan narx: now 100 000 ÷ 3, which is exactly what Keldi 2 set (Keldi 3 and the free Keldi set none), so it goes
+    // back to what Keldi 2 replaced: 30 000 (Keldi 1's 900 000 ÷ 30).
+    expect.soft(state, `Manti after the undo (stock/cost)`).toEqual({ stock: 87, cost: 30000 });
   });
 
   it('D2 ledger after the undo: expensesGross still 1 200 000, sameDayReversal 100 000, cashOut 1 100 000, purchases 1 100 000 (2), operating 0, drawer 40 000 − 1 100 000 = −1 060 000', async () => {
@@ -690,12 +700,6 @@ describe('4. Keldi — Manti, count 50, tan narx 25 000, on a day of its own (D2
     expect(fractional, 'fractional amounts on the wire').toEqual([]);
   });
 
-  it('9. the tan narx itself may be fractional: Manti on GET /api/menu/items carries 100 000 ÷ 3 unrounded', async () => {
-    const items = await w.admin.get('/api/menu/items');
-    const row = items.find((i: any) => i.id === manti);
-    expect.soft(Number(row?.costPrice), `costPrice on the wire: ${row?.costPrice}`).toBeCloseTo(100000 / 3, 5);
-    expect.soft(Number.isInteger(Number(row?.costPrice)), 'not rounded').toBe(false);
-  });
 });
 
 // ═══ 7. Sanoq ═════════════════════════════════════════════════════════════

@@ -824,6 +824,8 @@ model StockEntry {
   countAfter  Int
   paidUzs     Decimal?
   unitCost    Decimal?
+  costPriceBefore Decimal?       // the tan narx a paid Keldi replaced (money rules §4 (19))
+  costPriceSet    Boolean        @default(false)
   expenseId   String?        @unique
   note        String?
   actorUserId String

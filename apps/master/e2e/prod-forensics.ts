@@ -202,7 +202,9 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
     });
 
     const keldiUndone = await q(`SELECT mi.name, s.qty, s.paidUzs, ${tday('s.occurredAt')} day FROM StockEntry s JOIN Expense e ON e.id = s.expenseId
-      JOIN MenuItem mi ON mi.id = s.menuItemId WHERE e.status = 'REVERSED'`);
+      JOIN MenuItem mi ON mi.id = s.menuItemId WHERE e.status = 'REVERSED'
+      AND NOT EXISTS (SELECT 1 FROM AuditLog a WHERE a.entityId = e.id AND a.action = 'EXPENSE_REVERSED'
+                      AND json_extract(a.metadata, '$.keldi') IS NOT NULL)`);
     add({
       id: 'keldi-undone', area: 'Stock', issue: '19', title: 'Keldi payments undone while the stock stayed (all time)',
       count: keldiUndone.length, amount: keldiUndone.reduce((s, r) => s + num(r.paidUzs), 0),
