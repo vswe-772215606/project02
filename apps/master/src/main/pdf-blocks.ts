@@ -24,6 +24,14 @@ export type PdfLedger = {
 const som = (value: string): string => `${formatUZS(value)} so'm`;
 /** A figure shown as taken away: one minus, none at zero, whatever the sign it arrives with. */
 const minus = (value: string): string => (Number(value) === 0 ? som(value) : `-${som(value.replace(/^-/, ''))}`);
+/**
+ * A line of "Sotuv - Tan narx - Xarajat": the operator and the sign are never both printed. A figure that is
+ * negative in the ledger (an old cross-day reversal) shows as the ledger has it, with no "- " in front of the label.
+ */
+const takenAway = (label: string, value: string): KvRow =>
+  Number(value) < 0
+    ? { label, value: som(value), tone: 'muted' }
+    : { label: `- ${label}`, value: minus(value), tone: 'muted' };
 const signTone = (value: string): 'good' | 'danger' => (Number(value) >= 0 ? 'good' : 'danger');
 
 /** Sign display only: the same amount with a minus in front; zero stays unsigned. */
@@ -50,8 +58,8 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
       title: 'Foyda hisobi',
       rows: [
         { label: 'Sotuv', value: som(m.sotuv) },
-        { label: '- Tan narx', value: minus(m.tanNarx), tone: 'muted' },
-        { label: '- Xarajat', value: minus(m.xarajat), tone: 'muted' },
+        takenAway('Tan narx', m.tanNarx),
+        takenAway('Xarajat', m.xarajat),
         { label: 'Foyda', value: som(m.foyda), bold: true, tone: signTone(m.foyda) },
         { label: 'Xizmat haqi (alohida)', value: som(m.xizmatHaqi), tone: 'muted' },
       ],

@@ -160,6 +160,25 @@ describe('sign display (minors a)', () => {
   });
 });
 
+describe('a negative Xarajat (old cross-day reversal)', () => {
+  const rows = (over: Partial<PdfLedger['money']>) =>
+    ledgerBlocks({ ...LEDGER, money: { ...LEDGER.money, ...over } }).foyda.rows;
+  it('prints the ledger figure once, with no operator in front of the label', () => {
+    const r = rows({ xarajat: '-70000' })[2]!;
+    expect(r.label).toBe('Xarajat');
+    expect(r.value).toBe("-70 000 so'm");
+    expect(`${r.label}  ${r.value}`).not.toMatch(/- Xarajat/);
+    expect(r.value).not.toMatch(/--/);
+  });
+  it('a positive or zero Xarajat keeps the minus operator and one minus', () => {
+    expect(rows({ xarajat: '70000' })[2]).toMatchObject({ label: '- Xarajat', value: "-70 000 so'm" });
+    expect(rows({ xarajat: '0' })[2]).toMatchObject({ label: '- Xarajat', value: "0 so'm" });
+  });
+  it('Tan narx follows the same rule', () => {
+    expect(rows({ tanNarx: '-5000' })[1]).toMatchObject({ label: 'Tan narx', value: "-5 000 so'm" });
+  });
+});
+
 describe('PDF vocabulary (minors b, d)', () => {
   it('table headings use the ledger words or plain descriptions', () => {
     expect(PDF_TEXT.ordersMoney).toEqual(['Ovqat jami', 'Cheg. keyin']);
