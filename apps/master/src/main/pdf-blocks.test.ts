@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DebtStatus, OrderStatus } from '@prisma/client';
-import { PDF_TEXT, STATUS_LABEL_UZ, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
+import PDFDocument from 'pdfkit';
+import { ORDERS_COLUMN_WEIGHTS, PDF_TEXT, STATUS_LABEL_UZ, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -161,7 +162,7 @@ describe('sign display (minors a)', () => {
 
 describe('PDF vocabulary (minors b, d)', () => {
   it('table headings use the ledger words or plain descriptions', () => {
-    expect(PDF_TEXT.ordersMoney).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
+    expect(PDF_TEXT.ordersMoney).toEqual(['Ovqat jami', 'Cheg. keyin']);
     expect(PDF_TEXT.waiterMoney).toBe('Sotuv');
     // The entry list holds expense entries only (C1): it is never called Chiqim.
     expect(PDF_TEXT.expenseList).toBe('Chiqim yozuvlari');
@@ -237,7 +238,7 @@ describe('ordersTable (C2)', () => {
   const text = (c: unknown) => (typeof c === 'string' ? c : (c as { text: string }).text);
 
   it('the footer is the ledger figures and the listed closed rows add up to it', () => {
-    expect(t.headers.slice(5)).toEqual(['Ovqat jami', 'Chegirmadan keyin', 'Xizmat haqi', 'Naqd', 'Karta', 'Nasiya']);
+    expect(t.headers.slice(5)).toEqual(['Ovqat jami', 'Cheg. keyin', 'Xizmat haqi', 'Naqd', 'Karta', 'Nasiya']);
     expect(t.footer).toEqual(['JAMI', '2 ta', '', '', '', '100 000', '95 000', '5 000', '60 000', '20 000', '20 000']);
     expect(t.rows).toHaveLength(3);
     const closedRows = t.rows.filter((r) => text(r[4]) === 'Yopilgan');
@@ -265,7 +266,7 @@ describe('ordersTable (C2)', () => {
   it("the bill's debt column is Nasiya, as on the screen", () => {
     expect(t.headers.at(-1)).toBe('Nasiya');
     expect(t.headers).not.toContain('Qarz');
-    expect(t.headers.slice(5, 7)).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
+    expect(t.headers.slice(5, 7)).toEqual(['Ovqat jami', 'Cheg. keyin']);
   });
 });
 
@@ -292,15 +293,22 @@ describe('debtTable', () => {
     row({ debtId: 's', debtorName: 'Salim', originalAmount: '50000', repaidToday: '10000', totalRepaid: '10000', remainingAmount: '40000', status: 'PARTIAL' }),
   ];
   const ledgerDebt = { repaidTodayAmount: '50000', outstandingAsOfEod: '40000' };
-  const t = debtTable(rows, ledgerDebt);
+  const totals = { original: '150000', totalRepaid: '50000' };
+  const t = debtTable(rows, ledgerDebt, totals);
 
   it('prints the status words, never the English token', () => {
     expect(t.rows.map((r) => r.at(-1))).toEqual(['Hisobdan chiqarildi', 'Qisman']);
   });
 
-  it('the footer reads the ledger: Bugun qaytgan and Qoldiq; the rest stay blank', () => {
-    expect(t.footer).toEqual(['JAMI (2)', '', '', '', '50 000', '', '40 000', '']);
-    expect(debtTable(rows, { repaidTodayAmount: '49000', outstandingAsOfEod: '41000' }).footer.slice(4, 7)).toEqual(['49 000', '', '41 000']);
+  it('the footer reads the payload: Nasiya and Jami qaytgan from the totals, Bugun qaytgan and Qoldiq from the ledger', () => {
+    expect(t.footer).toEqual(['JAMI (2)', '', '', '150 000', '50 000', '50 000', '40 000', '']);
+  });
+
+  // The payload's figures differ from what the rows add up to (150 000 / 50 000 / 50 000 / 40 000): the footer shows the
+  // payload's, so it is read and not summed.
+  it('shows the payload figures even when they differ from the row sum', () => {
+    const f = debtTable(rows, { repaidTodayAmount: '49000', outstandingAsOfEod: '41000' }, { original: '999000', totalRepaid: '77000' }).footer;
+    expect(f.slice(3, 7)).toEqual(['999 000', '49 000', '77 000', '41 000']);
   });
 
   it('a written-off debt prints the labelled pair under the table', () => {
@@ -308,7 +316,26 @@ describe('debtTable', () => {
   });
 
   it('on the write-off day with the same figure for the day end and the loss now, only zarar hozir is printed', () => {
-    const same = debtTable(rows.map((r) => (r.status === 'WRITTEN_OFF' ? { ...r, lossNow: '60000' } : r)), ledgerDebt);
+    const same = debtTable(rows.map((r) => (r.status === 'WRITTEN_OFF' ? { ...r, lossNow: '60000' } : r)), ledgerDebt, totals);
     expect(same.notes).toEqual(["Karim aka: hisobdan chiqarilgan: 100 000 so'm · zarar hozir: 60 000 so'm"]);
+  });
+});
+
+// The orders table header is one line at 8.5 pt bold with 4 pt padding each side (pdf-report.ts table()), on A4 with 36 pt
+// margins; a header that does not fit is cut with an ellipsis. Each header must fit its column. The full 'Chegirmadan
+// keyin' (about 78 pt) needs a column wider than the table can spare, so the PDF prints 'Cheg. keyin' (the screen keeps
+// the full words).
+describe('orders table header fits its column', () => {
+  it('every header is narrower than its column text width', () => {
+    const doc = new PDFDocument({ size: 'A4', margin: 36 });
+    const tableWidth = doc.page.width - 72;
+    const total = ORDERS_COLUMN_WEIGHTS.reduce((a, b) => a + b, 0);
+    const headers = ordersTable([], LEDGER).headers;
+    expect(headers).toHaveLength(ORDERS_COLUMN_WEIGHTS.length);
+    doc.font('Helvetica-Bold').fontSize(8.5);
+    headers.forEach((h, i) => {
+      const room = (ORDERS_COLUMN_WEIGHTS[i]! / total) * tableWidth - 8;
+      expect(doc.widthOfString(h), `${h} in ${room.toFixed(1)} pt`).toBeLessThanOrEqual(room);
+    });
   });
 });

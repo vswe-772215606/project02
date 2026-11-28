@@ -184,6 +184,13 @@ export const STATUS_LABEL_UZ: Record<string, string> = {
 };
 
 /**
+ * The relative column widths of the orders table (Vaqti, #, Stol, Ofitsiant, Holat, then the six money columns), sized so
+ * every header fits its column at the header's size (see the header test), Vaqti holds `dd.mm hh:mm`, and a money column
+ * a 7-digit figure. They add up to the 523 pt of an A4 page with 36 pt margins.
+ */
+export const ORDERS_COLUMN_WEIGHTS = [53, 30, 46, 50, 42, 52, 56, 56, 46, 46, 46] as const;
+
+/**
  * The orders register (C2). Every bill of the day is listed, but only the CLOSED bills are money: a
  * cancelled row prints `—` in its money cells, and the footer is the ledger's figures READ, not added up:
  * Ovqat jami `sales.gross`, Chegirmadan keyin `money.sotuv`, Xizmat haqi `sales.serviceCharge`, Naqd/Karta `cashflow.orderCash/orderCard`,
@@ -227,7 +234,8 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
  * is not the day's Sotuv; its footer totals the closed bills only).
  */
 export const PDF_TEXT = {
-  ordersMoney: ['Ovqat jami', 'Chegirmadan keyin'],
+  // 'Cheg. keyin' is the screen's 'Chegirmadan keyin' shortened for the PDF only: the full words do not fit a column of this table.
+  ordersMoney: ['Ovqat jami', 'Cheg. keyin'],
   waiterMoney: 'Sotuv',
   expenseList: 'Chiqim yozuvlari',
   moneySubtitle: "Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.",
@@ -242,13 +250,17 @@ export type DebtCell = string | { text: string; bold?: boolean; tone?: 'muted' |
 export type DebtTable = { headers: string[]; rows: DebtCell[][]; footer: string[]; notes: string[] };
 
 /**
- * The Nasiya table. The footer is the ledger's figures READ: Bugun qaytgan `debt.repaidTodayAmount` and Qoldiq
- * `debt.outstandingAsOfEod` (every open debt of the day is listed, so the rows add up to it); the columns the ledger has
- * no figure for (Nasiya, Jami qaytgan) stay blank rather than being summed here. A written-off debt's figures are
+ * The Nasiya table. The footer is READ, never summed here: Nasiya `debtLedgerTotals.original` and Jami qaytgan
+ * `debtLedgerTotals.totalRepaid` (the server sums them beside the rows), Bugun qaytgan `debt.repaidTodayAmount` and Qoldiq
+ * `debt.outstandingAsOfEod` from the ledger. A written-off debt's figures are
  * labelled and printed under the table: `hisobdan chiqarilgan` (what the write-off took off, as Qarzlar shows),
  * `kun oxirida` (still unpaid at the day's end, when it differs) and `zarar hozir` (the loss now, write-off day).
  */
-export function debtTable(rows: PdfDebtRow[], ledgerDebt: { repaidTodayAmount: string; outstandingAsOfEod: string }): DebtTable {
+export function debtTable(
+  rows: PdfDebtRow[],
+  ledgerDebt: { repaidTodayAmount: string; outstandingAsOfEod: string },
+  totals: { original: string; totalRepaid: string },
+): DebtTable {
   return {
     headers: ['Ochilgan', '#', 'Mijoz', 'Nasiya', 'Bugun qaytgan', 'Jami qaytgan', 'Qoldiq', 'Holat'],
     rows: rows.map((d): DebtCell[] => [
@@ -261,7 +273,10 @@ export function debtTable(rows: PdfDebtRow[], ledgerDebt: { repaidTodayAmount: s
       { text: formatUZS(d.remainingAmount), tone: Number(d.remainingAmount) > 0 ? 'danger' : undefined, bold: true } as DebtCell,
       STATUS_LABEL_UZ[d.status] ?? d.status,
     ]),
-    footer: [`JAMI (${rows.length})`, '', '', '', formatUZS(ledgerDebt.repaidTodayAmount), '', formatUZS(ledgerDebt.outstandingAsOfEod), ''],
+    footer: [
+      `JAMI (${rows.length})`, '', '', formatUZS(totals.original), formatUZS(ledgerDebt.repaidTodayAmount),
+      formatUZS(totals.totalRepaid), formatUZS(ledgerDebt.outstandingAsOfEod), '',
+    ],
     notes: rows
       .filter((d) => d.status === 'WRITTEN_OFF')
       .map((d) => {

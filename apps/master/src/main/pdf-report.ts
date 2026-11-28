@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { PDF_TEXT, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type KvRow } from './pdf-blocks';
+import { ORDERS_COLUMN_WEIGHTS, PDF_TEXT, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -418,7 +418,7 @@ export async function generateDailyReportPdf(opts: {
   const orders = ordersTable(data.ordersTable, data.ledger);
   if (data.ordersTable.length > 0) {
     sectionTitle(doc, 'Buyurtmalar ro\'yxati', orders.subtitle);
-    const widths = [1.2, 0.8, 1.3, 1.5, 1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1];
+    const widths = ORDERS_COLUMN_WEIGHTS;
     table(
       doc,
       orders.headers.map((header, i) => ({ header, width: widths[i]!, ...(i >= 5 ? { align: 'right' as const } : {}) })),
@@ -531,7 +531,7 @@ export async function generateDailyReportPdf(opts: {
 
   if (data.debtLedger.length > 0) {
     doc.moveDown(0.2);
-    const debts = debtTable(data.debtLedger, data.ledger.debt);
+    const debts = debtTable(data.debtLedger, data.ledger.debt, data.debtLedgerTotals);
     const widths = [1.3, 0.8, 2.5, 1.3, 1.4, 1.4, 1.4, 1.1];
     table(
       doc,
