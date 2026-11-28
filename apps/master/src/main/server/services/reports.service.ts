@@ -1,7 +1,7 @@
 import { ExpensePaymentMethod, ExpenseStatus, OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { expenseService } from './expense.service';
 import { writeOffService, type WriteOffLoss } from './write-off.service';
-import { dayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
+import { cogsForProfit, dayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
 import { expenseContribution } from '../lib/expense-contribution';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { getPrisma } from '../lib/prisma';
@@ -638,7 +638,12 @@ export const reportsService = {
     const partsOf = (agg: DayAgg): MoneyParts => ({
       netSales: decStr(agg.gross.minus(agg.discount)),
       serviceCharge: decStr(agg.serviceCharge),
-      cogs: decStr(agg.cogs),
+      // Tan narx as the term that makes Foyda equal the profit figure above (the cost can end in .5).
+      cogs: cogsForProfit(
+        decStr(agg.gross.minus(agg.discount)),
+        decStr(agg.operatingExpense),
+        decStr(agg.gross.minus(agg.discount).minus(agg.cogs).minus(agg.operatingExpense)),
+      ),
       operatingExpense: decStr(agg.operatingExpense),
       orderCash: decStr(agg.orderCash),
       orderCard: decStr(agg.orderCard),
@@ -1113,7 +1118,8 @@ export const reportsService = {
       money: dayMoney({
         netSales: netFoodRevenue.toFixed(0),
         serviceCharge: serviceCharge.toFixed(0),
-        cogs: totalCogs.toFixed(0),
+        // Tan narx as the term that makes Foyda equal pnl.profit (the cost can end in .5).
+        cogs: cogsForProfit(netFoodRevenue.toFixed(0), operatingForPnl.toFixed(0), pnlProfit.toFixed(0)),
         operatingExpense: operatingForPnl.toFixed(0),
         orderCash: salesCash.toFixed(0),
         orderCard: salesCard.toFixed(0),
@@ -1366,10 +1372,12 @@ export const reportsService = {
     // ledger learns later joins one of these, so Kassa follows it.
     const cashOutNaqd = new Prisma.Decimal(expenseSummary.totals.cashOutNaqd);
     const cashOutKarta = new Prisma.Decimal(expenseSummary.totals.cashOutKarta);
+    // P6 adds the day's waiter payouts to the naqd part, as it adds them to cashOut.
     const money = dayMoney({
       netSales: decStr(netSales),
       serviceCharge: decStr(serviceCharge),
-      cogs: decStr(cogs),
+      // Tan narx as the term that makes Foyda equal pnl.profit (the cost can end in .5).
+      cogs: cogsForProfit(decStr(netSales), decStr(operatingExpense), decStr(profit)),
       operatingExpense: decStr(operatingExpense),
       orderCash: decStr(orderCash),
       orderCard: decStr(orderCard),

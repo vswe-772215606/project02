@@ -49,6 +49,18 @@ export type DayMoney = {
 const som = (value: string): bigint => BigInt(value);
 const str = (value: bigint): string => value.toString();
 
+/**
+ * The Tan narx term that keeps Foyda equal to the profit figure to the so'm.
+ *
+ * A day's cost is a sum of paid / quantity splits, so it can end in .5. The ledger's profit rounds
+ * Sotuv - Tan narx - Xarajat once; rounding the cost first and then subtracting can land 1 so'm
+ * away. Pass the already-rounded profit and Tan narx becomes whatever makes Sotuv - Tan narx -
+ * Xarajat equal it (the cost itself when every term is whole).
+ */
+export function cogsForProfit(netSales: string, operatingExpense: string, profit: string): string {
+  return str(som(netSales) - som(operatingExpense) - som(profit));
+}
+
 export function dayMoney(p: MoneyParts): DayMoney {
   const kirimNaqd = som(p.orderCash) + som(p.debtRepaidCash) + som(p.expenseReturns);
   const kirimKarta = som(p.orderCard) + som(p.debtRepaidCard);
