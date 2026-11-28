@@ -173,31 +173,40 @@ export const dayCloseService = {
     });
     if (error) throw Errors.Validation(error);
     const opening = firstClose ? input.opening ?? Number(c.opening) : Number(c.opening);
-    const before = await this.figures(c);
+    // The window's cash is read here, outside the transaction (one connection); the "before" is
+    // built inside it from the row as it is then, so two corrections at once chain: the second's
+    // before is the first's after.
+    const { cashIn, cashOut } = await windowCash(c.windowStart, c.closedAt, c.day);
+    const figuresOf = (r: { opening: number; counted: number; carryOver: number }) =>
+      ({ opening: r.opening, ...closeFigures({ opening: r.opening, cashIn, cashOut, counted: r.counted, carryOver: r.carryOver }), counted: r.counted, carryOver: r.carryOver });
+    let before!: ReturnType<typeof figuresOf>;
+    let changed = false;
     await getPrisma().$transaction(async (tx) => {
       if (await dayCloseRepo.hasNext(c.id, tx)) throw Errors.DayCloseNotLatest();
+      const cur = await dayCloseRepo.findById(c.id, tx);
+      if (!cur) throw Errors.NotFound('DayClose');
+      before = figuresOf({ opening: Number(cur.opening), counted: Number(cur.counted), carryOver: Number(cur.carryOver) });
+      // Nothing to change: no write, no audit row, no message.
+      if (before.opening === opening && before.counted === input.counted && before.carryOver === input.carryOver) return;
+      changed = true;
+      const after = figuresOf({ opening, counted: input.counted, carryOver: input.carryOver });
       await dayCloseRepo.update(c.id, { counted: input.counted, carryOver: input.carryOver, opening }, tx);
+      const pick = (f: typeof before) => ({ opening: f.opening, counted: f.counted, carryOver: f.carryOver, diff: f.diff, handedOver: f.handedOver });
       await auditService.log({
         userId: input.actorUserId, action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
-        metadata: {
-          day: c.day,
-          before: { opening: Number(c.opening), counted: Number(c.counted), carryOver: Number(c.carryOver), diff: before.diff, handedOver: before.handedOver },
-          after: { opening, counted: input.counted, carryOver: input.carryOver },
-        },
+        metadata: { day: c.day, before: pick(before), after: pick(after) },
       }, tx);
     });
     // Committed. The owner's message is bounded and never fatal.
     const fresh = await dayCloseRepo.findById(c.id);
     if (!fresh) throw Errors.NotFound('DayClose');
-    const after = await this.figures(fresh);
-    try {
-      await alertService.dayCloseCorrected({
-        day: c.day, who: input.actorName,
-        before: { counted: Number(c.counted), diff: before.diff, carryOver: Number(c.carryOver), handedOver: before.handedOver },
-        after: { counted: Number(fresh.counted), diff: after.diff, carryOver: Number(fresh.carryOver), handedOver: after.handedOver },
-      });
-    } catch (error) {
-      console.error('[day-close] owner message failed:', error);
+    if (changed) {
+      const after = figuresOf({ opening: Number(fresh.opening), counted: Number(fresh.counted), carryOver: Number(fresh.carryOver) });
+      try {
+        await alertService.dayCloseCorrected({ day: c.day, who: input.actorName, before, after });
+      } catch (error) {
+        console.error('[day-close] owner message failed:', error);
+      }
     }
     return { close: await this.dto(fresh) };
   },
