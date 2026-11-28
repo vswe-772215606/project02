@@ -64,7 +64,8 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
     const from: string = (await one(`SELECT date('${to}', '-${days - 1} days') d`)).d;
     const W = (c: string) => `${tday(c)} BETWEEN '${from}' AND '${to}'`;
     const settings = Object.fromEntries((await q(`SELECT key, value FROM Setting`)).map((r) => [r.key, r.value]));
-    const maxDiscount = num(settings.max_discount_amount ?? 100000);
+    // The old default cap of the removed Maksimal setting: a fixed yardstick, no longer read from settings.
+    const OLD_DISCOUNT_CAP = 100000;
     const reportTime: string = settings.daily_report_telegram_time || '23:30';
 
     const overview = await one(`SELECT COUNT(*) bills, SUM(subtotalSnapshot) gross, SUM(discountAmountSnapshot) discount,
@@ -246,13 +247,13 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
 
     // ─── Discounts and timing ─────────────────────────────────────────────
     const disc = await one(`SELECT COUNT(*) n, SUM(discountAmountSnapshot) total, MAX(discountAmountSnapshot) max,
-      SUM(CASE WHEN discountAmountSnapshot > ${maxDiscount} THEN 1 ELSE 0 END) aboveMax,
+      SUM(CASE WHEN discountAmountSnapshot > ${OLD_DISCOUNT_CAP} THEN 1 ELSE 0 END) aboveMax,
       SUM(CASE WHEN discountAmountSnapshot >= subtotalSnapshot AND subtotalSnapshot > 0 THEN 1 ELSE 0 END) fullComp
       FROM "Order" WHERE status = 'CLOSED' AND discountAmountSnapshot > 0 AND ${W('closedAt')}`);
     add({
       id: 'discounts', area: 'Discounts', issue: '15', title: 'Discounts in the period',
       count: num(disc.n), amount: num(disc.total),
-      meaning: `Largest ${fmt(disc.max)}; above the "Maksimal" setting (${fmt(maxDiscount)}): ${num(disc.aboveMax)}; whole food bill given away: ${num(disc.fullComp)}. No reason is recorded for any of them.`,
+      meaning: `Largest ${fmt(disc.max)}; discounts above ${fmt(OLD_DISCOUNT_CAP)} so'm (the old default cap): ${num(disc.aboveMax)}; whole food bill given away: ${num(disc.fullComp)}. No reason is recorded for any of them.`,
       detail: [],
     });
 
@@ -290,7 +291,6 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
         telegramBot: settings.telegram_bot_token ? 'set' : 'not set',
         ownerChat: settings.owner_telegram_chat_id ? 'set' : 'not set',
         lastNightlySent: settings.daily_report_last_sent_date || null,
-        maxDiscount,
         alertDiscount: num(settings.alert_discount_threshold ?? 50000),
         alertExpense: num(settings.alert_expense_threshold ?? 500000),
       },
@@ -322,7 +322,7 @@ async function main() {
   console.log(`Chayxana POS — money diagnostic\n${r.source}\nPeriod: ${r.period.from} … ${r.period.to} (${r.period.days} days; ${r.period.billsAllTime} bills all time since ${r.period.firstBill})\n`);
   console.log(`Bills ${o.bills} · food ${f(o.grossFood)} − Chegirma ${f(o.discount)} = Sof sotuv ${f(o.netSales)} · Xizmat haqi ${f(o.service)}`);
   console.log(`Naqd ${f(o.cash)} · Karta ${f(o.card)} · Nasiya ${f(o.nasiya)} · Tan narxi booked ${f(o.foodCost)}`);
-  console.log(`Settings: nightly report ${r.settings.nightlyReport}; bot ${r.settings.telegramBot}; owner chat ${r.settings.ownerChat}; last nightly sent ${r.settings.lastNightlySent ?? '—'}; Maksimal ${f(r.settings.maxDiscount)}\n`);
+  console.log(`Settings: nightly report ${r.settings.nightlyReport}; bot ${r.settings.telegramBot}; owner chat ${r.settings.ownerChat}; last nightly sent ${r.settings.lastNightlySent ?? '—'}\n`);
   if (r.neverCounted.length) console.log(`Counted dishes never counted (cannot be sold): ${r.neverCounted.join(', ')}\n`);
   for (const x of r.findings) {
     const flag = x.count > 0 ? '●' : '○';

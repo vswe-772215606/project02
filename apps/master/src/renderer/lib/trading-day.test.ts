@@ -75,6 +75,15 @@ describe('nightNote', () => {
       null,
     ]);
   });
+
+  it('is shown only while the picked date is the current trading day', () => {
+    const night = at('2026-10-01T02:00'); // the trading day is 30.09
+    expect([
+      nightNote(night, '2026-09-30'),
+      nightNote(night, '2026-09-29'),
+      nightNote(night, '2026-10-01'),
+    ]).toEqual(['05:00 gacha savdo 30.09 kuniga yoziladi', null, null]);
+  });
 });
 
 describe('isCurrentTradingMonth', () => {

@@ -46,6 +46,7 @@ function buildThinDailyReport(date: string): DailyReport {
     ordersTable: [],
     mealSales: [],
     debtLedger: [],
+    debtLedgerTotals: { original: '0', repaidToday: '0', totalRepaid: '0', remaining: '0' },
   };
 }
 
@@ -203,6 +204,13 @@ function buildDailyReport(date: string): DailyReport {
     ordersTable,
     mealSales,
     debtLedger,
+    // The server sums the ledger once; the fixture does the same so the tile reads a payload figure.
+    debtLedgerTotals: {
+      original: String(debtLedger.reduce((s, r) => s + Number(r.originalAmount), 0)),
+      repaidToday: String(debtLedger.reduce((s, r) => s + Number(r.repaidToday), 0)),
+      totalRepaid: String(debtLedger.reduce((s, r) => s + Number(r.totalRepaid), 0)),
+      remaining: String(debtLedger.reduce((s, r) => s + Number(r.remainingAmount), 0)),
+    },
   };
 }
 

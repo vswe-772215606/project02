@@ -6,6 +6,7 @@ import { cogsForProfit, dayMoney, type DayMoney, type MoneyParts } from '../lib/
 import { expenseContribution } from '../lib/expense-contribution';
 import { reversalOffsetsCashOut } from '../lib/reversal-day';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
+import { debtLedgerTotals } from '../lib/debt-ledger-totals';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { debtRepo } from '../repositories/debt.repo';
@@ -418,6 +419,7 @@ export const reportsService = {
       ordersTable,
       mealSales: buildMealSales(closedOrders),
       debtLedger,
+      debtLedgerTotals: debtLedgerTotals(debtLedger),
       // Canonical DTO available for migrating renderers (T10).
       ledger,
     };

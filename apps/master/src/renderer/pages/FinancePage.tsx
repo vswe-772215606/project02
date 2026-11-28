@@ -17,7 +17,7 @@ export function FinancePage() {
   usePageTitle('Kunlik moliya');
   // Trading-day key — matches backend bucketing regardless of host TZ.
   const [date, setDate] = useState(() => tradingDayKey());
-  const note = nightNote();
+  const note = nightNote(new Date(), date);
 
   const { data, isLoading } = useQuery({
     queryKey: ['finance', 'daily', date],

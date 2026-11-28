@@ -5,7 +5,8 @@ import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 import type { ExpenseItem, ExpenseRepayStatus } from '@/api/expenses';
 import { expenseEmptyText } from '@/lib/chiqim-tile';
 
-const COLUMNS = '1fr 120px 130px';
+// Holat is wide enough for the longest chip on this page, "Bekor qilingan" (14 capitals, 12px).
+const COLUMNS = '1fr 168px 130px';
 
 const REPAY_CHIP: Record<ExpenseRepayStatus, { tone: ChipTone; label: string } | null> = {
   NOT_REPAYABLE: null,
@@ -99,7 +100,7 @@ export function ExpenseList({
                     : `${formatDateTime(item.occurredAt)} · ${item.categoryName}`}
                 </RowSub>
               </span>
-              <span>{chip ? <Chip tone={chip.tone}>{chip.label}</Chip> : null}</span>
+              <span>{chip ? <Chip tone={chip.tone} className="whitespace-nowrap">{chip.label}</Chip> : null}</span>
               <RowMoney className={item.status === 'REVERSAL' ? 'text-owed' : undefined}>
                 {item.status === 'REVERSAL' ? '-' : ''}
                 {formatMoney(item.amount)}

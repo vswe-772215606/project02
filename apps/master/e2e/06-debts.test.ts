@@ -102,6 +102,18 @@ describe('Nasiya', () => {
     expect({ status: row.status, totalRepaid: n(row.totalRepaid) }, `row: ${JSON.stringify(row)}`).toEqual({ status: 'WRITTEN_OFF', totalRepaid: 0 });
   });
 
+  it('the nasiya ledger carries its own totals, and they are the sum of the rows it lists (the Hisobot tile reads them)', async () => {
+    const report = await w.owner.get(`/api/reports/daily?date=${D2}`);
+    const sum = (key: string) => report.debtLedger.reduce((s: number, r: any) => s + n(r[key]), 0);
+    expect(report.debtLedger.length).toBeGreaterThan(0);
+    expect(report.debtLedgerTotals).toEqual({
+      original: String(sum('originalAmount')),
+      repaidToday: String(sum('repaidToday')),
+      totalRepaid: String(sum('totalRepaid')),
+      remaining: String(sum('remainingAmount')),
+    });
+  });
+
   it('control: the written-off debt leaves Qarz qoldig\'i (rebuilt from debts and repayment rows)', async () => {
     const l = await ledger(D2);
     const open = await env.prisma.debt.findMany({ where: { writtenOffAt: null }, include: { repayments: true } });

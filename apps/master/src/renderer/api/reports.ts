@@ -300,6 +300,8 @@ export interface DailyReport {
     lastRepaymentAt: string | null;
     openedToday: boolean;
   }>;
+  /** The sums of the rows above, from the server; a tile reads these, it does not add the rows. */
+  debtLedgerTotals: { original: string; repaidToday: string; totalRepaid: string; remaining: string };
 }
 
 /**

@@ -47,7 +47,8 @@ const confirmSchema = z.object({
   // A typed so'm amount; no cap (money rules D3). The reason is required by
   // the service when the discount given is above 0.
   discountAmount: somAmountOrZero.nullable().optional(),
-  discountReason: z.string().max(200).nullable().optional(),
+  // Trim first, then the 200-character limit: a reason is what a person wrote, not the spaces around it.
+  discountReason: z.string().trim().max(200).nullable().optional(),
   payments: z.array(z.object({
     method: z.nativeEnum(PaymentMethod),
     amount: somAmountOrZero,

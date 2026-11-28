@@ -1,26 +1,15 @@
-import { useMemo } from 'react';
 import type { DailyReport } from '@/api/reports';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { DateTimeCell } from '@/components/data/DateCell';
 import { RowMoney, RowSub } from '@/components/blocks';
 import { lossNowLine } from '@/lib/debt-view';
 import { formatMoney } from '@/lib/format';
-import { ReportStatusBadge, Section, StatTile, sumMoney } from './report-helpers';
+import { ReportStatusBadge, Section, StatTile } from './report-helpers';
 import { HandCoins, ArrowDownToLine, ArrowUpFromLine, Users } from 'lucide-react';
 
 type DebtRow = DailyReport['debtLedger'][number];
 
 export function DebtSection({ report }: { report: DailyReport }) {
-  const debtTotals = useMemo(
-    () => ({
-      original: sumMoney(report.debtLedger.map((item) => item.originalAmount)),
-      repaidToday: sumMoney(report.debtLedger.map((item) => item.repaidToday)),
-      totalRepaid: sumMoney(report.debtLedger.map((item) => item.totalRepaid)),
-      remaining: sumMoney(report.debtLedger.map((item) => item.remainingAmount)),
-    }),
-    [report.debtLedger],
-  );
-
   const columns: DataTableColumn<DebtRow>[] = [
     {
       key: 'openedAt',
@@ -114,7 +103,7 @@ export function DebtSection({ report }: { report: DailyReport }) {
         />
         <StatTile
           label="Ro'yxatda jami"
-          value={formatMoney(debtTotals.remaining)}
+          value={formatMoney(report.debtLedgerTotals.remaining)}
           hint={`${report.debtLedger.length} ta qarz`}
           icon={Users}
         />

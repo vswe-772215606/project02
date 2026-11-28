@@ -72,6 +72,20 @@ describe('Chegirma', () => {
     ).toEqual({ none: 400, code: 'VALIDATION', message: 'Chegirma sababini yozing', blank: 400, payments: 0, status: 'SENT' });
   });
 
+  it('[D3] a reason of 200 characters inside surrounding spaces is accepted; 201 real characters are refused', async () => {
+    const body = (reason: string) => ({ discountAmount: 5000, discountReason: reason, payments: [{ method: 'CASH', amount: 40000 }] });
+    const refusedId = await sentOrder([[w.items.osh, 1]]); // 45 000
+    const refused = await w.admin.call('POST', `/api/orders/${refusedId}/confirm`, body('x'.repeat(201)));
+    const padded = '  ' + 'y'.repeat(200) + '   ';
+    const acceptedId = await sentOrder([[w.items.osh, 1]]);
+    const accepted = await w.admin.call('POST', `/api/orders/${acceptedId}/confirm`, body(padded));
+    expect({
+      refused: [refused.status, refused.body?.error?.code],
+      accepted: accepted.status,
+      stored: accepted.body?.discountReason,
+    }, JSON.stringify([refused.body, accepted.body])).toEqual({ refused: [400, 'VALIDATION'], accepted: 200, stored: 'y'.repeat(200) });
+  });
+
   it('[D3] the reason is stored on the bill and in its confirm audit; a bill with no discount stores none', async () => {
     const id = await sentOrder([[w.items.osh, 2]]); // 90 000
     const closed = await w.admin.post(`/api/orders/${id}/confirm`, {

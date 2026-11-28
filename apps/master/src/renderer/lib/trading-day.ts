@@ -60,9 +60,12 @@ export function presetRange(preset: RangePreset, now: Date = new Date()): { from
 
 /**
  * Between 00:00 and 05:00 the sales still go to the evening's trading day;
- * Kunlik moliya says so beside its date. Null the rest of the day.
+ * Kunlik moliya says so beside its date. Null the rest of the day, and null
+ * when `pickedDay` is given and is not the current trading day (the note is
+ * about tonight, not about the day on screen).
  */
-export function nightNote(now: Date = new Date()): string | null {
+export function nightNote(now: Date = new Date(), pickedDay?: string): string | null {
+  if (pickedDay !== undefined && pickedDay !== tradingDayKey(now)) return null;
   const tashkentHour = new Date(now.getTime() + TASHKENT_OFFSET_MS).getUTCHours();
   if (tashkentHour >= 5) return null;
   const [, mm, dd] = tradingDayKey(now).split('-');
