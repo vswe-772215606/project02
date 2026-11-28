@@ -129,6 +129,9 @@ export const expenseService = {
 
     // Per-row view of the same rule, for Kunlik moliya's Xarajat section (additive, read-only).
     const rowContributions: Record<string, { operating: string; isAvans: boolean }> = {};
+    // The two parts of naqd Chiqim: ingredient-category rows (Mahsulot xaridi, Keldi) and the rest.
+    let cashOutNaqdIngredient = new Prisma.Decimal(0);
+    let cashOutNaqdOther = new Prisma.Decimal(0);
 
     const byCategoryMap = new Map<string, { categoryId: string; categoryName: string; amount: Prisma.Decimal }>();
 
@@ -176,6 +179,8 @@ export const expenseService = {
         cashOutKarta = cashOutKarta.plus(sign);
       } else {
         cashOutNaqd = cashOutNaqd.plus(sign);
+        if (item.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID) cashOutNaqdIngredient = cashOutNaqdIngredient.plus(sign);
+        else cashOutNaqdOther = cashOutNaqdOther.plus(sign);
       }
       const existing = byCategoryMap.get(item.categoryId) ?? {
         categoryId: item.categoryId,
@@ -209,6 +214,8 @@ export const expenseService = {
         cashOut: decimalToString(gross.minus(sameDayReversal)),
         cashOutNaqd: decimalToString(cashOutNaqd),
         cashOutKarta: decimalToString(cashOutKarta),
+        cashOutNaqdIngredient: decimalToString(cashOutNaqdIngredient),
+        cashOutNaqdOther: decimalToString(cashOutNaqdOther),
         operating: decimalToString(operating),
         pendingRepayable: decimalToString(pendingRepayable),
         writeOffLoss: decimalToString(writeOffLoss),

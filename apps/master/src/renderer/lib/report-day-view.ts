@@ -128,7 +128,7 @@ export function grandSummaryGroups(report: DailyReport): Group[] {
     { label: '− Tan narx', value: minus(m.tanNarx), tone: 'muted' },
     { label: '− Xarajat', value: minus(m.xarajat), tone: 'muted' },
     { label: 'Foyda', value: m.foyda, emphasis: 'total', tone: Number(m.foyda) >= 0 ? 'good' : 'danger' },
-    { label: 'Kassa', value: m.kassa, emphasis: 'total', tone: Number(m.kassa) >= 0 ? 'good' : 'danger' },
+    { label: 'Kassa', value: signedKassa(m.kassa), kind: 'text', emphasis: 'total', tone: Number(m.kassa) >= 0 ? 'good' : 'danger' },
   ];
 
   return [

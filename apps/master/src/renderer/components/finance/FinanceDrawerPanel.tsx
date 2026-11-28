@@ -23,7 +23,7 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
   }
 
   const { money } = data;
-  const figures = drawerFigures(money, data.outflow.purchasesTotal);
+  const figures = drawerFigures(money, data.outflow);
 
   return (
     <Panel

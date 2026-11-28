@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { RowMoney } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { MONTH_TABLE_HEAD, monthlyRowCells } from '@/lib/report-range-view';
+import { MONTH_TABLE_HEAD, monthlyRowCells, monthlyTotalsRow } from '@/lib/report-range-view';
 
 type Props = {
   report: MonthlyReport;
@@ -30,19 +30,23 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
   // Every day in the month, including days with no activity — a blank row is
   // how a closed day shows up, so filtering them out would hide it.
   const rows = report.daily;
+  const totalsRow = monthlyTotalsRow(report);
 
   const columns: DataTableColumn<MonthlyDayRow>[] = [
     {
       key: 'date',
       header: MONTH_TABLE_HEAD[0],
-      cell: (row) => (
-        <div className="font-medium tabular-nums">
-          {dayLabel(row.date)}{' '}
-          <span className="text-[13px] font-normal text-muted-foreground">
-            {weekdayLabel(row.date)}
-          </span>
-        </div>
-      ),
+      cell: (row) =>
+        row === totalsRow ? (
+          <div className="font-semibold">Oy jami</div>
+        ) : (
+          <div className="font-medium tabular-nums">
+            {dayLabel(row.date)}{' '}
+            <span className="text-[13px] font-normal text-muted-foreground">
+              {weekdayLabel(row.date)}
+            </span>
+          </div>
+        ),
       width: '6rem',
     },
     {
@@ -122,6 +126,7 @@ export function MonthlyTable({ report, onSelectDay }: Props) {
           data={rows}
           rowKey={(row) => row.date}
           onRowClick={onSelectDay}
+          footer={totalsRow}
           emptyState="Bu oyda ma'lumot yo'q."
         />
       </CardContent>

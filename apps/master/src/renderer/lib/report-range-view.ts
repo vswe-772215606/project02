@@ -40,9 +40,23 @@ export function monthlyRowCells(row: MonthlyDayRow) {
     foyda: formatMoney(m.foyda),
     foydaSign: Number(m.foyda) >= 0 ? ('good' as const) : ('danger' as const),
     chiqim: formatMoney(m.chiqim.jami),
-    kassa: formatMoney(m.kassa),
+    kassa: signedKassa(m.kassa),
     kassaSign: Number(m.kassa) >= 0 ? ('good' as const) : ('danger' as const),
   };
+}
+
+/**
+ * The month's totals row, shaped like a day row so the same cells print it. Every figure is
+ * `monthly.totals.money` as the server sent it (the sum of the days), never re-added here.
+ */
+export function monthlyTotalsRow(report: MonthlyReport): MonthlyDayRow {
+  const t = report.totals;
+  return {
+    date: 'Jami',
+    sales: { closedOrders: t.closedOrders },
+    debtSnapshot: { outstandingTotal: t.outstandingDebtEndOfMonth },
+    money: t.money,
+  } as unknown as MonthlyDayRow;
 }
 
 /** The range's Foyda card: Ovqat jami, − Chegirma, Sotuv, − Tan narx, − Xarajat, Foyda. */

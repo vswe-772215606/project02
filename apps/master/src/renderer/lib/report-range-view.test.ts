@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney, MonthlyDayRow, MonthlyReport, SummaryReport } from '@/api/reports';
-import { MONTH_TABLE_HEAD, monthlyRowCells, monthlyTiles, rangeCashView, rangeFoydaRows } from './report-range-view';
+import { MONTH_TABLE_HEAD, monthlyRowCells, monthlyTiles, monthlyTotalsRow, rangeCashView, rangeFoydaRows } from './report-range-view';
 
 const NB = ' ';
 const n = (s: string) => Number(s);
@@ -86,7 +86,20 @@ describe('monthlyRowCells and the table head', () => {
   });
   it('reads each cell from the row money, so Foyda can be checked against its terms', () => {
     const c = monthlyRowCells({ money } as unknown as MonthlyDayRow);
-    expect(c).toMatchObject({ sotuv: `114${NB}000`, tanNarx: `62${NB}000`, xarajat: `50${NB}000`, foyda: `2${NB}000`, chiqim: `50${NB}000`, kassa: `30${NB}000` });
+    expect(c).toMatchObject({ sotuv: `114${NB}000`, tanNarx: `62${NB}000`, xarajat: `50${NB}000`, foyda: `2${NB}000`, chiqim: `50${NB}000`, kassa: `+30${NB}000` });
     expect(114000 - 62000 - 50000).toBe(n(money.foyda));
+  });
+  it('Kassa is signed like the tiles and the drawer: + on zero and above, - below', () => {
+    const cell = (kassa: string) => monthlyRowCells({ money: { ...money, kassa } } as unknown as MonthlyDayRow).kassa;
+    expect([cell('30000'), cell('0'), cell('-40000')]).toEqual([`+30${NB}000`, '+0', `-40${NB}000`]);
+  });
+  it("the month's totals row reads monthly.totals.money, so Foyda can be checked against the month's Sotuv, Tan narx and Xarajat", () => {
+    const totals = { closedOrders: 12, canceledOrders: 1, outstandingDebtEndOfMonth: '14000', money: { ...money, sotuv: '228000', tanNarx: '124000', xarajat: '100000', foyda: '4000', kassa: '60000' } };
+    const row = monthlyTotalsRow({ month: '2026-10', totals, daily: [] } as unknown as MonthlyReport);
+    expect(row.money).toBe(totals.money);
+    expect({ orders: row.sales.closedOrders, debt: row.debtSnapshot.outstandingTotal }).toEqual({ orders: 12, debt: '14000' });
+    const c = monthlyRowCells(row);
+    expect({ sotuv: c.sotuv, tanNarx: c.tanNarx, xarajat: c.xarajat, foyda: c.foyda }).toEqual({ sotuv: `228${NB}000`, tanNarx: `124${NB}000`, xarajat: `100${NB}000`, foyda: `4${NB}000` });
+    expect(228000 - 124000 - 100000).toBe(4000);
   });
 });

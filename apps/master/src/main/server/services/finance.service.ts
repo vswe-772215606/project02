@@ -135,6 +135,9 @@ export const financeService = {
         pendingRepayable: ledger.outflow.pendingRepayable,
         // Cash that actually left the till today (drives "Jami ketgan" + drawer).
         cashOut: ledger.cashflow.cashOut,
+        // The two parts of naqd Chiqim, from the loop that builds its Naqd/Karta split (they add up to money.chiqim.naqd).
+        cashOutNaqdIngredient: expenseSummary.totals.cashOutNaqdIngredient,
+        cashOutNaqdOther: expenseSummary.totals.cashOutNaqdOther,
         totalOut: money.chiqim.jami,
         // What the day gave up on: avans and nasiya written off today. Both are
         // losses in the P&L (inside operatingExpense), never cash out.

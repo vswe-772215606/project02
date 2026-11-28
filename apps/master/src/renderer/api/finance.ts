@@ -47,6 +47,9 @@ export type FinanceDaily = {
     expensesNet: string;
     operatingExpense: string;
     pendingRepayable: string;
+    /** Naqd Chiqim from ingredient-category rows (Mahsulot xaridi), net of a same-day undo; with `cashOutNaqdOther` it is `money.chiqim.naqd`. */
+    cashOutNaqdIngredient: string;
+    cashOutNaqdOther: string;
     // Cash that actually left the till today (Chiqim; its naqd part drives Kassa).
     cashOut: string;
     totalOut: string;

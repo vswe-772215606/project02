@@ -104,7 +104,7 @@ describe('grandSummaryGroups', () => {
   it('Nasiya holati renames the repaid line; Yakuniy natija ends Foyda then Kassa (cash only)', () => {
     expect(byTitle('Nasiya holati')[1]!.label).toBe("Bugungi nasiya to'lovi");
     expect(byTitle('Yakuniy natija').map((x) => [x.label, x.value])).toEqual([
-      ['Sotuv', '114000'], ['− Tan narx', '-62000'], ['− Xarajat', '-50000'], ['Foyda', '2000'], ['Kassa', '30000'],
+      ['Sotuv', '114000'], ['− Tan narx', '-62000'], ['− Xarajat', '-50000'], ['Foyda', '2000'], ['Kassa', `+30${NB}000`],
     ]);
   });
 });

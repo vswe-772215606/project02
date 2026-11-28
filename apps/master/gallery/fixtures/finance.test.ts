@@ -68,6 +68,12 @@ describe('gallery finance fixture, today', () => {
     expect(s.rows.map((r) => r.id)).not.toContain('x-15r');
   });
 
+  it("the drawer's two parts of naqd Chiqim add up to money.chiqim.naqd, today and on a thin day", async () => {
+    for (const d of [await day(), await day('2026-03-04')]) {
+      expect(n(d.outflow.cashOutNaqdIngredient) + n(d.outflow.cashOutNaqdOther)).toBe(n(d.money.chiqim.naqd));
+    }
+  });
+
   it('on a discount day Ovqat jami - Chegirma is the Sotuv tile', async () => {
     const d = await day();
     expect(n(d.sales.discounts)).toBeGreaterThan(0);

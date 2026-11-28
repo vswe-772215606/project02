@@ -684,6 +684,14 @@ describe('4. Keldi — Manti, count 50, tan narx 25 000, on a day of its own (D2
     expect.soft(n(e.totals.operating), 'list operating == ledger pnl.operatingExpense').toBe(n(d.pnl.operatingExpense));
   });
 
+  it("the drawer's two parts of naqd Chiqim (Mahsulot xaridi, Boshqa) are sent by the server and add up to money.chiqim.naqd on the day of a Keldi undo", async () => {
+    const d = await daily(D2);
+    const parts = { ingredient: n(d.outflow.cashOutNaqdIngredient), other: n(d.outflow.cashOutNaqdOther) };
+    // Keldi 100 000 (undone the same day: +100 000 - 100 000), 200 000 and 900 000 are all Naqd Mahsulot xaridi rows: 1 100 000.
+    expect.soft(parts, JSON.stringify(d.outflow)).toEqual({ ingredient: 1100000, other: 0 });
+    expect.soft(parts.ingredient + parts.other, 'the two rows sum to money.chiqim.naqd').toBe(n(d.money.chiqim.naqd));
+  });
+
   // ═══ 9. Money shape ═════════════════════════════════════════════════════
 
   it("9. on the wire every amount is a whole so'm except the tan narx (costPrice / unitCost)", async () => {

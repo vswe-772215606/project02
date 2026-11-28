@@ -2,6 +2,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { DailyReport } from '@/api/reports';
 import { FieldLabel } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
+import { signedKassa } from '@/lib/day-money-view';
 import { foydaRows, rowValue, type RowSpec } from '@/lib/report-day-view';
 import { Row, Section, type Tone } from './report-helpers';
 import { cn } from '@/lib/utils';
@@ -11,7 +12,7 @@ type ProfitProps = {
   value: string;
 };
 
-function ProfitHeadline({ label, value, prominent }: ProfitProps & { prominent?: boolean }) {
+function ProfitHeadline({ label, value, shown, prominent }: ProfitProps & { shown?: string; prominent?: boolean }) {
   const n = Number(value);
   const isProfit = n > 0;
   const isLoss = n < 0;
@@ -39,7 +40,7 @@ function ProfitHeadline({ label, value, prominent }: ProfitProps & { prominent?:
           isLoss && 'text-destructive',
         )}
       >
-        {formatMoney(value)}
+        {shown ?? formatMoney(value)}
       </div>
     </div>
   );
@@ -55,7 +56,7 @@ export function ResultsSection({ report }: { report: DailyReport }) {
     <Section title="Bugungi natija">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <ProfitHeadline label="Foyda" value={money.foyda} prominent />
-        <ProfitHeadline label="Kassa" value={money.kassa} />
+        <ProfitHeadline label="Kassa" value={money.kassa} shown={signedKassa(money.kassa)} />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">

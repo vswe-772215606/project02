@@ -27,6 +27,8 @@ type DataTableProps<T> = {
   emptyState?: ReactNode;
   rowKey: (row: T) => string;
   onRowClick?: (row: T) => void;
+  /** One closing row (a totals row), printed with the same cells, bold, and not clickable. */
+  footer?: T;
   skeletonRows?: number;
   className?: string;
 };
@@ -51,6 +53,7 @@ export function DataTable<T>({
   emptyState,
   rowKey,
   onRowClick,
+  footer,
   skeletonRows = 5,
   className,
 }: DataTableProps<T>) {
@@ -117,6 +120,16 @@ export function DataTable<T>({
                   ))}
                 </TableRow>
               ))}
+
+            {!isLoading && footer !== undefined && !isEmpty && (
+              <TableRow className="border-t-2 font-semibold">
+                {columns.map((col) => (
+                  <TableCell key={col.key} className={cn(alignClass(col.align), col.className)}>
+                    {col.cell(footer)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </div>

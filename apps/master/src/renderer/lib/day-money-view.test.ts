@@ -46,14 +46,18 @@ describe('financeTiles', () => {
 });
 
 describe('drawerFigures', () => {
-  it('splits naqd Chiqim into Mahsulot xaridi and Boshqa so the two add up to it, and keeps Karta out of Kassa', () => {
+  it('shows the two server-sent parts of naqd Chiqim, which add up to it, and keeps Karta out of Kassa', () => {
     // 170 000 naqd Chiqim = Mahsulot xaridi 80 000 + Boshqa 90 000.
-    const f = drawerFigures(day, 80000);
+    const f = drawerFigures(day, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '90000' });
     expect({ a: f.mahsulotXaridi, b: f.boshqa }).toEqual({ a: `80${NB}000`, b: `90${NB}000` });
     expect(80000 + 90000).toBe(Number(day.chiqim.naqd));
     expect(f.kartaKirim).toBe(`50${NB}000`);
     expect(f.kartaChiqim).toBe('0');
     expect('kassa' in f).toBe(false);
+  });
+  it('does not derive Boshqa from a stock-entry figure: a Keldi undone the same day leaves Mahsulot xaridi 0 and Boshqa the whole naqd', () => {
+    const f = drawerFigures({ ...day, chiqim: { naqd: '30000', karta: '0', jami: '30000' } }, { cashOutNaqdIngredient: '0', cashOutNaqdOther: '30000' });
+    expect({ a: f.mahsulotXaridi, b: f.boshqa }).toEqual({ a: '0', b: `30${NB}000` });
   });
 });
 

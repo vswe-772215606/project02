@@ -4,8 +4,7 @@ import { formatMoney } from './format';
 
 /**
  * What Bugun and Kunlik moliya print, in the ledger's words (money rules D17).
- * Every figure is read from `money`; the only subtraction here is the panel's
- * Boshqa row, Chiqim (naqd) less Mahsulot xaridi.
+ * Every figure is read from `money` or a named payload field; nothing is subtracted here.
  */
 
 export type Figure = { label: string; value: string; note: string };
@@ -42,13 +41,13 @@ export function financeTiles(money: DayMoney, portions: number): Figure[] {
 
 /**
  * The drawer panel's figures that are not a plain read of one field. Chiqim (naqd) is shown as two
- * indented rows that add up to it: Mahsulot xaridi, and Boshqa (the rest of the naqd Chiqim).
+ * indented rows that add up to it: Mahsulot xaridi and Boshqa, both sent by the server from the loop
+ * that builds the Naqd/Karta split.
  */
-export function drawerFigures(money: DayMoney, purchasesTotal: number | string) {
-  const other = Number(money.chiqim.naqd) - Number(purchasesTotal);
+export function drawerFigures(money: DayMoney, naqdParts: { cashOutNaqdIngredient: string; cashOutNaqdOther: string }) {
   return {
-    mahsulotXaridi: formatMoney(purchasesTotal),
-    boshqa: formatMoney(other),
+    mahsulotXaridi: formatMoney(naqdParts.cashOutNaqdIngredient),
+    boshqa: formatMoney(naqdParts.cashOutNaqdOther),
     kartaKirim: formatMoney(money.kirim.karta),
     kartaChiqim: formatMoney(money.chiqim.karta),
   };

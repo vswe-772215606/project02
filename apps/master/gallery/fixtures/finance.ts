@@ -418,6 +418,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
       totalIn: String(d.cash + d.card + d.debtRepay + d.expenseReturn),
     },
     outflow: {
+      cashOutNaqdIngredient: '0', cashOutNaqdOther: money.chiqim.naqd,
       purchasesTotal: '0', purchasesCount: 0, expensesGross: String(d.operating), expensesReversal: '0',
       expensesSameDayReversal: '0', expensesNet: String(d.operating), operatingExpense: String(d.operating),
       pendingRepayable: '0', cashOut: String(d.operating), totalOut: String(d.operating),
@@ -467,6 +468,9 @@ function buildFinanceDaily(date: string): FinanceDaily {
       totalIn: String(totalIn),
     },
     outflow: {
+      // The Keldi purchase (paid in cash) is the ingredient share of naqd Chiqim; the rest is the other cash expenses.
+      cashOutNaqdIngredient: String(purchasesTotal),
+      cashOutNaqdOther: String(cashOutNaqd - purchasesTotal),
       purchasesTotal: String(purchasesTotal),
       purchasesCount,
       expensesGross: String(expensesGross),
