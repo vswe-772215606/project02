@@ -215,6 +215,7 @@ function monthlyDayRow(dateKey: string): MonthlyDayRow {
     pnl: { revenue: String(d.net), cogs: String(d.cogs), operatingExpense: String(d.operating), profit: String(profit) },
     results: { salesBasedProfit: String(profit), cashflowBasedNet: String(drawer) },
     debtSnapshot: { outstandingTotal: String(d.outstanding) },
+    money: moneyOfDay(dateKey),
   };
 }
 
@@ -244,6 +245,7 @@ function buildMonthlyReport(month: string): MonthlyReport {
       salesBasedProfit: String(sum(daily.map((d) => d.results.salesBasedProfit))),
       cashflowBasedNet: String(sum(daily.map((d) => d.results.cashflowBasedNet))),
       outstandingDebtEndOfMonth: last?.debtSnapshot.outstandingTotal ?? '0',
+      money: sumDayMoney(daily.map((d) => d.money)),
     },
     daily,
   };
@@ -317,7 +319,8 @@ function buildSummaryReport(from: string, to: string): SummaryReport {
       qty: Math.round(r.qty * scale),
       revenue: String(Math.round(r.revenue * scale)),
       cogs: String(Math.round(r.cogs * scale)),
-      profit: String(Math.round((r.revenue - r.cogs) * scale)),
+      // Ovqat jami less Tan narx of the same row, so the table adds up as shown.
+      profit: String(Math.round(r.revenue * scale) - Math.round(r.cogs * scale)),
     }))
     .sort((a, b) => Number(b.revenue) - Number(a.revenue));
 
@@ -330,6 +333,7 @@ function buildSummaryReport(from: string, to: string): SummaryReport {
         qty: sum(byMenuCategory.map((r) => r.qty)),
         revenue: String(sum(byMenuCategory.map((r) => r.revenue))),
         cogs: String(sum(byMenuCategory.map((r) => r.cogs))),
+        profit: String(sum(byMenuCategory.map((r) => r.profit))),
       },
       other: { debtRepaid: String(debtRepaid), expenseReturns: String(expenseReturns) },
       salesByPaymentMethod: { cash: String(cash), card: String(card), debt: String(sum(days.map((d) => d.debtSales))) },

@@ -1107,6 +1107,8 @@ export const reportsService = {
           qty: foodQty,
           revenue: totalRevenue.toFixed(0),
           cogs: totalCogs.toFixed(0),
+          // The Ustama of the categories above, read by Hisobot so its Jami row adds nothing up on screen.
+          profit: totalRevenue.minus(totalCogs).toFixed(0),
         },
         // Non-sales inflows (only relevant to cash basis but useful for both)
         other: {

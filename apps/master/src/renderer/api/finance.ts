@@ -47,7 +47,7 @@ export type FinanceDaily = {
     expensesNet: string;
     operatingExpense: string;
     pendingRepayable: string;
-    // Cash that actually left the till today (drives "Jami ketgan" + drawer).
+    // Cash that actually left the till today (Chiqim; its naqd part drives Kassa).
     cashOut: string;
     totalOut: string;
   };

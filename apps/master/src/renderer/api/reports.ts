@@ -320,6 +320,8 @@ export interface MonthlyDayRow {
   debtSnapshot: {
     outstandingTotal: string;
   };
+  /** The day in the ledger's words (money rules D17); the month table reads every figure from here. */
+  money: DayMoney;
 }
 
 export interface MonthlyReport {
@@ -337,6 +339,8 @@ export interface MonthlyReport {
     salesBasedProfit: string;
     cashflowBasedNet: string;
     outstandingDebtEndOfMonth: string;
+    /** The month in the ledger's words: the sum of its days. */
+    money: DayMoney;
   };
   daily: MonthlyDayRow[];
 }
@@ -357,6 +361,8 @@ export interface SummaryReport {
       qty: number;
       revenue: string;
       cogs: string;
+      /** Ustama of the categories above, before Chegirma (revenue less cogs, read from the server). */
+      profit: string;
     };
     other: {
       debtRepaid: string;

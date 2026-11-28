@@ -137,6 +137,8 @@ describe('The month and the range (D17)', () => {
     const day = moneyWords(ledger.money);
     expect({ row: moneyWords(row.money), month: moneyWords(month.totals.money), period: moneyWords(period.money) })
       .toEqual({ row: day, month: day, period: day });
+    // The category table's Jami Ustama is the server's own: food 114 000 (before Chegirma) - Tan narx 62 000 = 52 000.
+    expect(n(period.incomes.totals.profit)).toBe(52000);
   });
 });
 
