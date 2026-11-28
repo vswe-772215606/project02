@@ -91,7 +91,7 @@ describe('Closing the first day', () => {
       .toEqual({ day: D1, by: 'Admin', at: at(`${D1}T23:10`).toISOString() });
     // What the screen showed is stored, and a close nobody corrected says so; no report is sent yet (Task 9).
     expect({ expectedAtClose: n(r.body.close.expectedAtClose), corrected: r.body.close.corrected, report: r.body.report })
-      .toEqual({ expectedAtClose: 270000, corrected: false, report: 'NOT_SENT' });
+      .toEqual({ expectedAtClose: 270000, corrected: false, report: 'OFF' }); // this harness has the owner's report switched off; 09-nightly-report covers SENT / BOT_OFF / FAILED
     const audit = await env.prisma.auditLog.findFirstOrThrow({ where: { action: 'DAY_CLOSED' } });
     expect(audit.metadata).toMatchObject({ day: D1, expected: 270000, counted: 250000, diff: -20000, handedOver: 150000 });
     // The handover to the owner is not Chiqim: the day's ledger is the same after the close.

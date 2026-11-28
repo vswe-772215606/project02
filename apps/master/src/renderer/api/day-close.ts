@@ -55,7 +55,7 @@ export type DayCloseDto = {
 };
 
 /** The owner's report outcome of a close. */
-// server: Task 9 (today the server always answers 'OFF')
+// The server's outcome: SENT, BOT_OFF, FAILED, OFF (switched off) or PENDING (still sending after 5 s).
 export type DayCloseReport = ReportOutcome;
 
 export type CloseBody = {
