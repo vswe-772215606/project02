@@ -126,6 +126,7 @@ enum AuditAction {
   ORDER_LINE_ADDED
   ORDER_LINE_CHANGED
   ORDER_LINE_REMOVED
+  WAITER_PAYOUT_RECORDED
 }
 
 enum IngredientMovementType {
@@ -180,6 +181,8 @@ model User {
   expensesWrittenOff    Expense[]            @relation("ExpenseWriteOff")
   expenseReturnsReceived ExpenseReturn[]     @relation("ExpenseReturnReceiver")
   stockEntries          StockEntry[]         @relation("StockEntryActor")
+  waiterPayoutsReceived WaiterPayout[]       @relation("WaiterPayoutWaiter")
+  waiterPayoutsRecorded WaiterPayout[]       @relation("WaiterPayoutRecorder")
 
   @@index([role])
   @@index([isActive])
@@ -835,4 +838,22 @@ model StockEntry {
 
   @@index([menuItemId, occurredAt])
   @@index([occurredAt])
+}
+
+// One payout of Xizmat haqi to a waiter (money rules D16). A negative amount is
+// cash the waiter gave back; a mistaken payout is corrected by the opposite row.
+model WaiterPayout {
+  id          String   @id @default(cuid())
+  waiterId    String
+  amount      Decimal
+  note        String?
+  paidAt      DateTime
+  createdById String
+  createdAt   DateTime @default(now())
+
+  waiter    User @relation("WaiterPayoutWaiter", fields: [waiterId], references: [id])
+  createdBy User @relation("WaiterPayoutRecorder", fields: [createdById], references: [id])
+
+  @@index([waiterId, paidAt])
+  @@index([paidAt])
 }
