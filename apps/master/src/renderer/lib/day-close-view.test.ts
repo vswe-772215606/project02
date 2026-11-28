@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, correctionBody, farqText, followToday, reportLine, WINDOW_CASH_LABELS } from './day-close-view';
+import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, correctionBody, farqText, followToday, leaveStep, LEAVE_WARNING, reportLine, WINDOW_CASH_LABELS } from './day-close-view';
 
 const base = { opening: 200000, typedOpening: null, movement: 70000, counted: 250000, countedTyped: true, carryOver: 100000 };
 
@@ -102,5 +102,20 @@ describe('correctionBody (K7: what Sanoqni tuzatish sends)', () => {
 describe('WINDOW_CASH_LABELS (K10: the count window is never named like the day)', () => {
   it('are the Telegram report\'s words, and never the Kassa panel\'s Kirim (naqd) / Chiqim (naqd)', () => {
     expect(WINDOW_CASH_LABELS).toEqual({ cashIn: 'Oraliqdagi naqd kirim', cashOut: 'Oraliqdagi naqd chiqim' });
+  });
+});
+
+describe('leaveStep (K11: Escape and Bekor qilish never throw a typed count away at once)', () => {
+  it('nothing typed: the first Escape leaves', () => {
+    expect(leaveStep({ typed: false, warned: false })).toEqual({ leave: true, warned: false });
+  });
+  it('something typed: the first Escape only warns', () => {
+    expect(leaveStep({ typed: true, warned: false })).toEqual({ leave: false, warned: true });
+  });
+  it('the second Escape after the warning leaves', () => {
+    expect(leaveStep({ typed: true, warned: true })).toEqual({ leave: true, warned: false });
+  });
+  it('the warning says what happens, in the given words', () => {
+    expect(LEAVE_WARNING).toBe("Kiritilgan sonlar o'chadi. Chiqish uchun yana Esc bosing.");
   });
 });

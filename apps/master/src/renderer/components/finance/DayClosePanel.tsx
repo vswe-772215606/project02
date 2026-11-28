@@ -8,7 +8,7 @@ import { AmountField, Field, FieldLabel, Row, RowMoney, Seam } from '@/component
 import { ExpenseCreateDialog } from '@/components/expenses/ExpenseCreateDialog';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { Button } from '@/components/ui/button';
-import { closeHeadLine, closesDayLine, closeView, correctionBody, farqText, WINDOW_CASH_LABELS } from '@/lib/day-close-view';
+import { closeHeadLine, closesDayLine, closeView, correctionBody, farqText, LEAVE_WARNING, leaveStep, WINDOW_CASH_LABELS } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDate, formatMoney } from '@/lib/format';
 
@@ -62,6 +62,9 @@ export function DayClosePanel({
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [payingWaiter, setPayingWaiter] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Something was typed into Sanaldi, Ertaga qoladi or Ertalab kassada; a first Escape then only warns (K11).
+  const [typed, setTyped] = useState(false);
+  const [leaveWarned, setLeaveWarned] = useState(false);
 
   const refs = {
     opening: useRef<HTMLDivElement>(null),
@@ -126,15 +129,23 @@ export function DayClosePanel({
     mutation.mutate();
   };
 
+  /** Escape and Bekor qilish: two steps when figures were typed (`leaveStep`). */
+  const requestLeave = () => {
+    if (mutation.isPending) return;
+    const step = leaveStep({ typed, warned: leaveWarned });
+    setLeaveWarned(step.warned);
+    if (step.leave) onDone();
+  };
+
   const busyElsewhere = payingWaiter !== null || expenseOpen;
   useEffect(() => {
     if (busyElsewhere) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !mutation.isPending) onDone();
+      if (event.key === 'Escape') requestLeave();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busyElsewhere, mutation.isPending, onDone]);
+  });
 
   if (payingWaiter !== null) {
     return (
@@ -167,6 +178,8 @@ export function DayClosePanel({
   const message = view.error ?? serverError;
   const edit = <T,>(set: (v: T) => void) => (v: T) => {
     setServerError(null);
+    setTyped(true);
+    setLeaveWarned(false);
     set(v);
   };
 
@@ -189,6 +202,11 @@ export function DayClosePanel({
                 {message}
               </Field>
             ) : null}
+            {leaveWarned ? (
+              <Field tone="owed" className="py-2 text-[13px]" role="alert">
+                {LEAVE_WARNING}
+              </Field>
+            ) : null}
             {view.diff !== null ? (
               <Field tone={view.tone ?? 'raised'} flush className="grid h-9 grid-cols-[1fr_auto] items-center gap-2.5 px-pad" aria-live="polite">
                 <FieldLabel>Farq</FieldLabel>
@@ -196,7 +214,7 @@ export function DayClosePanel({
               </Field>
             ) : null}
             <Seam columns="1fr 2fr">
-              <Button size="action" variant="secondary" className="w-full" onClick={() => onDone()} disabled={mutation.isPending}>
+              <Button size="action" variant="secondary" className="w-full" onClick={requestLeave} disabled={mutation.isPending}>
                 Bekor qilish
               </Button>
               <Button size="action" className="w-full" onClick={submit} disabled={!view.canClose || mutation.isPending}>
@@ -303,7 +321,7 @@ export function DayClosePanel({
             {unpaidTotal > 0 && !isCorrection ? (
               <Row columns="1fr auto">
                 <span className="text-[13px] leading-tight">Ofitsiantlar qoldig&apos;i: {formatMoney(unpaidTotal)}</span>
-                <Button size="sm" variant="secondary" className="px-3 text-[13px]" onClick={() => setCarryOver(unpaidTotal)}>
+                <Button size="sm" variant="secondary" className="px-3 text-[13px]" onClick={() => edit(setCarryOver)(unpaidTotal)}>
                   Shuncha qoldirish
                 </Button>
               </Row>

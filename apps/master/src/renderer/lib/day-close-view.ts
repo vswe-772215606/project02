@@ -139,6 +139,19 @@ export function correctionBody(p: { counted: number; carryOver: number; firstClo
     : { counted: p.counted, carryOver: p.carryOver };
 }
 
+/** The close form's foot line after a first Escape (or Bekor qilish) with typed figures (K11). */
+export const LEAVE_WARNING = "Kiritilgan sonlar o'chadi. Chiqish uchun yana Esc bosing.";
+
+/**
+ * Leaving the close form (Escape or Bekor qilish). With nothing typed it leaves at once. With a typed
+ * Sanaldi, Ertaga qoladi or Ertalab kassada the first press only warns (`warned`); the second leaves.
+ * Typing anything clears the warning (the form sets `warned` back to false).
+ */
+export function leaveStep(p: { typed: boolean; warned: boolean }): { leave: boolean; warned: boolean } {
+  if (!p.typed || p.warned) return { leave: true, warned: false };
+  return { leave: false, warned: true };
+}
+
 /** The server's answer to a close, as far as the owner's report goes (`PENDING` is a report still going out). */
 export type ReportOutcome = 'SENT' | 'BOT_OFF' | 'FAILED' | 'OFF' | 'PENDING';
 
