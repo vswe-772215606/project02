@@ -384,6 +384,7 @@ function buildSummaryReport(from: string, to: string): SummaryReport {
         revenue: String(sum(byMenuCategory.map((r) => r.revenue))),
         cogs: String(sum(byMenuCategory.map((r) => r.cogs))),
         profit: String(sum(byMenuCategory.map((r) => r.profit))),
+        rounding: null,
       },
       other: { debtRepaid: String(debtRepaid), expenseReturns: String(expenseReturns) },
       salesByPaymentMethod: { cash: String(cash), card: String(card), debt: String(sum(days.map((d) => d.debtSales))) },

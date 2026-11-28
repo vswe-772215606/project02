@@ -136,8 +136,11 @@ export type FinanceDaily = {
   mealSalesTotal: {
     qty: number;
     revenue: string;
+    /** The day's one Tan narx, `money.tanNarx`. */
     cogs: string;
     profit: string;
+    /** Yaxlitlash farqi: Jami less the dish rows, per column; null when the rows add up to Jami. */
+    rounding: { cogs: string; profit: string } | null;
   };
   operatingExpenses: Array<{
     id: string;

@@ -2,12 +2,12 @@ import { ExpensePaymentMethod, ExpenseStatus, OrderStatus, PaymentMethod, Prisma
 import { expenseService } from './expense.service';
 import { writeOffService, type WriteOffLoss } from './write-off.service';
 import { waiterPayService } from './waiter-pay.service';
-import { cogsForProfit, dayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
+import { cogsForProfit, dayMoney, sumDayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
 import { expenseContribution } from '../lib/expense-contribution';
 import { reversalOffsetsCashOut } from '../lib/reversal-day';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { debtLedgerTotals } from '../lib/debt-ledger-totals';
-import { mealSalesTotals, perWaiterTotals } from '../lib/report-row-totals';
+import { mealSalesTotals, perWaiterTotals, tanNarxTableTotals } from '../lib/report-row-totals';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { debtRepo } from '../repositories/debt.repo';
@@ -846,7 +846,10 @@ export const reportsService = {
         salesBasedProfit: decStr(totalProfit),
         cashflowBasedNet: decStr(totalCashflowNet),
         outstandingDebtEndOfMonth: decStr(outstandingAtMonthEnd),
-        money: dayMoney(partsOf(totals)),
+        // The Jami under the day rows: the sum of the rows' own words, so the rows add up to it
+        // (each row rounds its day; rounding the month once could sit 1 so'm off). The figures
+        // above (salesBasedProfit, ...) keep the month rounded once.
+        money: sumDayMoney(daily.map((row) => row.money)),
         waiterPayouts: decStr(totals.waiterPayouts),
       },
       daily,
@@ -907,8 +910,6 @@ export const reportsService = {
       cogs: Prisma.Decimal;
     };
     const menuCatMap = new Map<string, MenuCatRow>();
-    let totalRevenue = new Prisma.Decimal(0);
-    let totalCogs = new Prisma.Decimal(0);
     let foodQty = 0;
     // The range's Tan narx as the day and the month take it: every sold line's snapshot, whatever
     // the dish's kind is today (a SERVICE line carries none).
@@ -934,8 +935,6 @@ export const reportsService = {
       row.revenue = row.revenue.plus(rev);
       row.cogs = row.cogs.plus(line.cogsSnapshot ?? new Prisma.Decimal(0));
       menuCatMap.set(cid, row);
-      totalRevenue = totalRevenue.plus(rev);
-      totalCogs = totalCogs.plus(line.cogsSnapshot ?? new Prisma.Decimal(0));
     }
     const incomesByMenuCategory = Array.from(menuCatMap.values())
       .sort((a, b) => Number(b.revenue) - Number(a.revenue));
@@ -1153,12 +1152,15 @@ export const reportsService = {
           cogs: r.cogs.toFixed(0),
           profit: r.revenue.minus(r.cogs).toFixed(0),
         })),
+        // Jami of the category table: its Tan narx is the range's one Tan narx (money.tanNarx), its
+        // Ustama Ovqat jami less it; the rows' rounding gap is its own Yaxlitlash farqi row (`rounding`).
+        // Ovqat jami here is the table's (dishes by their current kind), labelled Ovqat jami, never Sotuv.
         totals: {
           qty: foodQty,
-          revenue: totalRevenue.toFixed(0),
-          cogs: totalCogs.toFixed(0),
-          // The Ustama of the categories above, read by Hisobot so its Jami row adds nothing up on screen.
-          profit: totalRevenue.minus(totalCogs).toFixed(0),
+          ...tanNarxTableTotals(
+            incomesByMenuCategory.map((r) => ({ revenue: r.revenue.toFixed(0), cogs: r.cogs.toFixed(0), profit: r.revenue.minus(r.cogs).toFixed(0) })),
+            cogsForProfit(netFoodRevenue.toFixed(0), operatingForPnl.toFixed(0), pnlProfit.toFixed(0)),
+          ),
         },
         // Non-sales inflows (only relevant to cash basis but useful for both)
         other: {

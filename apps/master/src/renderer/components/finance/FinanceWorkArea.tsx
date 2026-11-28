@@ -136,6 +136,15 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           ),
         )
       )}
+      {data.mealSalesTotal.qty > 0 && data.mealSalesTotal.rounding ? (
+        <Row columns={MEAL_COLUMNS}>
+          <span className="min-w-0 truncate text-muted-foreground">Yaxlitlash farqi</span>
+          <span />
+          <span />
+          <RowMoney className="text-muted-foreground">{formatMoney(data.mealSalesTotal.rounding.cogs)}</RowMoney>
+          <RowMoney className="text-muted-foreground">{formatMoney(data.mealSalesTotal.rounding.profit)}</RowMoney>
+        </Row>
+      ) : null}
       {data.mealSalesTotal.qty > 0 ? (
         <Row columns={MEAL_COLUMNS}>
           <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Jami</span>

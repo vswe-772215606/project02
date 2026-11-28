@@ -21,8 +21,8 @@ export type WorkbookSummary = {
   to: string;
   incomes: {
     byMenuCategory: Array<{ categoryName: string; qty: number; revenue: string; cogs: string; profit: string }>;
-    /** `profit` is the Ustama of the rows above, the server's own total (it can differ from the rows' sum by rounding). */
-    totals: { qty: number; revenue: string; cogs: string; profit: string };
+    /** Jami: `cogs` is the period's one Tan narx (money.tanNarx), `profit` Ovqat jami less it; `rounding` is the rows' gap to it. */
+    totals: { qty: number; revenue: string; cogs: string; profit: string; rounding: { cogs: string; profit: string } | null };
   };
   pnl: { expensesByCategory: Array<{ categoryName: string; amount: string }>; grossRevenue: string; discount: string };
   /** The Chiqim line's breakdown; adds up to `money.chiqim.jami` with `waiterPayouts`. */
@@ -64,10 +64,13 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   };
   for (const r of report.incomes.byMenuCategory) addSotuvRow(r.categoryName, r.qty, r.revenue, r.cogs, r.profit);
   const t = report.incomes.totals;
-  // The server's total, read as it is: it is rounded once from the unrounded cost, so it can differ by
-  // a so'm from Ovqat jami - Tan narx as printed (the cost can end in .5). The cell says so.
+  // Each row rounded its own cost; the server sends the gap to the one Tan narx as its own row, so
+  // the rows and it add up to JAMI in every column, and JAMI's Tan narx is the Xarajat sheet's.
+  if (t.rounding) {
+    const gap = sotuv.addRow(['Yaxlitlash farqi', null, null, num(t.rounding.cogs), num(t.rounding.profit)]);
+    for (const c of [4, 5]) gap.getCell(c).numFmt = SOM_NUM_FMT;
+  }
   addSotuvRow('JAMI', t.qty, t.revenue, t.cogs, t.profit, true);
-  sotuv.lastRow!.getCell(5).note = "Yaxlitlash: umumiy ustama yaxlitlanmagan tan narxdan hisoblangan, shuning uchun 'Ovqat jami - Tan narx' dan 1 so'mga farq qilishi mumkin.";
 
   // 2) Xarajat — operating expense and the Foyda line
   const xarajat = sheetOf('Xarajat', [30, 18], ['Kategoriya', 'Summa']);

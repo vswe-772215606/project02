@@ -80,3 +80,28 @@ export function dayMoney(p: MoneyParts): DayMoney {
     foyda: str(som(p.netSales) - som(p.cogs) - som(p.operatingExpense)),
   };
 }
+
+/**
+ * The total shown under day rows: each word the sum of the rows' own figures, exactly (BigInt).
+ * Each row already rounded its day, so a total rounded once could sit 1 so'm off the rows above it
+ * (two days of cost 25 000.5: rows 25 000 + 25 000 over a once-rounded 50 001). Rows that each hold
+ * Foyda = Sotuv - Tan narx - Xarajat and Kassa = naqd Kirim - naqd Chiqim keep both in the sum.
+ */
+export function sumDayMoney(rows: DayMoney[]): DayMoney {
+  const add = (pick: (m: DayMoney) => string) => str(rows.reduce((total, m) => total + som(pick(m)), BigInt(0)));
+  const split = (pick: (m: DayMoney) => MoneySplit): MoneySplit => ({
+    naqd: add((m) => pick(m).naqd),
+    karta: add((m) => pick(m).karta),
+    jami: add((m) => pick(m).jami),
+  });
+  return {
+    sotuv: add((m) => m.sotuv),
+    xizmatHaqi: add((m) => m.xizmatHaqi),
+    tanNarx: add((m) => m.tanNarx),
+    kirim: split((m) => m.kirim),
+    chiqim: split((m) => m.chiqim),
+    xarajat: add((m) => m.xarajat),
+    kassa: add((m) => m.kassa),
+    foyda: add((m) => m.foyda),
+  };
+}

@@ -7,6 +7,7 @@ import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { expenseService } from './expense.service';
 import { reportsService } from './reports.service';
 import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
+import { tanNarxTableTotals } from '../lib/report-row-totals';
 
 // Ingredient-purchase expenses live in this seeded category; they're shown in
 // the Xaridlar block, NOT counted as operating expenses — otherwise daily P&L
@@ -83,14 +84,6 @@ export const financeService = {
     // which billingService keeps free of SERVICE lines.
     const foodRows = ledger.lines.mealSales.filter((row) => !row.isService);
     const mealsQty = foodRows.reduce((count, row) => count + row.qty, 0);
-    const mealsRevenue = foodRows.reduce(
-      (sum, row) => sum.plus(row.grossRevenue),
-      new Prisma.Decimal(0),
-    );
-    const mealsCogs = foodRows.reduce(
-      (sum, row) => sum.plus(row.cogs),
-      new Prisma.Decimal(0),
-    );
 
     // Every money figure below comes from the ledger's words, not re-added here.
     const money = ledger.money;
@@ -249,11 +242,14 @@ export const financeService = {
             profit: decStr(c.revenue.minus(c.cogs)),
           }));
       })(),
+      // Jami's Tan narx is the day's one Tan narx (money.tanNarx); a rounding gap between it and the
+      // dish rows is its own Yaxlitlash farqi row (`rounding`, null when 0).
       mealSalesTotal: {
         qty: mealsQty,
-        revenue: decStr(mealsRevenue),
-        cogs: decStr(mealsCogs),
-        profit: decStr(mealsRevenue.minus(mealsCogs)),
+        ...tanNarxTableTotals(
+          foodRows.map((r) => ({ revenue: r.grossRevenue, cogs: r.cogs, profit: r.profit })),
+          money.tanNarx,
+        ),
       },
 
       // Chiqimlar (operating only — ingredient purchases excluded; see Xaridlar block)

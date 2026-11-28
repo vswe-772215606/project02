@@ -235,6 +235,15 @@ function IncomesByCategory({ report }: { report: SummaryReport }) {
               </Row>
             );
           })}
+          {report.incomes.totals.rounding ? (
+            <Row inert columns={CATEGORY_COLUMNS}>
+              <span className="min-w-0 truncate text-muted-foreground">Yaxlitlash farqi</span>
+              <span />
+              <span />
+              <RowMoney className="text-muted-foreground">{formatMoney(report.incomes.totals.rounding.cogs)}</RowMoney>
+              <RowMoney className="text-muted-foreground">{formatMoney(report.incomes.totals.rounding.profit)}</RowMoney>
+            </Row>
+          ) : null}
           <Row inert columns={CATEGORY_COLUMNS}>
             <span className="font-semibold uppercase tracking-[0.05em]">Jami</span>
             <span className="text-right text-[14px] tabular-nums">{report.incomes.totals.qty}</span>

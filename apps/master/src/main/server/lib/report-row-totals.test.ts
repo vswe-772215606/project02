@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mealSalesTotals, perWaiterTotals } from './report-row-totals';
+import { mealSalesTotals, perWaiterTotals, tanNarxTableTotals } from './report-row-totals';
 
 describe('perWaiterTotals', () => {
   it('adds orders, sales and service exactly', () => {
@@ -34,5 +34,26 @@ describe('mealSalesTotals', () => {
 
   it('is zero for no rows', () => {
     expect(mealSalesTotals([])).toEqual({ qty: 0, ordersCount: 0, gross: '0' });
+  });
+});
+
+describe('tanNarxTableTotals: a dish table Jami prints the one Tan narx', () => {
+  it('the .5 case: a dish row rounds 25 000.5 to 25 001; Jami says money.tanNarx 25 000 and the gap is its own row', () => {
+    expect(tanNarxTableTotals([{ revenue: '45000', cogs: '25001', profit: '20000' }], '25000')).toEqual({
+      revenue: '45000', cogs: '25000', profit: '20000', rounding: { cogs: '-1', profit: '0' },
+    });
+  });
+
+  it('two .5 dishes: rows 25 001 + 4 001 against a Tan narx of 29 001 (25 000.5 + 4 000.5 = 29 001)', () => {
+    const t = tanNarxTableTotals([
+      { revenue: '45000', cogs: '25001', profit: '20000' },
+      { revenue: '8000', cogs: '4001', profit: '4000' },
+    ], '29001');
+    expect(t).toEqual({ revenue: '53000', cogs: '29001', profit: '23999', rounding: { cogs: '-1', profit: '-1' } });
+  });
+
+  it('no gap: no rounding row, and the rows add up to Jami column by column', () => {
+    const rows = [{ revenue: '90000', cogs: '50000', profit: '40000' }, { revenue: '24000', cogs: '12000', profit: '12000' }];
+    expect(tanNarxTableTotals(rows, '62000')).toEqual({ revenue: '114000', cogs: '62000', profit: '52000', rounding: null });
   });
 });

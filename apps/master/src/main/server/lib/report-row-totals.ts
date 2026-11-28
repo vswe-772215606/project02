@@ -26,3 +26,25 @@ export function mealSalesTotals(rows: MealRow[]) {
     gross: dec(rows.map((r) => r.grossSales)),
   };
 }
+
+type TanNarxRow = { revenue: string; cogs: string; profit: string };
+
+/**
+ * The Jami row of a dish (or category) table with Ovqat jami / Tan narx / Ustama columns. Its Tan
+ * narx is the day's (or range's) one Tan narx, `money.tanNarx`, and its Ustama is Ovqat jami less
+ * it. Each row rounded its own cost, so the rows can sit a so'm or two off that Jami: the difference
+ * is sent as `rounding` (a "Yaxlitlash farqi" row, rows + it = Jami in each column), null when 0.
+ */
+export function tanNarxTableTotals(rows: TanNarxRow[], tanNarx: string) {
+  const revenue = new Prisma.Decimal(dec(rows.map((r) => r.revenue)));
+  const cogs = new Prisma.Decimal(tanNarx);
+  const profit = revenue.minus(cogs);
+  const gapCogs = cogs.minus(dec(rows.map((r) => r.cogs)));
+  const gapProfit = profit.minus(dec(rows.map((r) => r.profit)));
+  return {
+    revenue: revenue.toFixed(0),
+    cogs: cogs.toFixed(0),
+    profit: profit.toFixed(0),
+    rounding: gapCogs.isZero() && gapProfit.isZero() ? null : { cogs: gapCogs.toFixed(0), profit: gapProfit.toFixed(0) },
+  };
+}

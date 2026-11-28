@@ -396,9 +396,12 @@ export interface SummaryReport {
     totals: {
       qty: number;
       revenue: string;
+      /** The range's one Tan narx, `money.tanNarx`. */
       cogs: string;
-      /** Ustama of the categories above, before Chegirma (revenue less cogs, read from the server). */
+      /** Ustama, before Chegirma: Ovqat jami less Tan narx (read from the server). */
       profit: string;
+      /** Yaxlitlash farqi: Jami less the category rows, per column; null when the rows add up to Jami. */
+      rounding: { cogs: string; profit: string } | null;
     };
     other: {
       debtRepaid: string;

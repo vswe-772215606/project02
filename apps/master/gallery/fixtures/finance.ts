@@ -449,7 +449,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
     closedOrders: [],
     mealSales: [],
     mealSalesByCategory: [],
-    mealSalesTotal: { qty: 0, revenue: '0', cogs: '0', profit: '0' },
+    mealSalesTotal: { qty: 0, revenue: '0', cogs: '0', profit: '0', rounding: null },
     operatingExpenses: [],
     avansTotal: '0',
     operatingExpensesTotal: { count: 0, gross: String(d.operating), operating: String(d.operating) },
@@ -555,6 +555,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
       revenue: String(foodSalesTotal.revenue),
       cogs: String(foodSalesTotal.cogs),
       profit: String(foodSalesTotal.profit),
+      // Whole-so'm fixture costs: the dish rows add up to Jami, so no Yaxlitlash farqi row.
+      rounding: null,
     },
     operatingExpenses: operatingExpenses.map((e) => ({
       ...e,

@@ -11,7 +11,7 @@ const DAY: WorkbookSummary = {
       { categoryName: 'Taomlar', qty: 8, revenue: '160000', cogs: '70000', profit: '90000' },
       { categoryName: 'Choy va non', qty: 5, revenue: '11000', cogs: '3000', profit: '8000' },
     ],
-    totals: { qty: 13, revenue: '171000', cogs: '73000', profit: '98000' },
+    totals: { qty: 13, revenue: '171000', cogs: '73000', profit: '98000', rounding: null },
   },
   pnl: { expensesByCategory: [{ categoryName: 'Operatsion', amount: '40000' }], grossRevenue: '171000', discount: '6000' },
   chiqimByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }],
@@ -75,10 +75,11 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(rows.slice(jami + 1, jami + 3).map((r) => [r.label, r.value])).toEqual([['Shundan naqd', 65000], ['Shundan karta', 0]]);
   });
 
-  // Hand-computed: Taomlar cost 70 000.5 (shown 70 001), profit 160 000 - 70 000.5 = 89 999.5 -> 90 000; Choy 8 000.
-  // Total cost 73 000.5 -> 73 001; total Ustama 171 000 - 73 000.5 = 97 999.5 -> 98 000 (the server's own rounding).
-  // Subtracting the printed columns would give 171 000 - 73 001 = 97 999, one so'm off.
-  it("the Sotuv JAMI row is the server's totals, Ustama read from incomes.totals.profit", async () => {
+  // Hand-computed: Taomlar cost 70 000.5 (its row shows 70 001, Ustama 160 000 - 70 000.5 = 89 999.5 -> 90 000); Choy 3 000 / 8 000.
+  // The day's one Tan narx: profit 165 000 - 73 000.5 - 40 000 = 51 999.5 -> 52 000, so money.tanNarx = 165 000 - 40 000 - 52 000
+  // = 73 000. JAMI reads it: Tan narx 73 000 (the Xarajat sheet's), Ustama 171 000 - 73 000 = 98 000. The rows add up to
+  // 73 001 / 98 000, so the server's Yaxlitlash farqi row is -1 / 0 and rows + it = JAMI in every column.
+  it("the Sotuv JAMI row carries the one Tan narx, and a Yaxlitlash farqi row makes the rows add up to it", async () => {
     const tie: WorkbookSummary = {
       ...DAY,
       incomes: {
@@ -86,19 +87,21 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
           { categoryName: 'Taomlar', qty: 8, revenue: '160000', cogs: '70001', profit: '90000' },
           { categoryName: 'Choy va non', qty: 5, revenue: '11000', cogs: '3000', profit: '8000' },
         ],
-        totals: { qty: 13, revenue: '171000', cogs: '73001', profit: '98000' },
+        totals: { qty: 13, revenue: '171000', cogs: '73000', profit: '98000', rounding: { cogs: '-1', profit: '0' } },
       },
     };
     const ws = (await buildSummaryWorkbook(tie)).getWorksheet('Sotuv')!;
-    const rows = [2, 3, 4].map((i) => ws.getRow(i).values as unknown[]);
+    const rows = [2, 3, 4, 5].map((i) => ws.getRow(i).values as unknown[]);
     expect(rows.map((r) => r.slice(1))).toEqual([
       ['Taomlar', 8, 160000, 70001, 90000],
       ['Choy va non', 5, 11000, 3000, 8000],
-      ['JAMI', 13, 171000, 73001, 98000],
+      ['Yaxlitlash farqi', undefined, undefined, -1, 0],
+      ['JAMI', 13, 171000, 73000, 98000],
     ]);
-    expect(ws.getRow(4).getCell(5).numFmt).toBe(SOM_NUM_FMT);
-    // It can differ from Ovqat jami - Tan narx by rounding, and the cell says so.
-    expect(String((ws.getRow(4).getCell(5).note as { texts?: Array<{ text: string }> } | string))).toMatch(/yaxlit/i);
+    expect(ws.getRow(5).getCell(5).numFmt).toBe(SOM_NUM_FMT);
+    // JAMI's Tan narx is the Xarajat sheet's Tan narx: one word, one number.
+    const xarajat = rowsOf((await buildSummaryWorkbook(tie)).getWorksheet('Xarajat')!);
+    expect(xarajat.find((r) => r.label === 'Tan narx')!.value).toBe(-73000);
   });
 
   it('Sotuv hand-computed day: category rows and JAMI', async () => {

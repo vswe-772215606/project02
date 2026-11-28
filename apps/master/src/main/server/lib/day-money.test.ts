@@ -1,6 +1,6 @@
 // apps/master/src/main/server/lib/day-money.test.ts
 import { describe, expect, it } from 'vitest';
-import { cogsForProfit, dayMoney, type MoneyParts } from './day-money';
+import { cogsForProfit, dayMoney, sumDayMoney, type MoneyParts } from './day-money';
 
 // The day of e2e/07-day.test.ts and money rules §3.9.
 const TESTED_DAY: MoneyParts = {
@@ -77,5 +77,31 @@ describe('cogsForProfit', () => {
   });
   it('is zero for an empty day', () => {
     expect(cogsForProfit('0', '0', '0')).toBe('0');
+  });
+});
+
+describe('sumDayMoney: a total under day rows is the sum of the rows as shown', () => {
+  // Two days of Sotuv 45 000 with a cost of 25 000.5: each row shows Tan narx 25 000 and Foyda 20 000.
+  // Rounding the month once would print Tan narx 50 001 and Foyda 39 999 under them.
+  const halfDay = dayMoney({ ...ZERO, netSales: '45000', cogs: cogsForProfit('45000', '0', '20000'), orderCash: '45000' });
+
+  it('the .5 case: 25 000 + 25 000 and 20 000 + 20 000, every word added', () => {
+    expect(halfDay).toMatchObject({ tanNarx: '25000', foyda: '20000' });
+    expect(sumDayMoney([halfDay, halfDay])).toEqual({
+      sotuv: '90000', xizmatHaqi: '0', tanNarx: '50000',
+      kirim: { naqd: '90000', karta: '0', jami: '90000' },
+      chiqim: { naqd: '0', karta: '0', jami: '0' },
+      xarajat: '0', kassa: '90000', foyda: '40000',
+    });
+  });
+
+  it('keeps Foyda = Sotuv - Tan narx - Xarajat and Kassa = naqd Kirim - naqd Chiqim', () => {
+    const t = sumDayMoney([dayMoney(TESTED_DAY), halfDay, dayMoney(ZERO)]);
+    expect(BigInt(t.foyda)).toBe(BigInt(t.sotuv) - BigInt(t.tanNarx) - BigInt(t.xarajat));
+    expect(BigInt(t.kassa)).toBe(BigInt(t.kirim.naqd) - BigInt(t.chiqim.naqd));
+  });
+
+  it('no rows: every word 0', () => {
+    expect(sumDayMoney([])).toEqual(dayMoney(ZERO));
   });
 });
