@@ -846,7 +846,7 @@ model DayClose {
   updatedAt            DateTime  @updatedAt
 
   closedBy      User      @relation("DayCloser", fields: [closedById], references: [id])
-  previousClose DayClose? @relation("DayCloseChain", fields: [previousCloseId], references: [id])
+  previousClose DayClose? @relation("DayCloseChain", fields: [previousCloseId], references: [id], onDelete: Restrict)
   nextClose     DayClose? @relation("DayCloseChain")
 
   @@index([closedAt])

@@ -17,7 +17,7 @@ CREATE TABLE "DayClose" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "DayClose_closedById_fkey" FOREIGN KEY ("closedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "DayClose_previousCloseId_fkey" FOREIGN KEY ("previousCloseId") REFERENCES "DayClose" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    CONSTRAINT "DayClose_previousCloseId_fkey" FOREIGN KEY ("previousCloseId") REFERENCES "DayClose" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateIndex
