@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
   markReportSent: vi.fn<(id: string, at: Date) => Promise<boolean>>(),
   upsert: vi.fn<(key: string, value: string) => Promise<void>>(),
   figuresCorrected: false,
-  ledger: { sales: { closedCount: 0 }, money: { kirim: { jami: '0' }, chiqim: { jami: '0' } } },
+  ledger: { sales: { closedCount: 0 }, money: { kirim: { naqd: '0', karta: '0', jami: '0' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } },
 }));
 
 vi.mock('./settings.service', () => ({
@@ -189,11 +189,86 @@ describe('sendMonthlyTelegramSummary: the month is marked sent only when Telegra
     expect(actions()).toEqual(['REPORT_SENT']);
   });
 
-  it.each([['BOT_OFF', 'bot_off'], ['FAILED', 'telegram_failed']] as const)('%s: the marker stays, the failure is logged', async (result, reason) => {
-    m.sendMessage.mockResolvedValue(result);
+  it('BOT_OFF: the marker stays and no failure row is written (the bot may still be starting)', async () => {
+    m.sendMessage.mockResolvedValue('BOT_OFF');
     await financeReportService.sendMonthlyTelegramSummary(now);
     expect(m.upsert).not.toHaveBeenCalled();
-    expect(m.audit.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ action: 'REPORT_SEND_FAILED', metadata: { period: '2026-09', kind: 'monthly', reason } })]);
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it('FAILED: the marker stays and one failure row is written', async () => {
+    m.sendMessage.mockResolvedValue('FAILED');
+    await financeReportService.sendMonthlyTelegramSummary(now);
+    expect(m.upsert).not.toHaveBeenCalled();
+    expect(m.audit.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ action: 'REPORT_SEND_FAILED', metadata: { period: '2026-09', kind: 'monthly', reason: 'telegram_failed' } })]);
+  });
+});
+
+describe('runScheduledMonthlyTelegram: the day path\'s retry rules', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('a refusal is retried at most every 10 minutes, with one failure row per attempt', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    m.settings.set('monthly_report_telegram_enabled', 'true');
+    m.sendMessage.mockResolvedValue('FAILED');
+    const t0 = new Date('2027-02-01T06:00:00Z'); // 11:00 on 01.02, day 1, past 09:00
+    vi.setSystemTime(t0);
+    await financeReportService.runScheduledMonthlyTelegram(t0);
+    for (let minute = 1; minute <= 9; minute += 1) await financeReportService.runScheduledMonthlyTelegram(new Date(t0.getTime() + minute * 60_000));
+    expect({ sends: m.sendMessage.mock.calls.length, failures: m.audit.mock.calls.length }).toEqual({ sends: 1, failures: 1 });
+    await financeReportService.runScheduledMonthlyTelegram(new Date(t0.getTime() + 10 * 60_000 + 1));
+    expect({ sends: m.sendMessage.mock.calls.length, failures: m.audit.mock.calls.length }).toEqual({ sends: 2, failures: 2 });
+  });
+
+  it('a bot that is off is retried at most every 10 minutes and writes nothing', async () => {
+    m.settings.set('monthly_report_telegram_enabled', 'true');
+    m.sendMessage.mockResolvedValue('BOT_OFF');
+    const t0 = new Date('2027-03-01T06:00:00Z');
+    await financeReportService.runScheduledMonthlyTelegram(t0);
+    await financeReportService.runScheduledMonthlyTelegram(new Date(t0.getTime() + 60_000));
+    expect({ sends: m.sendMessage.mock.calls.length, audit: m.audit.mock.calls.length }).toEqual({ sends: 1, audit: 0 });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runScheduledMonthlyTelegram(new Date(t0.getTime() + 10 * 60_000 + 1));
+    expect(m.upsert).toHaveBeenCalledWith('monthly_report_last_sent_month', '2027-02');
+  });
+});
+
+describe('an audit insert that fails never undoes an accepted report', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    m.audit.mockRejectedValue(new Error('audit down'));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('the close: stamped first, answers SENT, the failure is logged', async () => {
+    m.sendMessage.mockResolvedValue('SENT');
+    expect(await financeReportService.sendCloseReport('close-1')).toBe('SENT');
+    expect(m.markReportSent).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it('the day run: the marker still moves', async () => {
+    m.settings.set('daily_report_last_sent_date', '2027-01-04');
+    m.findByDay.mockResolvedValue(close({ day: '2027-01-05' }));
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2027-01-06T00:01:00Z'));
+    expect(m.upsert).toHaveBeenCalledWith('daily_report_last_sent_date', '2027-01-05');
+    expect(m.markReportSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('the month: the marker moves', async () => {
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.sendMonthlyTelegramSummary(new Date('2027-04-01T06:00:00Z'));
+    expect(m.upsert).toHaveBeenCalledWith('monthly_report_last_sent_month', '2027-03');
+  });
+
+  it('the stamp is written BEFORE the audit row', async () => {
+    const order: string[] = [];
+    m.audit.mockImplementation(async () => { order.push('audit'); });
+    m.markReportSent.mockImplementation(async () => { order.push('stamp'); return true; });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.sendCloseReport('close-1');
+    expect(order).toEqual(['stamp', 'audit']);
   });
 });
 

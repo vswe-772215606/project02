@@ -158,4 +158,25 @@ describe("The owner's day report (D21)", () => {
     expect(await run('2026-10-03T05:01')).toEqual([]);
     expect(env.svc.settings.get('daily_report_last_sent_date')).toBe('2026-10-02');
   });
+  it('[issue 22] a close whose report Telegram REFUSES is not stamped, and the next scheduler run sends it once', async () => {
+    setClock(at('2026-10-03T20:00'));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'CASH', amount: 45000 }] });
+    const sentBefore = await env.prisma.auditLog.count({ where: { action: 'REPORT_SENT' } });
+    const refuse = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('FAILED');
+    setClock(at('2026-10-03T23:00'));
+    // Ertalab kassada 91 000 (the last count's Ertaga qoladi) + 8 000 late bill of 01.10 + 45 000 = 144 000.
+    const r = await closeDay({ counted: 144000, carryOver: 44000, expectedSeen: 144000 });
+    refuse.mockRestore();
+    const row = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: '2026-10-03' } });
+    expect({ status: r.status, report: r.body.report, reportSentAt: row.reportSentAt, sent: await env.prisma.auditLog.count({ where: { action: 'REPORT_SENT' } }) })
+      .toEqual({ status: 201, report: 'FAILED', reportSentAt: null, sent: sentBefore });
+    const first = await run('2026-10-04T05:01');
+    const again = await run('2026-10-04T05:02');
+    const stamped = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: '2026-10-03' } });
+    expect({ first: first.length, again: again.length, hasCount: first[0]?.includes("Kutilgan: <b>144 000</b> so'm"), stamped: !!stamped.reportSentAt })
+      .toEqual({ first: 1, again: 0, hasCount: true, stamped: true });
+    const rows = await env.prisma.auditLog.findMany({ where: { action: 'REPORT_SENT' }, orderBy: { createdAt: 'asc' } });
+    expect(rows.length - sentBefore).toBe(1);
+  });
 });

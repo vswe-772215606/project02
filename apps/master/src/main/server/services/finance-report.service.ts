@@ -55,16 +55,22 @@ type DayCloseRow = NonNullable<Awaited<ReturnType<typeof dayCloseRepo.findById>>
  */
 async function logDelivery(date: string, kind: ReportKind, result: DeliveryResult, logBotOff: boolean): Promise<void> {
   if (result === 'BOT_OFF' && !logBotOff) return;
-  const userId = await getOwnerUserId();
-  if (!userId) return;
-  await auditService.log({
-    userId,
-    action: result === 'SENT' ? 'REPORT_SENT' : 'REPORT_SEND_FAILED',
-    entityType: 'Report',
-    metadata: result === 'SENT'
-      ? { date, kind, channel: 'telegram' }
-      : { date, kind, channel: 'telegram', reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
-  });
+  // The audit row is a record, not a gate: Telegram may already have the report, so a failed
+  // insert must never throw into the caller and get the report sent a second time.
+  try {
+    const userId = await getOwnerUserId();
+    if (!userId) return;
+    await auditService.log({
+      userId,
+      action: result === 'SENT' ? 'REPORT_SENT' : 'REPORT_SEND_FAILED',
+      entityType: 'Report',
+      metadata: result === 'SENT'
+        ? { date, kind, channel: 'telegram' }
+        : { date, kind, channel: 'telegram', reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
+    });
+  } catch (error) {
+    console.error('[report] audit row not written:', error);
+  }
 }
 
 const SEND_LIMIT_MS = 30_000;
@@ -131,8 +137,8 @@ async function sendCloseReportNow(c: DayCloseRow, logBotOff: boolean): Promise<D
     await dayCloseRepo.markReportSent(c.id, new Date());
     await logDelivery(c.day, 'closed', 'SENT', false);
   });
+  if (result === 'SENT') await dayCloseRepo.markReportSent(c.id, new Date()); // stamp first: the audit row never decides it
   await logDelivery(c.day, 'closed', result, logBotOff);
-  if (result === 'SENT') await dayCloseRepo.markReportSent(c.id, new Date());
   return result;
 }
 
@@ -163,6 +169,7 @@ const retryNotBefore = new Map<string, number>();
 /** Days of a late/unclosed report that Telegram accepted after its send had timed out: their duty is done. */
 const acceptedLate = new Set<string>();
 let dayReportsInFlight = false;
+const monthlyRetryNotBefore = new Map<string, number>();
 
 /**
  * One ended trading day's report duty (D21), inside `serial`:
@@ -287,57 +294,48 @@ export const financeReportService = {
     return tradingMinutes(now) >= clockToTradingMinutes(hh, mm);
   },
 
-  async sendMonthlyTelegramSummary(now = new Date()) {
+  /**
+   * Sends last month's P&L. Answers what Telegram answered (null when there was nobody to send to).
+   * The month is marked sent only on SENT, and before its audit row; the audit write never throws.
+   */
+  async sendMonthlyTelegramSummary(now = new Date()): Promise<DeliveryResult | null> {
     const ownerUserId = await getOwnerUserId();
-    if (!ownerUserId) return;
+    if (!ownerUserId) return null;
+    const audit = async (action: 'REPORT_SENT' | 'REPORT_SEND_FAILED', entityType: string, metadata: Record<string, unknown>) => {
+      try {
+        await auditService.log({ userId: ownerUserId, action, entityType, metadata });
+      } catch (error) {
+        console.error('[report] audit row not written:', error);
+      }
+    };
 
     const chatId = settingsService.get('owner_telegram_chat_id') || '';
     const botToken = settingsService.get('telegram_bot_token') || '';
     if (!chatId || !botToken) {
       const { key } = previousMonthBounds(now);
-      await auditService.log({
-        userId: ownerUserId,
-        action: 'REPORT_SEND_FAILED',
-        entityType: 'Setting',
-        metadata: { period: key, kind: 'monthly', reason: 'missing_telegram_config' },
-      });
-      return;
+      await audit('REPORT_SEND_FAILED', 'Setting', { period: key, kind: 'monthly', reason: 'missing_telegram_config' });
+      return 'FAILED';
     }
 
     const { start, key } = previousMonthBounds(now);
     const report = await reportsService.monthly(start);
     const message = telegramBotService.formatMonthlyMessage(report);
+    const sent = { period: key, kind: 'monthly', channel: 'telegram' };
 
-    // Marked sent only when Telegram accepted it; BOT_OFF and FAILED leave the
-    // month unsent, so the next minute tries again.
+    // Marked sent only when Telegram accepted it. A send that answers after the 30 s limit is marked then.
     const result = await sendWithin(message, async () => {
       await settingRepo.upsert('monthly_report_last_sent_month', key);
       await settingsService.loadAll();
-      await auditService.log({
-        userId: ownerUserId,
-        action: 'REPORT_SENT',
-        entityType: 'Report',
-        metadata: { period: key, kind: 'monthly', channel: 'telegram' },
-      });
+      await audit('REPORT_SENT', 'Report', sent);
     });
-    if (result !== 'SENT') {
-      await auditService.log({
-        userId: ownerUserId,
-        action: 'REPORT_SEND_FAILED',
-        entityType: 'Report',
-        metadata: { period: key, kind: 'monthly', reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
-      });
-      return;
+    if (result === 'SENT') {
+      await settingRepo.upsert('monthly_report_last_sent_month', key);
+      await audit('REPORT_SENT', 'Report', sent);
+    } else if (result === 'FAILED') {
+      // BOT_OFF is not logged: the scheduler would write it on every attempt while the bot starts.
+      await audit('REPORT_SEND_FAILED', 'Report', { period: key, kind: 'monthly', reason: 'telegram_failed' });
     }
-
-    await settingRepo.upsert('monthly_report_last_sent_month', key);
-
-    await auditService.log({
-      userId: ownerUserId,
-      action: 'REPORT_SENT',
-      entityType: 'Report',
-      metadata: { period: key, kind: 'monthly', channel: 'telegram' },
-    });
+    return result;
   },
 
   async runScheduledMonthlyTelegram(now = new Date()) {
@@ -349,7 +347,11 @@ export const financeReportService = {
     if (lastSent === key) {
       return;
     }
-    await this.sendMonthlyTelegramSummary(now);
+    if ((monthlyRetryNotBefore.get(key) ?? 0) > now.getTime()) return;
+    const result = await this.sendMonthlyTelegramSummary(now);
+    // A refusal or a bot that is off waits like a day report does: at most one attempt every 10 minutes.
+    if (result === 'FAILED' || result === 'BOT_OFF') monthlyRetryNotBefore.set(key, now.getTime() + RETRY_AFTER_FAILURE_MS);
+    else monthlyRetryNotBefore.delete(key);
     await settingsService.loadAll();
   },
 };
