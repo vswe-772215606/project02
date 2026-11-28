@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 import { tradingDayOf } from '../lib/time';
+import { Errors } from '../lib/errors';
 import { createSerialRunner } from '../lib/serial-runner';
 import type { DaySnapshot } from '../lib/day-correction-message';
 import { userRepo } from '../repositories/user.repo';
@@ -50,6 +51,10 @@ export const dayCorrectionService = {
     write: (tx: Tx) => Promise<T>;
     entityIdOf?: (result: T) => string;
   }): Promise<{ result: T; before: DaySnapshot; after: DaySnapshot }> {
+    // A correction is for a closed day. Today's (or a later) day takes ordinary writes.
+    if (!(await dayCorrectionService.isClosedDay(input.tradingDay))) {
+      throw Errors.Validation("Tuzatish faqat o'tgan kun uchun");
+    }
     const done = await serial(async () => {
       // The profit "before" and "after" are read outside the transaction: the master has one SQLite
       // connection, and a ledger read inside the callback would wait for the transaction holding it.

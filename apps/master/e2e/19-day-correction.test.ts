@@ -143,6 +143,34 @@ describe('Day corrections', () => {
     });
   });
 
+  it('[D13] a past-day change that does not move the profit (avans: Chiqim, not Xarajat) still writes the row and tells the owner', async () => {
+    const before = (await env.svc.reports.dailyLedger(D1)).pnl.profit;
+    let r: any;
+    const messages = await messagesDuring(async () => {
+      r = await svc.apply({
+        tradingDay: D1, actorUserId: 'seed-admin', what: 'avans', entityType: 'Expense',
+        write: (tx: any) => tx.expense.create({ data: { categoryId: 'seed-cat-operational', repayable: true, amount: 3000, reason: 'Avans', occurredAt: at(`${D1}T13:00`), createdById: 'seed-admin' } }),
+      });
+    });
+    const rows = (await env.prisma.auditLog.findMany({ where: { action: 'DAY_CORRECTED' } })).filter((a) => (a.metadata as any).what === 'avans');
+    expect({ moved: r.before.profit !== r.after.profit, rows: rows.length, after: (rows[0]?.metadata as any)?.after, messages: messages.length, before }).toEqual({
+      moved: false, rows: 1, after: { profit: before }, messages: 1, before,
+    });
+  });
+
+  it('[D13] a correction for today or a later trading day is refused and writes nothing', async () => {
+    const expenses = await env.prisma.expense.count();
+    const audits = await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } });
+    const attempt = (tradingDay: string) =>
+      svc.apply({ tradingDay, actorUserId: 'seed-admin', what: 'today', entityType: 'Expense', write: gas(500) }).then(() => 'resolved', (e: any) => e.code);
+    const outcomes = [await attempt(D2), await attempt('2026-10-05')];
+    expect({
+      outcomes,
+      expenses: (await env.prisma.expense.count()) - expenses,
+      audits: (await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } })) - audits,
+    }).toEqual({ outcomes: ['VALIDATION', 'VALIDATION'], expenses: 0, audits: 0 });
+  });
+
   it('every trading day before today is closed (05:00 boundary)', async () => {
     setClock(at(`${D2}T11:00`));
     const at1100 = [await svc.isClosedDay(D1), await svc.isClosedDay(D2)];
