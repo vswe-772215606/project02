@@ -22,7 +22,8 @@ export type PdfLedger = {
 };
 
 const som = (value: string): string => `${formatUZS(value)} so'm`;
-const minus = (value: string): string => `-${som(value)}`;
+/** A figure shown as taken away: one minus, none at zero, whatever the sign it arrives with. */
+const minus = (value: string): string => (Number(value) === 0 ? som(value) : `-${som(value.replace(/^-/, ''))}`);
 const signTone = (value: string): 'good' | 'danger' => (Number(value) >= 0 ? 'good' : 'danger');
 
 /** Sign display only: the same amount with a minus in front; zero stays unsigned. */
@@ -120,3 +121,16 @@ export function dishTable(meals: DishMeal[], sales: Pick<PdfLedger['sales'], 'gr
     footer: [`JAMI (${meals.length} ta turdagi taom)`, '', `${counts.qty} dona`, `${counts.orders} ta`, formatUZS(sales.gross), ''],
   };
 }
+
+/**
+ * Fixed PDF wording that is not a money block. Each money column says what it holds: Ovqat jami
+ * is food before the bill's discount, Sotuv is food net of discount, 'Chegirmadan keyin' is a
+ * single order's food net of discount (the orders table also lists canceled orders, so its column
+ * is not the day's Sotuv).
+ */
+export const PDF_TEXT = {
+  ordersMoney: ['Ovqat jami', 'Chegirmadan keyin'],
+  waiterMoney: 'Sotuv',
+  expenseList: "Chiqimlar — to'liq ro'yxat",
+  moneySubtitle: "Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.",
+} as const;

@@ -107,10 +107,21 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     ]);
   });
 
-  it('no money cell anywhere is formatted with a comma', async () => {
+  it('a money cell is a number with the literal-space format; a negative keeps its own sign', async () => {
     const wb = await buildSummaryWorkbook(DAY);
-    const formats = wb.worksheets.flatMap((s) => rowsOf(s).map((r) => r.numFmt ?? ''));
-    expect(formats.filter((f) => f.includes(','))).toEqual([]);
+    const kassa = wb.getWorksheet('Yakun')!.getRows(1, 20)!.map((r) => r.getCell(1).value === 'Kassa (naqd)' ? r.getCell(2) : null).find(Boolean)!;
+    expect(kassa.value).toBe(-40000);
+    expect(kassa.numFmt).toBe('# ### ### ##0');
+    // One section only: Excel prefixes the minus itself, so -40 000 shows as "-40 000", with no comma anywhere.
+    const sotuv = wb.getWorksheet('Xarajat')!.getRows(1, 20)!.map((r) => r.getCell(1).value === 'Tan narx' ? r.getCell(2) : null).find(Boolean)!;
+    expect([sotuv.value, sotuv.numFmt]).toEqual([-73000, '# ### ### ##0']);
+    expect(kassa.numFmt).not.toMatch(/[,;]/);
+  });
+
+  it('Davr boshi and Davr oxiri read as dd.mm.yyyy like the PDF and Telegram', async () => {
+    const wb = await buildSummaryWorkbook({ ...DAY, from: '2026-09-28', to: '2026-09-29' });
+    const rows = Object.fromEntries(rowsOf(wb.getWorksheet('Yakun')!).map((r) => [r.label, r.value]));
+    expect([rows['Davr boshi'], rows['Davr oxiri']]).toEqual(['28.09.2026', '29.09.2026']);
   });
 
   it('Kirim va chiqim ends with the cash-only Kassa', async () => {

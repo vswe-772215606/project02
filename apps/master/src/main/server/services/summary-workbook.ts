@@ -1,5 +1,6 @@
 import type { Worksheet } from 'exceljs';
 import type { DayMoney } from '../lib/day-money';
+import { formatDayKeyUZ } from '../lib/format';
 
 /**
  * The /excel workbook of the Telegram bot, built from `reportsService.summary()` (money rules D9,
@@ -93,8 +94,8 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
 
   // 4) Yakun
   const yakun = sheetOf('Yakun', [30, 18], ["Ko'rsatkich", 'Summa']);
-  yakun.addRow(['Davr boshi', report.from]);
-  yakun.addRow(['Davr oxiri', report.to]);
+  yakun.addRow(['Davr boshi', formatDayKeyUZ(report.from)]);
+  yakun.addRow(['Davr oxiri', formatDayKeyUZ(report.to)]);
   money(yakun, 'Sotuv', m.sotuv);
   money(yakun, 'Xizmat haqi', m.xizmatHaqi);
   money(yakun, 'Tan narx', m.tanNarx);

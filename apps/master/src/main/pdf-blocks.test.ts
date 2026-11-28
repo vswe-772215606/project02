@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dishTable, ledgerBlocks, type PdfLedger } from './pdf-blocks';
+import { PDF_TEXT, dishTable, ledgerBlocks, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
@@ -103,5 +103,29 @@ describe('dishTable (money rules D17, X2)', () => {
       ['Choy', '—', '5', '3', '11 000', '3 667'],
     ]);
     expect(t.footer[4]).toBe('171 000');
+  });
+});
+
+describe('sign display (minors a)', () => {
+  const foyda = (over: Partial<PdfLedger['money']>) => ledgerBlocks({ ...LEDGER, money: { ...LEDGER.money, ...over } }).foyda.rows;
+  it('a zero is printed without a sign', () => {
+    expect(foyda({ tanNarx: '0', xarajat: '0' }).slice(1, 3).map((r) => r.value)).toEqual(["0 so'm", "0 so'm"]);
+  });
+  it('a minus is shown once, whatever the sign of the figure', () => {
+    expect(foyda({ tanNarx: '73000' })[1]!.value).toBe("-73 000 so'm");
+    expect(foyda({ tanNarx: '-73000' })[1]!.value).toBe("-73 000 so'm");
+    expect(ledgerBlocks({ ...LEDGER, sales: { ...LEDGER.sales, discount: '0' } }).sotuv.rows[1]!.value).toBe("0 so'm");
+  });
+});
+
+describe('PDF vocabulary (minors b, d)', () => {
+  it('table headings use the ledger words or plain descriptions', () => {
+    expect(PDF_TEXT.ordersMoney).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
+    expect(PDF_TEXT.waiterMoney).toBe('Sotuv');
+    expect(PDF_TEXT.expenseList).toBe("Chiqimlar — to'liq ro'yxat");
+  });
+  it('Kassa is only named for the cash-only figure', () => {
+    expect(PDF_TEXT.moneySubtitle).toBe("Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.");
+    expect(PDF_TEXT.moneySubtitle).not.toMatch(/^Kassa/);
   });
 });

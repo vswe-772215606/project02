@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { dishTable, ledgerBlocks, type KvRow } from './pdf-blocks';
+import { PDF_TEXT, dishTable, ledgerBlocks, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -380,7 +380,7 @@ export async function generateDailyReportPdf(opts: {
   kvBlock(doc, blocks.sotuv.title, blocks.sotuv.rows);
 
   // ─── 3. Pul oqimi ──────────────────────────────────────────────────
-  sectionTitle(doc, 'Kirim va chiqim', 'Kassa — faqat naqd pul');
+  sectionTitle(doc, 'Kirim va chiqim', PDF_TEXT.moneySubtitle);
   kvBlock(doc, blocks.kirim.title, blocks.kirim.rows);
   kvBlock(doc, blocks.chiqim.title, blocks.chiqim.rows);
 
@@ -412,7 +412,7 @@ export async function generateDailyReportPdf(opts: {
   }
 
   if (data.expenses.items.length > 0) {
-    sectionTitle(doc, 'Xarajatlar — to\'liq ro\'yxat');
+    sectionTitle(doc, PDF_TEXT.expenseList);
     table(
       doc,
       [
@@ -465,8 +465,8 @@ export async function generateDailyReportPdf(opts: {
         { header: 'Stol', width: 1.4 },
         { header: 'Ofitsiant', width: 1.7 },
         { header: 'Holat', width: 1 },
-        { header: 'Yalpi', width: 1.2, align: 'right' },
-        { header: 'Sof', width: 1.2, align: 'right' },
+        { header: PDF_TEXT.ordersMoney[0], width: 1.2, align: 'right' },
+        { header: PDF_TEXT.ordersMoney[1], width: 1.2, align: 'right' },
         { header: 'Naqd', width: 1.2, align: 'right' },
         { header: 'Karta', width: 1.2, align: 'right' },
         { header: 'Qarz', width: 1.2, align: 'right' },
@@ -505,14 +505,14 @@ export async function generateDailyReportPdf(opts: {
 
   // ─── 6. Ofitsiantlar bo'yicha ────────────────────────────────────
   doc.addPage();
-  sectionTitle(doc, 'Ofitsiantlar bo\'yicha', 'Har bir ofitsiantning yopilgan buyurtmalari va daromadi');
+  sectionTitle(doc, 'Ofitsiantlar bo\'yicha', 'Har bir ofitsiantning yopilgan buyurtmalari va sotuvi');
   if (data.perWaiter.length > 0) {
     table(
       doc,
       [
         { header: 'Ofitsiant', width: 3 },
         { header: 'Buyurtmalar', width: 1.4, align: 'right' },
-        { header: 'Daromad (sof)', width: 2, align: 'right' },
+        { header: PDF_TEXT.waiterMoney, width: 2, align: 'right' },
         { header: 'Xizmat haqi', width: 1.8, align: 'right' },
         { header: 'O\'rt. chek', width: 1.6, align: 'right' },
       ],
@@ -538,7 +538,7 @@ export async function generateDailyReportPdf(opts: {
     );
   } else {
     doc.fillColor(COLOR_MUTED).font('Helvetica-Oblique').fontSize(9.5)
-      .text('Bu sana uchun ofitsiantlar daromadi topilmadi', { align: 'left' });
+      .text('Bu sana uchun ofitsiantlar sotuvi topilmadi', { align: 'left' });
   }
 
   // ─── 7. Taomlar bo'yicha sotuv ───────────────────────────────────
