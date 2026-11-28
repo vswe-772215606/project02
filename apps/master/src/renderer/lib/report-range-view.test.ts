@@ -47,8 +47,8 @@ describe('rangeFoydaRows', () => {
 
 describe('rangeCashView', () => {
   const v = rangeCashView(summary);
-  it('Kirim: Naqd + Karta + Nasiya to\'lovi + Qaytgan avans = Kirim', () => {
-    expect(v.kirim.map((r) => r.label)).toEqual(['Naqd', 'Karta', "Nasiya to'lovi", 'Qaytgan avans', 'Kirim']);
+  it('Kirim: Naqd sotuv + Karta sotuv + Nasiya to\'lovi + Qaytgan avans = Kirim', () => {
+    expect(v.kirim.map((r) => r.label)).toEqual(['Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi", 'Qaytgan avans', 'Kirim']);
     expect(v.kirim.slice(0, -1).reduce((s, r) => s + n(r.value), 0)).toBe(n(v.kirim.at(-1)!.value));
   });
   it('Chiqim: the breakdown (from chiqimByCategory), then Naqd, Karta, Chiqim; breakdown = Naqd + Karta = Chiqim', () => {

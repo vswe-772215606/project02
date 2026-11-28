@@ -73,8 +73,8 @@ export function rangeCashView(report: SummaryReport): RangeCashView {
   const kassa = Number(m.kassa);
   return {
     kirim: [
-      { label: 'Naqd', value: report.incomes.salesByPaymentMethod.cash },
-      { label: 'Karta', value: report.incomes.salesByPaymentMethod.card },
+      { label: 'Naqd sotuv', value: report.incomes.salesByPaymentMethod.cash },
+      { label: 'Karta sotuv', value: report.incomes.salesByPaymentMethod.card },
       { label: "Nasiya to'lovi", value: report.cash.debtRepaid },
       { label: 'Qaytgan avans', value: report.cash.expenseReturns },
       { label: 'Kirim', value: m.kirim.jami, emphasis: 'bold' },
