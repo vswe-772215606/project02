@@ -280,3 +280,106 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     expect(metadata()).toEqual([{ date: '2026-11-19', kind: 'late', channel: 'telegram' }]);
   });
 });
+
+describe('a hung Telegram call (30 s limit)', () => {
+  const marker = () => m.upsert.mock.calls.filter((c) => c[0] === 'daily_report_last_sent_date').map((c) => c[1]);
+  const busyDay = { sales: { closedCount: 1 }, money: { kirim: { naqd: '45000', karta: '0', jami: '45000' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } };
+  let accept!: (r: Result) => void;
+  const hang = () => m.sendMessage.mockImplementation(() => new Promise<Result>((resolve) => { accept = resolve; }));
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    m.ledger = { sales: { closedCount: 0 }, money: { kirim: { naqd: '0', karta: '0', jami: '0' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } };
+  });
+
+  it('a close report that has not answered in 30 s is FAILED and not stamped', async () => {
+    hang();
+    const out = financeReportService.sendCloseReport('close-1');
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(m.audit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await out).toBe('FAILED');
+    expect(m.markReportSent).not.toHaveBeenCalled();
+    expect(metadata()).toEqual([{ date: '2026-09-27', kind: 'closed', channel: 'telegram', reason: 'telegram_failed' }]);
+  });
+
+  it('order 1: an answer at 29 s is the answer; nothing is stamped twice', async () => {
+    hang();
+    const out = financeReportService.sendCloseReport('close-1');
+    await vi.advanceTimersByTimeAsync(29_000);
+    accept('SENT');
+    expect(await out).toBe('SENT');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(m.markReportSent).toHaveBeenCalledTimes(1);
+    expect(actions()).toEqual(['REPORT_SENT']);
+  });
+
+  it('order 2: a send that succeeds AFTER it was declared FAILED is stamped and audited then', async () => {
+    hang();
+    const out = financeReportService.sendCloseReport('close-1');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await out).toBe('FAILED');
+    accept('SENT');
+    await vi.waitFor(() => expect(m.markReportSent).toHaveBeenCalledTimes(1));
+    expect(m.markReportSent.mock.calls[0]![0]).toBe('close-1');
+    await vi.waitFor(() => expect(actions()).toEqual(['REPORT_SEND_FAILED', 'REPORT_SENT']));
+  });
+
+  it('order 2: a late refusal changes nothing', async () => {
+    hang();
+    const out = financeReportService.sendCloseReport('close-1');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await out).toBe('FAILED');
+    accept('FAILED');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(m.markReportSent).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['REPORT_SEND_FAILED']);
+  });
+
+  it('an unclosed day whose send succeeded late is not sent again at the retry', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-12-01');
+    m.ledger = busyDay;
+    hang();
+    const t0 = new Date('2026-12-03T00:01:00Z'); // 05:01 on 03.12; the day owed is 02.12
+    const first = financeReportService.runOwnerDayReports(t0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await first;
+    expect(marker()).toEqual([]);
+    accept('SENT');
+    await vi.waitFor(() => expect(actions()).toEqual(['REPORT_SEND_FAILED', 'REPORT_SENT']));
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date(t0.getTime() + 11 * 60 * 1000));
+    expect(m.sendMessage).toHaveBeenCalledTimes(1);
+    expect(marker()).toEqual(['2026-12-02']);
+  });
+
+  it('one run at a time: a run asked for while one is queued or running does nothing', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-12-09');
+    m.ledger = busyDay;
+    hang();
+    const t0 = new Date('2026-12-11T00:01:00Z');
+    const first = financeReportService.runOwnerDayReports(t0);
+    await vi.advanceTimersByTimeAsync(1);
+    for (let minute = 1; minute <= 5; minute += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await financeReportService.runOwnerDayReports(new Date(t0.getTime() + minute * 1_000)); // returns at once
+    }
+    expect(m.sendMessage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await first;
+    // Released: the next run goes (the failed day waits out its 10 minutes, so it sends nothing yet, but it ran).
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date(t0.getTime() + 11 * 60 * 1000));
+    expect(m.sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('the monthly sender is bound by the same 30 s and the month stays unsent', async () => {
+    hang();
+    const out = financeReportService.sendMonthlyTelegramSummary(new Date('2026-12-01T06:00:00Z'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await out;
+    expect(m.upsert).not.toHaveBeenCalled();
+    accept('SENT');
+    await vi.waitFor(() => expect(m.upsert).toHaveBeenCalledWith('monthly_report_last_sent_month', '2026-11'));
+  });
+});

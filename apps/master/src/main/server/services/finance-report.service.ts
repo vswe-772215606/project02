@@ -67,6 +67,32 @@ async function logDelivery(date: string, kind: ReportKind, result: DeliveryResul
   });
 }
 
+const SEND_LIMIT_MS = 30_000;
+
+/**
+ * Sends one owner message with a 30 s limit, so a hung Telegram call cannot hold the queue.
+ * At the limit the outcome is FAILED (nothing is stamped; the retry rules apply). The call keeps
+ * running: if it is accepted AFTER that, `whenSentLate` records it (stamp + audit), so the retry
+ * does not send a duplicate. A late refusal changes nothing.
+ */
+async function sendWithin(text: string, whenSentLate: () => Promise<void>): Promise<DeliveryResult> {
+  const call = telegramBotService.sendMessage(text);
+  const result = await within(call, SEND_LIMIT_MS);
+  if (result !== 'PENDING') return result;
+  void call.then(
+    async (late) => {
+      if (late !== 'SENT') return;
+      try {
+        await whenSentLate();
+      } catch (error) {
+        console.error('[report] late send could not be recorded:', error);
+      }
+    },
+    () => undefined, // a late failure is the same as a refusal; within() logs it
+  );
+  return 'FAILED';
+}
+
 /** The trading day's report (P3's message, read from the ledger) for a day key. */
 async function dayReportText(day: string): Promise<string> {
   const anchor = tradingDayStart(day);
@@ -101,7 +127,10 @@ async function closeReportText(c: DayCloseRow): Promise<string> {
 
 /** Sends a close's report and stamps it sent only when Telegram accepted it. Call inside `serial`. */
 async function sendCloseReportNow(c: DayCloseRow, logBotOff: boolean): Promise<DeliveryResult> {
-  const result = await telegramBotService.sendMessage(await closeReportText(c));
+  const result = await sendWithin(await closeReportText(c), async () => {
+    await dayCloseRepo.markReportSent(c.id, new Date());
+    await logDelivery(c.day, 'closed', 'SENT', false);
+  });
   await logDelivery(c.day, 'closed', result, logBotOff);
   if (result === 'SENT') await dayCloseRepo.markReportSent(c.id, new Date());
   return result;
@@ -131,6 +160,9 @@ function ledgerMoved(l: Ledger): boolean {
 
 const RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000;
 const retryNotBefore = new Map<string, number>();
+/** Days of a late/unclosed report that Telegram accepted after its send had timed out: their duty is done. */
+const acceptedLate = new Set<string>();
+let dayReportsInFlight = false;
 
 /**
  * One ended trading day's report duty (D21), inside `serial`:
@@ -139,6 +171,7 @@ const retryNotBefore = new Map<string, number>();
  * day report marked "kun yopilmadi" when anything happened in it.
  */
 async function dayDuty(day: string): Promise<DeliveryResult | 'NONE'> {
+  if (acceptedLate.delete(day)) return 'SENT';
   const c = await dayCloseRepo.findByDay(day);
   if (c && !c.reportSentAt) return sendCloseReportNow(c, false);
   let kind: ReportKind;
@@ -153,7 +186,10 @@ async function dayDuty(day: string): Promise<DeliveryResult | 'NONE'> {
     kind = 'unclosed';
     text = [UNCLOSED_HEADER, '', await dayReportText(day)].join('\n');
   }
-  const result = await telegramBotService.sendMessage(text);
+  const result = await sendWithin(text, async () => {
+    acceptedLate.add(day);
+    await logDelivery(day, kind, 'SENT', false);
+  });
   await logDelivery(day, kind, result, false);
   return result;
 }
@@ -197,22 +233,33 @@ export const financeReportService = {
    * does the marker move, so nothing is skipped by a failure.
    */
   runOwnerDayReports(now = new Date()): Promise<void> {
+    // One queued-or-running run is enough: the scheduler asks every minute and must not pile up behind a slow send.
+    if (dayReportsInFlight) return Promise.resolve();
+    dayReportsInFlight = true;
     return serial(async () => {
-      if (!this.ownerDayReportEnabled()) return;
-      const due = reportDaysDue(settingsService.get('daily_report_last_sent_date') || null, tradingDayOf(now));
-      for (const day of due) {
-        if ((retryNotBefore.get(day) ?? 0) > now.getTime()) return;
-        const result = await dayDuty(day);
-        if (result === 'BOT_OFF') return; // the bot is still starting; try next minute
-        if (result === 'FAILED') {
-          retryNotBefore.set(day, now.getTime() + RETRY_AFTER_FAILURE_MS);
-          return;
-        }
-        retryNotBefore.delete(day);
-        await settingRepo.upsert('daily_report_last_sent_date', day);
-        await settingsService.loadAll();
+      try {
+        await this.runOwnerDayReportsNow(now);
+      } finally {
+        dayReportsInFlight = false;
       }
     });
+  },
+
+  async runOwnerDayReportsNow(now: Date): Promise<void> {
+    if (!this.ownerDayReportEnabled()) return;
+    const due = reportDaysDue(settingsService.get('daily_report_last_sent_date') || null, tradingDayOf(now));
+    for (const day of due) {
+      if ((retryNotBefore.get(day) ?? 0) > now.getTime()) return;
+      const result = await dayDuty(day);
+      if (result === 'BOT_OFF') return; // the bot is still starting; try next minute
+      if (result === 'FAILED') {
+        retryNotBefore.set(day, now.getTime() + RETRY_AFTER_FAILURE_MS);
+        return;
+      }
+      retryNotBefore.delete(day);
+      await settingRepo.upsert('daily_report_last_sent_date', day);
+      await settingsService.loadAll();
+    }
   },
 
   // ─────────── Monthly ───────────
@@ -263,7 +310,16 @@ export const financeReportService = {
 
     // Marked sent only when Telegram accepted it; BOT_OFF and FAILED leave the
     // month unsent, so the next minute tries again.
-    const result = await telegramBotService.sendMessage(message);
+    const result = await sendWithin(message, async () => {
+      await settingRepo.upsert('monthly_report_last_sent_month', key);
+      await settingsService.loadAll();
+      await auditService.log({
+        userId: ownerUserId,
+        action: 'REPORT_SENT',
+        entityType: 'Report',
+        metadata: { period: key, kind: 'monthly', channel: 'telegram' },
+      });
+    });
     if (result !== 'SENT') {
       await auditService.log({
         userId: ownerUserId,
