@@ -17,52 +17,30 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Work in flight — read this first (2026-08-18)
+## Work in flight — read this first (2026-11-28)
 
-**Three branches are live at once.** Know which one you are on before changing anything.
+**Several branches are live at once.** Know which one you are on before changing anything.
 
 | Branch | What it is | State |
 |---|---|---|
-| `main` | Everything below, plus slice 1 and the money plans | Fast-forwarded to `feat/money-rules` on 2026-10-06. `STATE.md` is current; this table is not. |
-| `feat/remove-walkout` | The build the **customer is running** | The base for hotfixes. |
-| `fix/customer-feedback` | **v0.1.4 hotfix — active work** | Tasks 1, 2, 4, 9 of 12 done, plus a browser audit's worth of fixes. |
-| `feat/web-platform` | Electron → web migration | Slice 1 of 5 done. `apps/master` deliberately does not build there. |
+| `feat/auto-update` | v0.1.4, the build the **customer runs** (money rules spec, "Base") | Not pushed while the update feed is down (`docs/UPDATE_FEED_RUNBOOK.md` §2.5). |
+| `fix/server-money-guards` | Slice 1, PRD 14 | Built; `feat/money-rules` is built on it. |
+| `feat/money-rules` | The money rules programme (`docs/superpowers/specs/2026-09-30-money-rules-design.md` §7) | Wave 1 is P7 discount-qaytim, P1 guards-2, P2 trading-day, merged in that order; the plans are `docs/superpowers/plans/2026-10-02-money-*.md`. |
+| `feat/web-platform` | Electron → web migration | Unchanged: `apps/master` deliberately does not build there; the demo runs from `../project02-demo`. |
+| `main` | Do not target | The same commit as `feat/money-rules` (`09441a3`, fast-forwarded 2026-10-06); `feat/money-rules-build` is ahead of both. |
 
-**The active job** is `docs/superpowers/plans/2026-08-16-customer-feedback-hotfix.md` — twelve tasks
-fixing nine defects a real operator reported from the live chayxana on 2026-08-16. It runs under
-superpowers:subagent-driven-development, and **the ledger is the source of truth for progress**:
-`.superpowers/sdd/2026-08-16-customer-feedback-hotfix/progress.md`. Trust that file and `git log`
-over any recollection — it records which tasks are complete, which findings were parked, and why.
-
-⚠ **Tasks have been done out of order.** 1, 2, 4 and 9 are complete; 3, 5, 6, 7, 8, 10, 11, 12 are
-not. Read the ledger before assuming the numbering tells you what is left, and read its
-deviation notes before re-reading a task brief as gospel — Task 4 in particular was implemented
-differently from its written steps, on purpose, and the brief was not rewritten.
-
-**Task 3 (discount) is the next one and has not started.** Note that its subject changed underneath
-it on 2026-08-18: there is now only one kind of discount (a so'm amount — see below), so the
-percent branch that brief may assume is gone.
-
-**On 2026-08-18 the renderer was audited by clicking through every screen in a browser** against a
-live server with a generated trading day behind it. Eighteen findings; nine fixed the same day. The
-report, kept current, is at
-<https://claude.ai/code/artifact/9ea14fdd-c4f2-4718-ac31-2cf65dba073f>. What is still open there —
-Menyu truncating dish names, Sozlamalar overflowing horizontally, and the two architectural
-questions (the product has no data visualization at all; a fixed ~400px detail rail sits beside a
-mostly-empty list column on seven screens) — is recorded in the report and in the ledger.
-
-**These fixes land on the Electron branch on purpose.** The customer runs that build; the web branch
-has moved the same code into `packages/` and cannot reach them until slices 2–5 are done. Every fix
-here gets re-applied onto `feat/web-platform` afterwards — by hand, not cherry-pick, because the
-paths differ.
+The money plans are built package by package on one branch, `feat/money-rules-build`, in the merge
+order above; `STATE.md`, the ledger in `.superpowers/sdd/<plan>/progress.md` and `git log` say what
+is built.
 
 ⚠ **A stale Prisma client fakes a 50th type error.** `node_modules/.prisma/client` is shared across
 branches and `feat/web-platform` generates it from a **PostgreSQL** schema. After any branch switch,
 run `pnpm exec prisma generate --schema prisma/schema.prisma` from `apps/master` before trusting a
-typecheck count. The floor here is **45** (47 until 2026-10-20, when `fix/money-walkthrough` gave the receipt
-builder a structural input type; 49 until 2026-08-18, when a real `DiscountCreateInput` error in
-`discount.service.ts` was fixed while removing percent discounts, and 48 until
-`fix/server-money-guards` removed the `loginPin` argument error).
+typecheck count. The floor here is **43** (45 when the money rules build started, 47 until
+2026-10-20, when `fix/money-walkthrough` gave the receipt builder a structural input type; 49 until
+2026-08-18, when a real `DiscountCreateInput` error in `discount.service.ts` was fixed while
+removing percent discounts, and 48 until `fix/server-money-guards` removed the `loginPin` argument
+error).
 
 **The demo runs from its own worktree.** `../project02-demo` is pinned to `feat/web-platform` and
 runs as its own compose project (`docker compose -f compose.dev.yaml -p chayxana-demo up -d`), so
@@ -323,9 +301,9 @@ Use **Expo tunnel mode** (`npx expo start --tunnel`) when developing — direct 
 ## Domain rules to respect
 
 - **Order state machine** is enforced server-side; do not bypass it from the renderer. The graph is `DRAFT → SENT → CLOSED`, with `DRAFT|SENT → CANCELED` as the only terminal branch. There is no `WALKOUT` — an unpaid bill closes as nasiya, with the admin picking the debtor from the debt ledger on the confirm ticket (`OrderTicket.tsx`; see `docs/CURRENT_WORKFLOW.md` §2 "Closing an unpaid order"), or as a full discount. **A discount is always a whole so'm amount** — the PERCENT variant and the `Discount.type` column were dropped on 2026-08-18, so anything describing a percent discount is stale. A 100% food discount still leaves the service charge owed — that is the waiter's pay and is meant to survive a comped meal; nasiya settles the remainder. There is no `BILL_REQUESTED` and no `PENDING_PAYMENT`. See `decisions.md`.
-- **Single confirm action**: `POST /api/orders/:id/confirm` is the only path from `SENT` to `CLOSED`. One transaction claims the order (a conditional SENT→CLOSED update, so a second confirm writes nothing), snapshots totals, inserts `Payment`/`Debt` rows and writes the audit row. After the commit, in this order: `order:closed` goes out, the bill prints, the owner alerts fire (last, and each waits at most 5 s for Telegram). A failed print leaves the bill CLOSED and paid with `billPrinted: false` in the response, and the Tasdiqlash screen offers "Qayta chop etish" (PRD 14 G1, G6).
-- **Stock moves at line-add time, not at any status transition.** `send` and `confirm` touch no inventory. Adding a line atomically decrements the item's `stockCount` and is rejected (`OUT_OF_STOCK`) if the count is 0 or `NULL` ("sanoq kiritilmagan" — never counted). Cancelling or decreasing a line restores stock from **both `DRAFT` and `SENT`** (deliberate — commit `000e540`); every cancellation restores; nothing consumes without restoring. `decisions.md` still says "SENT does not restore" and is stale on this point. See `docs/CURRENT_WORKFLOW.md` §4 for the full count/cost model.
-- **Stale drafts are cancelled, never deleted.** The scheduler (at start-up and every 6 h) cancels drafts unsent for 12 hours through the cancel path: a conditional DRAFT→CANCELED claim, every live line restored through `stockService.restore`, and an `ORDER_CANCELED` audit row with `automatic: true` whose actor is the draft's own waiter (`orderService.cancelStaleDraft`; PRD 14 G4).
+- **Single confirm action**: `POST /api/orders/:id/confirm` is the only path from `SENT` to `CLOSED`. One transaction claims the order (a conditional SENT→CLOSED update, so a second confirm writes nothing), computes the totals and checks the payments again on the bill re-read after the claim (a bill that changed answers `PAYMENT_MISMATCH` and stays SENT), snapshots totals, inserts `Payment`/`Debt` rows and writes the audit row. After the commit, in this order: `order:closed` goes out, the bill prints, the owner alerts fire (last, and each waits at most 5 s for Telegram). A failed print leaves the bill CLOSED and paid with `billPrinted: false` in the response, and the Tasdiqlash screen offers "Qayta chop etish" (PRD 14 G1, G6).
+- **Stock moves at line-add time, not at any status transition.** `send` and `confirm` touch no inventory. Adding a line atomically decrements the item's `stockCount` and is rejected (`OUT_OF_STOCK`) if the count is 0 or `NULL` ("sanoq kiritilmagan" — never counted). Cancelling or decreasing a line restores stock from **both `DRAFT` and `SENT`** (deliberate — commit `000e540`); every cancellation restores — except portions the item's latest Sanoq already counted (`OrderLine.countedQty`, money rules D26), which never return; nothing consumes without a way back. `decisions.md` still says "SENT does not restore" and is stale on this point. See `docs/CURRENT_WORKFLOW.md` §4 for the full count/cost model.
+- **Stale drafts are cancelled, never deleted.** The scheduler (at start-up and every 6 h) cancels drafts unsent for 12 hours through the cancel path: a conditional DRAFT→CANCELED claim, every live line restored through `stockService.restore`, and an `ORDER_CANCELED` audit row with `automatic: true` whose actor is the draft's own waiter (`orderService.cancelStaleDraft`; PRD 14 G4). Those cancels are left out of every cancelled count — Buyurtmalar, the day report, the waiter's `ordersCanceled` — and stay in Amallar tarixi (money rules D27).
 - **Money is whole so'm.** Payment legs (0 allowed), expenses, avans returns, repayments and menu prices are validated by `lib/money-input.ts` (`somAmount` > 0, `somAmountOrZero` ≥ 0), and a bill has at most one Nasiya leg, never of 0 (PRD 14 G3). Tan narx (`costPrice`) is the exception: Keldi stores paid ÷ qty unrounded and the Menyu form sends it back on every save.
 - **Roles**: OWNER and ADMIN may both see finance, including profit, tan narx totals and per-dish margins — the owner-only profit rule was dropped on 2026-09-30 (D18 in `docs/superpowers/specs/2026-09-30-money-rules-design.md`), so ADMIN receiving `pnl.profit` is not a leak. WAITER is mobile/order-app only and must never receive tan narx or food cost: since 2026-10-20 every order line leaves the server through `lib/client-order-line.ts` without `cogsSnapshot`, `consumptionSnapshot` or the dish row, for every role (Money Map issue 32). The owner's Hisobot (`reports.routes.ts`) is still OWNER-only in code.
 - **v1 scope explicitly excludes**: split/merge bills, per-line discounts, Click/Payme, structured modifiers, multi-tenant. Don't add them speculatively.
