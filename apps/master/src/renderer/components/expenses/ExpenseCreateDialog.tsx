@@ -28,6 +28,7 @@ import {
   type ExpenseKind,
 } from '@/lib/expense-form';
 import { tradingDayKey } from '@/lib/trading-day';
+import { isTyped, useDiscardGuard } from '@/lib/discard-guard';
 
 /** Every row of the form is one 48 px line with its label beside it, so the default state fits without scrolling. */
 function FieldRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
@@ -101,6 +102,11 @@ export function ExpenseCreateDialog({
       setError(null);
     }
   }, [open]);
+
+  const guard = useDiscardGuard(isTyped(amount) || isTyped(reason) || isTyped(note), `${amount}\u0000${reason}\u0000${note}`, open);
+  const discardWarning = guard.warning;
+  // Escape, the corner X, the overlay and Bekor qilish all come here: with something typed the first one only warns.
+  const requestClose = () => { if (mutation.isPending) return; if (guard.press()) onOpenChange(false); };
 
   const today = tradingDayKey();
   const chosenDay = pickedDay(day);
@@ -207,7 +213,7 @@ export function ExpenseCreateDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v && mutation.isPending) return; onOpenChange(v); }}>
+    <Dialog open={open} onOpenChange={(v) => { if (v) onOpenChange(v); else requestClose(); }}>
       {/* While the request is in flight the dialog cannot be closed (overlay, Esc, X): a reset form could be sent twice. */}
       <DialogContent
         hideClose={mutation.isPending}
@@ -251,11 +257,17 @@ export function ExpenseCreateDialog({
             </Alert>
           )}
 
+          {discardWarning ? (
+            <p role="alert" className="text-[13px] text-owed-ink">
+              {discardWarning}
+            </p>
+          ) : null}
+
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={requestClose}
               disabled={mutation.isPending}
             >
               Bekor qilish

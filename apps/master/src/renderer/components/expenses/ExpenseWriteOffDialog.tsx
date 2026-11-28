@@ -15,6 +15,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { MoneyCell } from '@/components/data/MoneyCell';
+import { isTyped, useDiscardGuard } from '@/lib/discard-guard';
 
 export type WriteOffTarget = { id: string; reason: string; remainingAmount: string };
 
@@ -50,6 +51,10 @@ export function ExpenseWriteOffDialog({
     onError: (err: Error) => setError(err.message || "Yo'qotishni belgilab bo'lmadi"),
   });
 
+  const guard = useDiscardGuard(isTyped(reason), reason, !!target);
+  const discardWarning = guard.warning;
+  const requestClose = () => { if (mutation.isPending) return; if (guard.press()) onClose(); };
+
   const handleSubmit = () => {
     const r = reason.trim();
     if (r.length < 3) {
@@ -61,7 +66,7 @@ export function ExpenseWriteOffDialog({
   };
 
   return (
-    <Dialog open={!!target} onOpenChange={(v) => { if (!v) onClose(); }}>
+    <Dialog open={!!target} onOpenChange={(v) => { if (!v) requestClose(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Yo&apos;qotish deb belgilash</DialogTitle>
@@ -101,8 +106,14 @@ export function ExpenseWriteOffDialog({
           </Alert>
         )}
 
+        {discardWarning ? (
+          <p role="alert" className="text-[13px] text-owed-ink">
+            {discardWarning}
+          </p>
+        ) : null}
+
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
+          <Button variant="outline" onClick={requestClose} disabled={mutation.isPending}>
             Yopish
           </Button>
           <Button variant="destructive" onClick={handleSubmit} disabled={mutation.isPending}>

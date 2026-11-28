@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { writeOffReasonError, writeOffToast } from '@/lib/debt-view';
 import { formatMoney } from '@/lib/format';
+import { isTyped, useDiscardGuard } from '@/lib/discard-guard';
 
 export type DebtWriteOffTarget = { id: string; debtorName: string; remainingAmount: string };
 
@@ -74,6 +75,10 @@ export function DebtWriteOffDialog({
     },
   });
 
+  const guard = useDiscardGuard(isTyped(reason), reason, !!target);
+  const discardWarning = guard.warning;
+  const requestClose = () => { if (mutation.isPending) return; if (guard.press()) onClose(); };
+
   const submit = () => {
     if (mutation.isPending) return;
     const problem = writeOffReasonError(reason);
@@ -86,7 +91,7 @@ export function DebtWriteOffDialog({
   };
 
   return (
-    <Dialog open={!!target} onOpenChange={(open) => { if (!open && !mutation.isPending) onClose(); }}>
+    <Dialog open={!!target} onOpenChange={(open) => { if (!open) requestClose(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Qarzni hisobdan chiqarish</DialogTitle>
@@ -127,8 +132,14 @@ export function DebtWriteOffDialog({
           </Alert>
         ) : null}
 
+        {discardWarning ? (
+          <p role="alert" className="text-[13px] text-owed-ink">
+            {discardWarning}
+          </p>
+        ) : null}
+
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
+          <Button variant="secondary" onClick={requestClose} disabled={mutation.isPending}>
             Yopish
           </Button>
           <Button variant="destructive" onClick={submit} disabled={mutation.isPending || fresh.isFetching}>
