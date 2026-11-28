@@ -441,7 +441,7 @@ export async function generateDailyReportPdf(opts: {
         { header: 'O\'rt. chek', width: 1.6, align: 'right' },
       ],
       data.perWaiter.map((w) => {
-        const avg = w.orders > 0 ? Number(w.revenue) / w.orders : 0;
+        const avg = data.perWaiterAvgBill[w.waiterId] ?? '0';
         return [
           w.waiterName,
           `${w.orders} ta`,

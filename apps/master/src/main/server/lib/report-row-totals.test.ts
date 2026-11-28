@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mealSalesTotals, perWaiterTotals } from './report-row-totals';
+import { averageBills, mealSalesTotals, perWaiterTotals } from './report-row-totals';
 
 describe('perWaiterTotals', () => {
   it('adds orders, sales and service exactly', () => {
@@ -34,5 +34,18 @@ describe('mealSalesTotals', () => {
 
   it('is zero for no rows', () => {
     expect(mealSalesTotals([])).toEqual({ qty: 0, ordersCount: 0, gross: '0' });
+  });
+});
+
+describe('averageBills (K8: the PDF\'s O\'rt. chek, read from the payload)', () => {
+  it('is each waiter\'s Sotuv over his bills, whole so\'m, exact', () => {
+    expect(averageBills([
+      { waiterId: 'w1', orders: 3, revenue: '100000' },
+      { waiterId: 'w2', orders: 2, revenue: '9007199254740993' },
+      { waiterId: 'w3', orders: 0, revenue: '0' },
+    ])).toEqual({ w1: '33333', w2: '4503599627370497', w3: '0' });
+  });
+  it('rounds half up', () => {
+    expect(averageBills([{ waiterId: 'w1', orders: 2, revenue: '45001' }])).toEqual({ w1: '22501' });
   });
 });

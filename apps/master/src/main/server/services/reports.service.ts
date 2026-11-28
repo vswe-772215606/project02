@@ -7,7 +7,7 @@ import { expenseContribution } from '../lib/expense-contribution';
 import { reversalOffsetsCashOut } from '../lib/reversal-day';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { debtLedgerTotals } from '../lib/debt-ledger-totals';
-import { mealSalesTotals, perWaiterTotals } from '../lib/report-row-totals';
+import { averageBills, mealSalesTotals, perWaiterTotals } from '../lib/report-row-totals';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { debtRepo } from '../repositories/debt.repo';
@@ -413,6 +413,8 @@ export const reportsService = {
       },
       perWaiter: ledger.perWaiter,
       perWaiterTotals: perWaiterTotals(ledger.perWaiter),
+      // O'rt. chek per waiter, keyed by waiterId (K8): the PDF reads it, never divides itself.
+      perWaiterAvgBill: averageBills(ledger.perWaiter),
       cancellations: ledger.incidents.cancellations.map((row) => ({
         orderId: row.orderId,
         canceledAt: row.canceledAt,

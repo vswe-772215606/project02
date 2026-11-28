@@ -55,3 +55,48 @@ describe('telegram owner messages: typed names cannot break the HTML', () => {
     }
   });
 });
+
+describe('owner outputs read their totals (K8)', () => {
+  const day = (d: string) => new Date(`${d}T12:00:00+05:00`);
+  it('the waiters message prints the payload\'s totals, not a sum of its rows', () => {
+    const rows = [
+      { waiterName: 'Aziz', orders: 2, revenue: '100000', serviceEarned: '10000' },
+      { waiterName: 'Bekzod', orders: 1, revenue: '50000', serviceEarned: '5000' },
+    ];
+    // A total that differs from the rows' sum shows which one the message reads.
+    const text = telegramBotService.formatWaitersMessage(day('2026-11-28'), rows, { orders: 7, revenue: '777000', serviceEarned: '77000' });
+    expect(text).toContain("Jami: <b>7</b> buyurtma · Sotuv 777 000 so'm");
+    expect(text).toContain("✨ Xizmat haqi: <b>77 000</b> so'm");
+    expect(text).not.toContain('150 000');
+  });
+
+  const report = (sotuv: string, foyda: string) => ({
+    ledger: { sales: { closedCount: 1 }, money: { sotuv, foyda } },
+  });
+  const week = {
+    sales: { closedCount: 9 },
+    money: { sotuv: '900000', xizmatHaqi: '90000', kirim: { jami: '990000' }, chiqim: { jami: '100000' }, xarajat: '50000', foyda: '400000', kassa: '700000' },
+  };
+
+  it('/hafta prints the week ledger\'s totals, not a sum of its days', () => {
+    const text = telegramBotService.formatWeekSummary(
+      [{ date: day('2026-11-27'), report: report('100000', '40000') }, { date: day('2026-11-28'), report: report('200000', '80000') }],
+      week,
+    );
+    for (const line of ['Buyurtmalar: <b>9</b> ta', "Sotuv: <b>900 000</b> so'm", "✨ Xizmat haqi: <b>90 000</b> so'm", "Kirim: <b>990 000</b> so'm",
+      "Chiqim: <b>100 000</b> so'm", "Xarajat: <b>50 000</b> so'm", "Foyda: <b>400 000</b> so'm", "💵 Kassa: <b>700 000</b> so'm (naqd)"]) {
+      expect(text).toContain(line);
+    }
+    expect(text).not.toContain('300 000');
+  });
+
+  it('/hafta says so for a day whose read failed, instead of dropping it', () => {
+    const text = telegramBotService.formatWeekSummary(
+      [{ date: day('2026-11-27'), report: null }, { date: day('2026-11-28'), report: report('200000', '80000') }],
+      week,
+    );
+    expect(text).toContain("27.11.2026 kun o'qilmadi");
+    expect(text).toContain('28.11.2026');
+    expect(text).toContain('(27.11.2026 → 28.11.2026)');
+  });
+});
