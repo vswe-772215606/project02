@@ -43,14 +43,3 @@ export function reportDaysDue(lastDone: string | null, currentDay: string, cap =
   for (let d = afterDone > oldest ? afterDone : oldest; d <= lastEnded; d = shiftTradingDay(d, 1)) days.push(d);
   return days;
 }
-
-/**
- * Where a correction's moment is booked so it stays inside the count that holds its day: a moment
- * before the count stays; at or after it moves to one millisecond before the count, but never
- * before the count's window start or the day's start (a count in the first second of a day).
- * Only a count at the very start of the day leaves nowhere to go: the stamp is then the day start.
- */
-export function stampWithin(p: { at: Date; closedAt: Date; windowStart: Date; dayStart: Date }): Date {
-  if (p.at.getTime() < p.closedAt.getTime()) return p.at;
-  return new Date(Math.max(p.closedAt.getTime() - 1, p.windowStart.getTime(), p.dayStart.getTime()));
-}

@@ -83,19 +83,30 @@ describe('J1: money back-dated into a window while its close is being made', () 
   });
 });
 
-describe('J4: a correction after the count stays inside it and inside its day', () => {
-  it('[D13] POST /api/expenses with correction and a time after the count: stored one millisecond before the count, in the close\'s window and day', async () => {
+describe('J4: a correction lands in the count that covers its moment (K2)', () => {
+  it('[D13] a correction dated inside D1\'s window moves D1\'s count; one dated after the count is not moved into it', async () => {
     setClock(at(`${D2}T08:00`));
     await w.relogin();
-    const r = await w.admin.call('POST', '/api/expenses', { amount: 1000, reason: 'Kech yozilgan', paymentMethod: 'CASH', occurredAt: at(`${D1}T23:00`).toISOString(), correction: true });
-    const c = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: D1 } });
+    // The form's noon for D1: inside D1's window [D1 05:00, D1 20:00). Kutilgan 50 000 → 49 000.
+    const r = await w.admin.call('POST', '/api/expenses', { amount: 1000, reason: 'Kech yozilgan', paymentMethod: 'CASH', occurredAt: at(`${D1}T12:00`).toISOString(), correction: true });
     const row = await env.prisma.expense.findFirstOrThrow({ where: { reason: 'Kech yozilgan' } });
     expect({ status: r.status, day: r.body.tradingDay, correction: r.body.isCorrection, at: row.occurredAt.toISOString() })
-      .toEqual({ status: 201, day: D1, correction: true, at: new Date(c.closedAt.getTime() - 1).toISOString() });
-    expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(c.windowStart.getTime());
-    expect(row.occurredAt.getTime()).toBeLessThan(c.closedAt.getTime());
-    // It moved D1's count, not the next one: Kutilgan 50 000 → 49 000.
+      .toEqual({ status: 201, day: D1, correction: true, at: at(`${D1}T12:00`).toISOString() });
     expect(n((await closeOf(D1)).expected)).toBe(49000);
+
+    // D1 23:00 is after D1's count and no later count exists yet: it stays at 23:00, in the open
+    // window, and D1's count does not move. Undone, the open window is as it was.
+    const before = await w.admin.get('/api/day-close/current');
+    const late = await w.admin.call('POST', '/api/expenses', { amount: 700, reason: 'Kechki yozuv', paymentMethod: 'CASH', occurredAt: at(`${D1}T23:00`).toISOString(), correction: true });
+    const lateRow = await env.prisma.expense.findFirstOrThrow({ where: { reason: 'Kechki yozuv' } });
+    setClock(at(`${D2}T08:01`));
+    const during = await w.admin.get('/api/day-close/current');
+    expect({ status: late.status, at: lateRow.occurredAt.toISOString(), d1: n((await closeOf(D1)).expected), open: n(during.cashOut) - n(before.cashOut) })
+      .toEqual({ status: 201, at: at(`${D1}T23:00`).toISOString(), d1: 49000, open: 700 });
+    const undo = await w.admin.call('POST', `/api/expenses/${lateRow.id}/reverse`, { note: 'Xato', correction: true });
+    setClock(at(`${D2}T08:02`));
+    const after = await w.admin.get('/api/day-close/current');
+    expect({ undo: undo.status, open: n(after.cashOut), d1: n((await closeOf(D1)).expected) }).toEqual({ undo: 200, open: n(before.cashOut), d1: 49000 });
   });
 });
 

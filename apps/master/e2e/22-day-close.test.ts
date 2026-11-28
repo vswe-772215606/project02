@@ -205,14 +205,13 @@ describe('Corrections', () => {
     expect(msgs[0]).toContain("Farq: -20 000 → 0 so'm");
   });
 
-  it('[D13] a correction is booked inside the closed day\'s window, whatever time it was given', async () => {
+  it('[D13] a correction is booked at the moment given, inside the window of the count that covers it', async () => {
     const row = await env.prisma.expense.findFirstOrThrow({ where: { reason: 'Qassob' } });
     const c = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: D1 } });
     expect(row.occurredAt.getTime()).toBeLessThan(c.closedAt.getTime());
     expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(c.windowStart.getTime());
-    // A stamp at or after the count (a morning count, or 23:50 here) moves to one millisecond before it.
-    const moved = await env.svc.dayClose.stampInsideClose(D1, at(`${D1}T23:50`));
-    expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1).toISOString());
+    // The stamp is the moment given (D1 12:00), which D1's count covers: it is not moved (K2).
+    expect(row.occurredAt.toISOString()).toBe(at(`${D1}T12:00`).toISOString());
   });
 
   it('[D12] the latest close can be corrected; an older one cannot', async () => {
@@ -619,5 +618,60 @@ describe('A morning count after a night nobody counted', () => {
     await w.relogin();
     const p = await preview();
     expect({ day: p.day, closesDay: p.closesDay }).toEqual({ day: '2026-10-13', closesDay: '2026-10-13' });
+  });
+});
+
+// A past-day correction lands in the count that held its money (K2). Continues from the describe
+// above (E3 counted at 22:00, Ertaga qoladi 100 000).
+//   E4 05:30 count (E3 is closed, so it is E4's own close): window [E3 22:00, E4 05:30), nothing
+//     moved, Kutilgan 100 000, counted 100 000.
+//   E4 14:00 bill 50 000 naqd; 50 000 naqd paid out and not entered.
+//   E5 22:00 count: window [E4 05:30, E5 22:00), Kutilgan 100 000 + 50 000 = 150 000, counted 100 000,
+//     Farq −50 000.
+//   E6: the 50 000 is entered as a correction of E4; the form sends E4 12:00. That moment lies in E5's
+//     window, so E5's Kutilgan drops to 100 000 (Farq 0) and E4's close does not move.
+describe('A forgotten expense entered for a day counted in the morning', () => {
+  const E4 = '2026-10-13';
+  const E5 = '2026-10-14';
+  let start: Record<string, ReturnType<typeof figs>>;
+  let id: string;
+  const both = async () => ({ e4: figs(await closeOf(E4)), e5: figs(await closeOf(E5)) });
+
+  beforeAll(async () => {
+    setClock(at(`${E4}T05:30`));
+    await w.relogin();
+    const morning = await close({ counted: 100000, carryOver: 100000, expectedSeen: 100000 });
+    expect([morning.status, morning.body.close?.day]).toEqual([201, E4]);
+    setClock(at(`${E4}T14:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    setClock(at(`${E5}T22:00`));
+    await w.relogin();
+    const evening = await close({ counted: 100000, carryOver: 100000, expectedSeen: 150000 });
+    expect([evening.status, evening.body.close?.day]).toEqual([201, E5]);
+    start = await both();
+  });
+
+  it('[K2] only the close whose window holds E4 12:00 moves, by 50 000, and the stamp is the one given', async () => {
+    expect({ e4: [start.e4.expected, start.e4.diff], e5: [start.e5.expected, start.e5.diff] })
+      .toEqual({ e4: [100000, 0], e5: [150000, -50000] });
+    setClock(at('2026-10-15T10:00'));
+    await w.relogin();
+    const r = await w.admin.call('POST', '/api/expenses', {
+      amount: 50000, reason: 'Unutilgan to\'lov', paymentMethod: 'CASH', occurredAt: at(`${E4}T12:00`).toISOString(), correction: true,
+    });
+    expect([r.status, r.body.tradingDay, r.body.isCorrection]).toEqual([201, E4, true]);
+    id = r.body.id;
+    const row = await env.prisma.expense.findUniqueOrThrow({ where: { id } });
+    expect(row.occurredAt.toISOString()).toBe(at(`${E4}T12:00`).toISOString());
+    const now = await both();
+    expect(now.e4).toEqual(start.e4);
+    expect({ cashOut: now.e5.cashOut, expected: now.e5.expected, diff: now.e5.diff }).toEqual({ cashOut: 50000, expected: 100000, diff: 0 });
+  });
+
+  it('[K2] undoing it returns every close to its starting figures', async () => {
+    const r = await w.admin.call('POST', `/api/expenses/${id}/reverse`, { note: 'Xato', correction: true });
+    expect(r.status).toBe(200);
+    expect(await both()).toEqual(start);
   });
 });
