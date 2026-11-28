@@ -25,6 +25,7 @@ export const auditController = {
         to: query.to ? tradingDayRange(query.to).end : undefined,
         page: query.page,
         pageSize: query.pageSize,
+        role: req.user!.role,
       }));
     } catch (error) {
       next(error);
