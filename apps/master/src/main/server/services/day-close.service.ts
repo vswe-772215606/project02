@@ -16,8 +16,10 @@ import { Errors } from '../lib/errors';
 import { getPrisma } from '../lib/prisma';
 import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
+import { orderRepo } from '../repositories/order.repo';
 import { auditService } from './audit.service';
 import { reportsService } from './reports.service';
+import { waiterPayService } from './waiter-pay.service';
 
 type Ledger = Awaited<ReturnType<typeof reportsService.ledgerForRange>>;
 type DayCloseRow = NonNullable<Awaited<ReturnType<typeof dayCloseRepo.findById>>>;
@@ -52,9 +54,20 @@ async function windowCash(start: Date, end: Date, label: string) {
   return naqdOf(await reportsService.ledgerForRange(start, end, label));
 }
 
-/** Waiters' unpaid Qoldiq at the count. Task 5 fills it; until then nothing is owed. */
-async function unpaidWaiters(): Promise<{ total: number }> {
-  return { total: 0 };
+type UnpaidRow = { waiterId: string; waiterName: string; owed: string };
+
+/**
+ * Waiters' unpaid Qoldiq at the count, read from waiterPayService (earned and
+ * paid both since waiter_pay_since), never recomputed here. Waiters are paid
+ * monthly, so this Xizmat haqi may still sit in the drawer. A negative Qoldiq
+ * is an avans given ahead, not cash the drawer owes: it is left out.
+ * Uses the global client: never call it inside a transaction.
+ */
+async function unpaidWaiters(): Promise<{ rows: UnpaidRow[]; total: number }> {
+  const rows = (await waiterPayService.owedByWaiter())
+    .filter((r) => Number(r.owed) > 0)
+    .sort((a, b) => a.waiterName.localeCompare(b.waiterName));
+  return { rows, total: rows.reduce((sum, r) => sum + Number(r.owed), 0) };
 }
 
 export const dayCloseService = {
@@ -66,14 +79,14 @@ export const dayCloseService = {
     const windowStart = previous ? previous.closedAt : tradingDayRange(day).start;
     const { cashIn, cashOut } = await windowCash(windowStart, now, day);
     const opening = previous ? Number(previous.carryOver) : null;
+    const [unpaid, openOrders] = await Promise.all([unpaidWaiters(), orderRepo.countOpen()]);
     return {
       day, alreadyClosed, firstClose: !previous, windowStart: windowStart.toISOString(),
       opening: opening === null ? null : String(opening),
       cashIn: String(cashIn), cashOut: String(cashOut), movement: String(cashIn - cashOut),
       expected: opening === null ? null : String(opening + cashIn - cashOut),
-      // Task 5 fills these two:
-      unpaidWaiters: [] as Array<{ waiterId: string; waiterName: string; owed: string }>,
-      unpaidTotal: '0', openOrders: 0,
+      // Named so a payout made by hand is entered before the count; open orders belong to the next close.
+      unpaidWaiters: unpaid.rows, unpaidTotal: String(unpaid.total), openOrders,
     };
   },
 

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Closing the day with a cash count (money rules D12, §3.3), end to end.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
+import { at, boot, buildWorld, capturePrints, n, openOrder, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -125,9 +125,58 @@ describe('The next day', () => {
     expect({ day: p.day, firstClose: p.firstClose, opening: n(p.opening), cashIn: n(p.cashIn), cashOut: n(p.cashOut), expected: n(p.expected), windowStart: p.windowStart })
       .toEqual({ day: D2, firstClose: false, opening: 100000, cashIn: 76000, cashOut: 0, expected: 176000, windowStart: at(`${D1}T23:10`).toISOString() });
   });
+
+  // Earned so far: Aziz 10 000 (D1) + 10 000 (D2) = 20 000; Bekzod 10 000 (D1) + 5 000 (the 23:30
+  // bill) = 15 000.
+  it('[D12] the close names each waiter\'s unpaid Qoldiq', async () => {
+    const p = await preview();
+    const rows = p.unpaidWaiters.map((r: any) => [r.waiterName, n(r.owed)]);
+    expect({ rows, total: n(p.unpaidTotal) }).toEqual({ rows: [['Aziz', 20000], ['Bekzod', 15000]], total: 35000 });
+  });
+
+  it('[D12] a payout entered before closing is naqd Chiqim and leaves the unpaid list', async () => {
+    setClock(at(`${D2}T21:00`));
+    await w.relogin();
+    await w.admin.post('/api/finance/waiter-payouts', { waiterId: w.waiterIds.w1, amount: 20000 });
+    // The test clock stands still, and a window ends just before its moment: look a minute later.
+    setClock(at(`${D2}T21:01`));
+    const p = await preview();
+    expect({ cashOut: n(p.cashOut), expected: n(p.expected), unpaid: p.unpaidWaiters.map((r: any) => r.waiterName), total: n(p.unpaidTotal) })
+      .toEqual({ cashOut: 20000, expected: 156000, unpaid: ['Bekzod'], total: 15000 });
+  });
+
+  it('[D12] a forgotten expense entered before closing lowers Kutilgan to what the drawer holds', async () => {
+    // Counted 151 000 against 156 000 would be Farq −5 000; the ice bought at 18:00 was never entered.
+    setClock(at(`${D2}T22:05`));
+    await w.relogin();
+    await w.admin.post('/api/expenses', { amount: 5000, reason: 'Muz', paymentMethod: 'CASH', occurredAt: at(`${D2}T22:05`).toISOString() });
+    setClock(at(`${D2}T22:06`));
+    expect(n((await preview()).expected)).toBe(151000);
+  });
+
+  it('[D12] the close shows orders still open; they belong to the next close', async () => {
+    const id = await openOrder(w.w2, w.nextTable(), [[w.items.choy, 1]]);
+    expect((await preview()).openOrders).toBe(1);
+    await w.admin.call('POST', `/api/orders/${id}/cancel`, { reason: 'Test' });
+  });
+
+  it('[D12] two closes at the same moment: exactly one is saved', async () => {
+    setClock(at(`${D2}T22:30`));
+    await w.relogin();
+    const body = { counted: 151000, carryOver: 51000, expectedSeen: 151000 };
+    const [a, b] = await Promise.all([close(body), close(body)]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const saved = await closeOf(D2);
+    expect(figs(saved)).toEqual({
+      opening: 100000, cashIn: 76000, cashOut: 25000, expected: 151000,
+      counted: 151000, diff: 0, carryOver: 51000, handedOver: 100000,
+    });
+    expect(n(saved.unpaidServiceAtClose)).toBe(15000);
+  });
 });
 
-// Two admins press Yopish at the same moment. The interleaving is forced: the first close
+// Two admins press Yopish at the same moment (D1 and D2 are closed above, so this is the third
+// close). The interleaving is forced: the first close
 // reads the latest close (outside any transaction) and waits there while the second runs to
 // the end; then the first goes on with what it read.
 describe('Two closes at once', () => {
@@ -166,7 +215,7 @@ describe('Two closes at once', () => {
       second: second.status, day: second.body?.close?.day,
       saved: (await env.prisma.dayClose.count()) - before,
       audits: await env.prisma.auditLog.count({ where: { action: 'DAY_CLOSED' } }),
-    }).toEqual({ first: 409, firstCode: 'DAY_ALREADY_CLOSED', second: 201, day: D3, saved: 1, audits: 2 });
+    }).toEqual({ first: 409, firstCode: 'DAY_ALREADY_CLOSED', second: 201, day: D3, saved: 1, audits: 3 });
   });
 });
 
