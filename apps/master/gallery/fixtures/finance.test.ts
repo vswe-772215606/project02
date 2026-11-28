@@ -90,6 +90,16 @@ describe('gallery finance fixture, today', () => {
     expect(d.ledger.lines.writeOffs).toEqual(d.writeOffs);
   });
 
+  it('Mahsulot xaridi block: rows add up to its total, naqd + karta too, naqd is the drawer row; Tan narxsiz count is shown', async () => {
+    for (const d of [await day(), await day('2026-03-04')]) {
+      const fp = d.foodPurchases;
+      expect(fp.items.reduce((s, i) => s + n(i.counted), 0)).toBe(n(fp.total));
+      expect(n(fp.naqd) + n(fp.karta)).toBe(n(fp.total));
+      expect(n(fp.naqd)).toBe(n(d.outflow.cashOutNaqdIngredient));
+    }
+    expect((await day()).missingCostCount).toBe(3);
+  });
+
   it('on a discount day Ovqat jami - Chegirma is the Sotuv tile', async () => {
     const d = await day();
     expect(n(d.sales.discounts)).toBeGreaterThan(0);

@@ -57,7 +57,7 @@ const chiqimNote = (report: DailyReport): string => {
   return Number(payouts) !== 0 ? `${base}, ofitsiantlarga berildi ${formatMoney(payouts)}` : base;
 };
 
-/** The parts of Chiqim listed under it: the day's expense categories and, on a payout day, Ofitsiantlarga berildi. */
+/** The parts of Chiqim listed above it: the day's expense categories and, on a payout day, Ofitsiantlarga berildi. */
 function chiqimBullets(report: DailyReport): RowSpec[] {
   const payouts = report.ledger.outflow.waiterPayouts;
   return [
@@ -121,11 +121,12 @@ export function grandSummaryGroups(report: DailyReport): Group[] {
     { label: 'Nasiyaga sotildi', value: report.sales.debtSales, tone: 'warn', hint: "Kirim emas: hali to'lanmagan" },
   ];
 
+  // The parts, then Chiqim, then the same total split by payment method: the order of the range card and the PDF block.
   const chiqim: RowSpec[] = [
-    { label: 'Naqd', value: m.chiqim.naqd },
-    { label: 'Karta', value: m.chiqim.karta },
-    { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold', tone: 'expense' },
     ...chiqimBullets(report),
+    { label: 'Chiqim', value: m.chiqim.jami, emphasis: 'bold', tone: 'expense' },
+    { label: 'Shundan naqd', value: m.chiqim.naqd, tone: 'muted' },
+    { label: 'Shundan karta', value: m.chiqim.karta, tone: 'muted' },
   ];
 
   const nasiya: RowSpec[] = [
@@ -191,4 +192,20 @@ export function paymentLabel(method: 'CASH' | 'CARD'): string {
 export function rowValue(row: RowSpec): string {
   if (row.kind === 'text') return row.value;
   return row.value.startsWith('-') ? `-${formatMoney(row.value.slice(1))}` : formatMoney(row.value);
+}
+
+/**
+ * The totals row under Buyurtmalar ro'yxati: the ledger's figures, read. The table also lists cancelled bills, which
+ * are not money, so nothing here is summed from its rows: Ovqat jami `sales.grossSales`, Chegirma `sales.discounts`,
+ * Chegirmadan keyin `money.sotuv`, Naqd/Karta `cashflow.orderCash/orderCard`, Nasiya `sales.debtSales`.
+ */
+export function ordersTotals(report: DailyReport): { gross: string; discount: string; net: string; cash: string; card: string; debt: string } {
+  return {
+    gross: report.sales.grossSales,
+    discount: report.sales.discounts,
+    net: report.ledger.money.sotuv,
+    cash: report.cashflow.orderCash,
+    card: report.cashflow.orderCard,
+    debt: report.sales.debtSales,
+  };
 }

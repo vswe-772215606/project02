@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'fs';
 import { formatDayKeyLongUZ, formatDayMonthTimeUZ, formatUZS } from './server/lib/format';
-import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, type KvRow } from './pdf-blocks';
+import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, STATUS_LABEL_UZ, type KvRow } from './pdf-blocks';
 import { tradingDayOf } from './server/lib/time';
 
 /**
@@ -35,14 +35,6 @@ function fmtDateTimeShort(iso: string | Date | null): string {
   if (!iso) return '—';
   return formatDayMonthTimeUZ(typeof iso === 'string' ? new Date(iso) : iso);
 }
-
-const STATUS_LABEL_UZ: Record<string, string> = {
-  CLOSED: 'Yopilgan',
-  CANCELED: 'Bekor',
-  OPEN: 'Ochiq',
-  PARTIAL: 'Qisman',
-  PAID: 'Yopilgan',
-};
 
 // ─── Style constants ──────────────────────────────────────────────────
 const PAGE_MARGIN = 36; // 0.5 inch
@@ -423,9 +415,9 @@ export async function generateDailyReportPdf(opts: {
 
   // ─── 5. Buyurtmalar registri ──────────────────────────────────────
   doc.addPage();
-  sectionTitle(doc, 'Buyurtmalar ro\'yxati');
+  sectionTitle(doc, 'Buyurtmalar ro\'yxati', ordersTable(data.ordersTable, data.ledger).subtitle);
   if (data.ordersTable.length > 0) {
-    const orders = ordersTable(data.ordersTable);
+    const orders = ordersTable(data.ordersTable, data.ledger);
     const widths = [1.2, 0.9, 1.4, 1.7, 1, 1.2, 1.2, 1.2, 1.2, 1.2];
     table(
       doc,

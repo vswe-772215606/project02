@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DailyReport } from '@/api/reports';
-import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
 
 const NB = ' ';
 // The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
@@ -94,12 +94,12 @@ describe('grandSummaryGroups', () => {
       ['Kirim', '110000', undefined], ['Nasiyaga sotildi', '24000', "Kirim emas: hali to'lanmagan"],
     ]);
   });
-  it('Chiqim: Naqd + Karta = Chiqim, then the categories; Kiritilgan and Bekor qilingan are a muted note, not rows', () => {
+  it('Chiqim: the parts, then Chiqim, then Shundan naqd / Shundan karta; Kiritilgan and Bekor qilingan are a muted note, not rows', () => {
     const g = groups.find((x) => x.title === 'Chiqim')!;
     expect(g.rows.map((x) => [x.label, x.value])).toEqual([
-      ['Naqd', '30000'], ['Karta', '20000'], ['Chiqim', '50000'], ['  • Operatsion', '50000'],
+      ['  • Operatsion', '50000'], ['Chiqim', '50000'], ['Shundan naqd', '30000'], ['Shundan karta', '20000'],
     ]);
-    expect(Number(g.rows[0]!.value) + Number(g.rows[1]!.value)).toBe(Number(g.rows[2]!.value));
+    expect(Number(g.rows[2]!.value) + Number(g.rows[3]!.value)).toBe(Number(g.rows[1]!.value));
     expect(g.note).toBe(`Kiritilgan 55${NB}000, shu kun bekor qilingan 5${NB}000`);
   });
   it('Nasiya holati renames the repaid line; Yakuniy natija ends Foyda then Kassa (cash only)', () => {
@@ -122,13 +122,13 @@ describe('a payout day', () => {
     },
   } as unknown as DailyReport;
 
-  it('Yakuniy hisobot lists Ofitsiantlarga berildi among the parts of Chiqim, after the total, and the parts add up', () => {
+  it('Yakuniy hisobot lists Ofitsiantlarga berildi among the parts of Chiqim, before the total, and the parts add up', () => {
     const g = grandSummaryGroups(paid).find((x) => x.title === 'Chiqim')!;
     expect(g.rows.map((x) => [x.label, x.value])).toEqual([
-      ['Naqd', '75000'], ['Karta', '20000'], ['Chiqim', '95000'], ['  • Operatsion', '50000'], ['  • Ofitsiantlarga berildi', '45000'],
+      ['  • Operatsion', '50000'], ['  • Ofitsiantlarga berildi', '45000'], ['Chiqim', '95000'], ['Shundan naqd', '75000'], ['Shundan karta', '20000'],
     ]);
-    expect(n(g.rows[3]!.value) + n(g.rows[4]!.value)).toBe(n(g.rows[2]!.value));
     expect(n(g.rows[0]!.value) + n(g.rows[1]!.value)).toBe(n(g.rows[2]!.value));
+    expect(n(g.rows[3]!.value) + n(g.rows[4]!.value)).toBe(n(g.rows[2]!.value));
   });
 
   it('the muted note names the payouts too: Kiritilgan - Bekor + payouts = Chiqim', () => {
@@ -181,5 +181,33 @@ describe('rowValue', () => {
       rowValue({ label: 'c', value: '-40000' }),
       rowValue({ label: 'd', value: '12', kind: 'text' }),
     ]).toEqual([`114${NB}000`, `-62${NB}000`, `-40${NB}000`, '12']);
+  });
+});
+
+// A day with one cancelled bill: closed 60 000 (5 000 off, Naqd 55 000) + closed 40 000 (Karta 20 000, Nasiya 20 000) and a
+// cancelled 30 000 bill. The totals row is the ledger's figures READ (sales.grossSales, sales.discounts, money.sotuv,
+// cashflow.orderCash/orderCard, sales.debtSales), so the cancelled bill's 30 000 is in none of them.
+describe('ordersTotals', () => {
+  const day = {
+    ledger: { money: { sotuv: '95000' } },
+    sales: { grossSales: '100000', discounts: '5000', debtSales: '20000' },
+    cashflow: { orderCash: '55000', orderCard: '20000' },
+    ordersTable: [
+      { status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', cash: '55000', card: '0', debt: '0' },
+      { status: 'CANCELED', gross: '30000', discount: '0', net: '30000', cash: '0', card: '0', debt: '0' },
+      { status: 'CLOSED', gross: '40000', discount: '0', net: '40000', cash: '0', card: '20000', debt: '20000' },
+    ],
+  } as unknown as DailyReport;
+
+  it('reads the ledger figures, so a cancelled bill is in none of them', () => {
+    expect(ordersTotals(day)).toEqual({ gross: '100000', discount: '5000', net: '95000', cash: '55000', card: '20000', debt: '20000' });
+  });
+
+  it('the closed rows add up to the totals', () => {
+    const t = ordersTotals(day);
+    const closed = day.ordersTable.filter((r) => r.status === 'CLOSED');
+    for (const k of ['gross', 'discount', 'net', 'cash', 'card', 'debt'] as const) {
+      expect(closed.reduce((s, r) => s + Number(r[k]), 0)).toBe(Number(t[k]));
+    }
   });
 });

@@ -70,9 +70,9 @@ describe('rangeCashView', () => {
     expect(n(rows[0]!.value) + n(rows[1]!.value)).toBe(n(rows[2]!.value));
     expect(rangeCashView(summary).chiqim.map((r) => r.label)).not.toContain('Ofitsiantlarga berildi');
   });
-  it('Kassa is the signed cash-only figure and Karta is its own muted line', () => {
+  it('Kassa is the signed cash-only figure, and no Karta line repeats the card figures of the rows above', () => {
     expect(v.kassa).toEqual({ label: 'Kassa', value: `+30${NB}000`, tone: 'good' });
-    expect(v.karta).toBe(`Karta: kirim 50${NB}000 · chiqim 20${NB}000`);
+    expect(v).not.toHaveProperty('karta');
     expect(60000 - 30000).toBe(n(summary.money.kassa));
   });
 });

@@ -337,7 +337,6 @@ function CashBreakdownCard({ report }: { report: SummaryReport }) {
             {v.kassa.value}
           </span>
         </div>
-        <p className="text-[13px] tabular-nums text-muted-foreground">{v.karta}</p>
       </Field>
     </Seam>
   );

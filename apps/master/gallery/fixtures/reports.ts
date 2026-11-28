@@ -102,6 +102,8 @@ function buildDailyReport(date: string): DailyReport {
   const REPAID_TODAY: Record<string, number> = { 'debt-zarina': 176000, 'debt-malika': 84000 };
   const debtLedger: DailyReport['debtLedger'] = debts.map((d) => {
     const writtenOff = d.status === 'WRITTEN_OFF';
+    // Paid by the end of the day shown: a repayment dated after now (the gallery's late payment) is not yet in.
+    const totalRepaid = d.repayments.filter((r) => new Date(r.paidAt).getTime() <= Date.now()).reduce((s, r) => s + Number(r.amount), 0);
     return {
       debtId: d.id,
       openedAt: d.openedAt,
@@ -111,10 +113,15 @@ function buildDailyReport(date: string): DailyReport {
       orderTotal: d.order.totalSnapshot,
       originalAmount: String(d.originalAmount),
       repaidToday: String(REPAID_TODAY[d.id] ?? 0),
-      totalRepaid: String(d.repaidAmount),
-      // A written-off debt has nothing outstanding; what its write-off still holds is shown beside the status.
+      totalRepaid: String(totalRepaid),
+      // A written-off debt has nothing outstanding; what its write-off still holds as of the day's end is shown beside
+      // the status: original = totalRepaid + writtenOffAmount. A payment that came after the day's end (debt-karim's
+      // 40 000) is not in the row; it only moves lossNow, the loss as it stands.
       remainingAmount: writtenOff ? '0' : String(d.originalAmount - d.repaidAmount),
-      writtenOffAmount: writtenOff ? String(d.originalAmount - d.repaidAmount) : '0',
+      writtenOffAmount: writtenOff ? String(d.originalAmount - totalRepaid) : '0',
+      ...(writtenOff && d.originalAmount - d.repaidAmount !== d.originalAmount - totalRepaid
+        ? { lossNow: String(d.originalAmount - d.repaidAmount) }
+        : {}),
       status: d.status,
       lastRepaymentAt: d.repayments.at(-1)?.paidAt ?? null,
       openedToday: d.id === 'debt-rustam' || d.id === 'debt-zarina',

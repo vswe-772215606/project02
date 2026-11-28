@@ -4,22 +4,13 @@ import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { DateTimeCell } from '@/components/data/DateCell';
 import { FieldLabel, RowMoney, RowSub } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { ReportStatusBadge, Section, sumMoney } from './report-helpers';
+import { ordersTotals } from '@/lib/report-day-view';
+import { ReportStatusBadge, Section } from './report-helpers';
 
 type OrderRow = DailyReport['ordersTable'][number];
 
 export function OrdersSection({ report }: { report: DailyReport }) {
-  const totals = useMemo(
-    () => ({
-      gross: sumMoney(report.ordersTable.map((item) => item.gross)),
-      discount: sumMoney(report.ordersTable.map((item) => item.discount)),
-      net: sumMoney(report.ordersTable.map((item) => item.net)),
-      cash: sumMoney(report.ordersTable.map((item) => item.cash)),
-      card: sumMoney(report.ordersTable.map((item) => item.card)),
-      debt: sumMoney(report.ordersTable.map((item) => item.debt)),
-    }),
-    [report.ordersTable],
-  );
+  const totals = useMemo(() => ordersTotals(report), [report]);
 
   const columns: DataTableColumn<OrderRow>[] = [
     {
@@ -103,6 +94,9 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       />
       {report.ordersTable.length > 0 && (
         <div className="mt-3 grid grid-cols-2 gap-2 bg-field-raised px-4 py-2 sm:grid-cols-6">
+          <div className="col-span-full">
+            <RowSub>Jami — faqat yopilgan buyurtmalar</RowSub>
+          </div>
           <Totaled label="Ovqat jami" value={formatMoney(totals.gross)} />
           <Totaled label="Chegirma" value={formatMoney(totals.discount)} />
           <Totaled label="Chegirmadan keyin" value={formatMoney(totals.net)} bold />

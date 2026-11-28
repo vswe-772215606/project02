@@ -149,7 +149,7 @@ const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
 // Kassa and cashOut do not change. The same rows are the ledger's `lines.writeOffs` and the panel's `writeOffs`.
 const writeOffs: FinanceDaily['writeOffs'] = [
   { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
-  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
 ];
 const writeOffLoss = sum(writeOffs.map((w) => w.amount));
 const debtWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
@@ -424,6 +424,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
   const money = thinMoney(d);
   return {
     date,
+    missingCostCount: 0,
     money,
     serviceLine: { qty: 0, amount: '0' },
     sales: {
@@ -450,10 +451,12 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
     mealSalesByCategory: [],
     mealSalesTotal: { qty: 0, revenue: '0', cogs: '0', profit: '0' },
     operatingExpenses: [],
+    avansTotal: '0',
     operatingExpensesTotal: { count: 0, gross: String(d.operating), operating: String(d.operating) },
     writeOffs: [],
     ingredientPurchases: [],
     ingredientPurchasesTotal: { count: 0, amount: '0' },
+    foodPurchases: { items: [], total: '0', naqd: '0', karta: '0' },
     debtToday: {
       openedCount: 0, openedAmount: String(d.debtSales), collectedCount: 0, collectedAmount: String(d.debtRepay),
       lifetimeOutstanding: String(d.outstanding),
@@ -467,6 +470,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
   if (!isToday(date)) return buildThinFinanceDaily(date);
   return {
     date,
+    missingCostCount: 3,
     money: todayMoney,
     serviceLine: { qty: serviceLine.qty, amount: String(serviceLine.amount) },
     sales: {
@@ -560,6 +564,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       operating: e.repayable ? '0' : e.status === 'REVERSAL' ? `-${e.amount}` : e.amount,
       isAvans: e.repayable,
     })),
+    avansTotal: String(pendingRepayable), // the one open avans (x-10), given today and not undone
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),
@@ -570,6 +575,15 @@ function buildFinanceDaily(date: string): FinanceDaily {
       { id: 'x-5', occurredAt: hoursAgo(3), ingredientName: 'Patir non', quantityBuyUnit: '40', buyUnit: 'dona', totalCostUzs: '100000', supplierNote: 'Tandirdan yangi' },
     ],
     ingredientPurchasesTotal: { count: purchasesCount, amount: String(purchasesTotal) },
+    // The same Keldi purchase as the Xaridlar list above (x-5), paid in cash: the block total is the drawer's Mahsulot xaridi row.
+    foodPurchases: {
+      items: [
+        { id: 'x-5', occurredAt: hoursAgo(3), reason: 'Keldi: Patir non', amount: String(purchasesTotal), counted: String(purchasesTotal), status: 'ACTIVE', paymentMethod: 'CASH', reversedExpenseId: null },
+      ],
+      total: String(purchasesTotal),
+      naqd: String(cashOutNaqdIngredient),
+      karta: '0',
+    },
     debtToday: {
       openedCount: closedToday.filter((o) => o.debt).length,
       openedAmount: String(debtSalesToday),

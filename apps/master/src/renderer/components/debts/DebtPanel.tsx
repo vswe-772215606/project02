@@ -4,7 +4,7 @@ import { Panel } from '@/components/layout/Screen';
 import { Chip, Keypad, Row, RowMoney, RowSub, Seam, type KeypadKey } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { canRepay as canRepayDebt, canWriteOff as canWriteOffDebt, debtStatusChip, writtenOffLine } from '@/lib/debt-view';
+import { canRepay as canRepayDebt, canWriteOff as canWriteOffDebt, debtStatusChip, lossNowLine, writtenOffLine } from '@/lib/debt-view';
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 import type { DebtDetail, DebtListItem } from '@/api/debts';
 
@@ -132,6 +132,7 @@ export function DebtPanel({
         {debt.status === 'WRITTEN_OFF' && debt.writtenOffAt ? (
           <div className="shrink-0 bg-field px-pad py-2 text-[13px] text-muted-foreground">
             <div>{writtenOffLine({ writtenOffAt: debt.writtenOffAt, writtenOffAmount: debt.writtenOffAmount ?? null, writtenOffByName: debt.writtenOffByName ?? null })}</div>
+            {lossNowLine(debt.lossNow) ? <div>{lossNowLine(debt.lossNow)}</div> : null}
             {debt.writtenOffReason ? <div>Sabab: {debt.writtenOffReason}</div> : null}
           </div>
         ) : null}

@@ -97,6 +97,8 @@ function writeOffRow(loss: WriteOffLoss) {
     name: loss.name,
     reason: loss.reason,
     amount: decStr(loss.amount),
+    // Only when the write-off held a different figure at the day's end (a payment came after): Kunlik moliya's sub-line.
+    ...(loss.writtenOffAmount ? { writtenOffAmount: decStr(loss.writtenOffAmount) } : {}),
     writtenOffAt: loss.writtenOffAt.toISOString(),
     writtenOffByName: loss.writtenOffByName,
   };
@@ -225,15 +227,21 @@ function buildDebtLedger(debts: ReportDebt[], dayStart: Date, dayEnd: Date) {
         repaidToday: decStr(row.repaidToday),
         totalRepaid: decStr(row.totalRepaid),
         remainingAmount: decStr(row.remaining),
+        // As of this day's end: original = totalRepaid + writtenOffAmount on every day.
         writtenOffAmount: decStr(row.writtenOff),
+        // The loss as it stands (what this day's Xarajat counts); sent only when it differs from writtenOffAmount.
+        ...(row.lossNow !== null ? { lossNow: decStr(row.lossNow) } : {}),
         status: row.status,
         lastRepaymentAt: lastRepaymentAt?.toISOString() ?? null,
         openedToday: isWithinDay(debt.openedAt, dayStart, dayEnd),
         writtenOffAt: debt.writtenOffAt?.toISOString() ?? null,
         writtenOffReason: debt.writtenOffReason,
+        writtenOffToday: isWithinDay(debt.writtenOffAt, dayStart, dayEnd),
       };
     })
-    .filter((debt) => debt.openedToday || debt.repaidToday !== '0' || debt.remainingAmount !== '0' || debt.writtenOffAmount !== '0');
+    // A debt written off on this day stays listed even when it has been repaid in full since (lossNow 0).
+    .filter((debt) => debt.openedToday || debt.writtenOffToday || debt.repaidToday !== '0' || debt.remainingAmount !== '0' || debt.writtenOffAmount !== '0')
+    .map(({ writtenOffToday: _writtenOffToday, ...debt }) => debt);
 
   return rows.sort((a, b) => {
     if (a.remainingAmount !== b.remainingAmount) {

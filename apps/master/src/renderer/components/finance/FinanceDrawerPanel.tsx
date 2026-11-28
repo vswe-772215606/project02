@@ -1,7 +1,7 @@
 import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Row, RowMoney, Seam } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { drawerFigures, signedKassa, signedOut } from '@/lib/day-money-view';
+import { drawerFigures, outTone, signedKassa, signedOut } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
 
 const ROW_COLUMNS = '1fr 130px';
@@ -63,7 +63,7 @@ export function FinanceDrawerPanel({ data }: { data: FinanceDaily | undefined })
           </Row>
           <Row columns={ROW_COLUMNS}>
             <span>Chiqim (naqd)</span>
-            <RowMoney className="text-owed">{signedOut(money.chiqim.naqd)}</RowMoney>
+            <RowMoney className={outTone(money.chiqim.naqd)}>{signedOut(money.chiqim.naqd)}</RowMoney>
           </Row>
           <Row columns={ROW_COLUMNS}>
             <span className="pl-4 text-muted-foreground">Mahsulot xaridi</span>

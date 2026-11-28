@@ -16,6 +16,8 @@ export type DebtListItem = {
   writtenOffAt: string | null;
   /** What the write-off took off the books; null when never written off. */
   writtenOffAmount: string | null;
+  /** The loss as it stands; present only when a later payment made it differ from `writtenOffAmount`. */
+  lossNow?: string;
   writtenOffReason: string | null;
   writtenOffByName: string | null;
 };
@@ -36,6 +38,8 @@ export type DebtDetail = {
   writtenOffAt: string | null;
   /** What the write-off took off the books; null when never written off. */
   writtenOffAmount: string | null;
+  /** The loss as it stands; present only when a later payment made it differ from `writtenOffAmount`. */
+  lossNow?: string;
   writtenOffReason: string | null;
   writtenOffByName: string | null;
   repayments: Array<{

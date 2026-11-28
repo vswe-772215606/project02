@@ -121,6 +121,20 @@ describe('buildSummaryWorkbook (money rules D17, §4 33)', () => {
     expect(kassa.numFmt).not.toMatch(/[,;]/);
   });
 
+  it('on every sheet no money cell has a number format with a comma (a viewer would show its own separator)', async () => {
+    for (const summary of [DAY, { ...DAY, from: '2026-09-28', waiterPayouts: '25000' }]) {
+      const wb = await buildSummaryWorkbook(summary);
+      const formats: string[] = [];
+      for (const ws of wb.worksheets) {
+        ws.eachRow((row) => row.eachCell((cell) => {
+          if (typeof cell.value === 'number' && cell.numFmt) formats.push(cell.numFmt);
+        }));
+      }
+      expect(formats.length).toBeGreaterThan(10);
+      expect(formats.filter((f) => f.includes(','))).toEqual([]);
+    }
+  });
+
   it('Davr boshi and Davr oxiri read as dd.mm.yyyy like the PDF and Telegram', async () => {
     const wb = await buildSummaryWorkbook({ ...DAY, from: '2026-09-28', to: '2026-09-29' });
     const rows = Object.fromEntries(rowsOf(wb.getWorksheet('Yakun')!).map((r) => [r.label, r.value]));

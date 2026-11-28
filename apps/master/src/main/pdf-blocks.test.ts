@@ -217,18 +217,36 @@ describe('expenseTables (C1)', () => {
 
 // The orders register of a day with one cancelled bill (C2). Hand computed over the CLOSED bills only:
 // Ovqat jami 60 000 + 40 000 = 100 000; after the discount 55 000 + 40 000 = 95 000; Naqd 55 000, Karta 20 000,
-// Nasiya 20 000. The cancelled 30 000 bill is listed but never summed.
+// Nasiya 20 000. The cancelled 30 000 bill is listed with dashes and never summed. The footer is READ from the
+// ledger (sales.gross, money.sotuv, cashflow.orderCash/orderCard, sales.debtSales), not added up from the rows.
 describe('ordersTable (C2)', () => {
   const rows = [
     { at: '2026-11-03T07:00:00.000Z', orderNumber: 'A1', tableName: 'Stol 1', waiterName: 'Aziz', status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', cash: '55000', card: '0', debt: '0' },
     { at: '2026-11-03T08:00:00.000Z', orderNumber: 'A2', tableName: null, waiterName: 'Bekzod', status: 'CANCELED', gross: '30000', discount: '0', net: '30000', cash: '0', card: '0', debt: '0' },
     { at: '2026-11-03T09:00:00.000Z', orderNumber: 'A3', tableName: 'Stol 2', waiterName: 'Aziz', status: 'CLOSED', gross: '40000', discount: '0', net: '40000', cash: '0', card: '20000', debt: '20000' },
   ];
-  const t = ordersTable(rows);
+  const ledger: Pick<PdfLedger, 'sales' | 'cashflow' | 'money'> = {
+    sales: { gross: '100000', discount: '5000', debtSales: '20000' },
+    cashflow: { ...LEDGER.cashflow, orderCash: '55000', orderCard: '20000' },
+    money: { ...LEDGER.money, sotuv: '95000' },
+  };
+  const t = ordersTable(rows, ledger);
+  const num = (v: unknown) => Number(String(v).replace(/ /g, ''));
+  const text = (c: unknown) => (typeof c === 'string' ? c : (c as { text: string }).text);
 
-  it('the footer totals the closed bills only', () => {
+  it('the footer is the ledger figures and the listed closed rows add up to it', () => {
     expect(t.footer).toEqual(['JAMI', '2 ta', '', '', '', '100 000', '95 000', '55 000', '20 000', '20 000']);
     expect(t.rows).toHaveLength(3);
+    const closedRows = t.rows.filter((r) => text(r[4]) === 'Yopilgan');
+    for (let col = 5; col <= 9; col++) {
+      expect(closedRows.reduce((s, r) => s + num(text(r[col])), 0)).toBe(num(t.footer[col]));
+    }
+  });
+
+  it('a cancelled row prints its money cells as a dash and the page says what the total covers', () => {
+    const cancelled = t.rows.find((r) => text(r[4]) === 'Bekor')!;
+    expect(cancelled.slice(5).map(text)).toEqual(['—', '—', '—', '—', '—']);
+    expect(t.subtitle).toBe('Jami — faqat yopilgan buyurtmalar');
   });
 
   it("the bill's debt column is Nasiya, as on the screen", () => {

@@ -96,6 +96,8 @@ const H_ADMIN: Record<string, number> = {
   'mealSales.length': 4, 'mealSalesByCategory.length': 2, // Taomlar, Choy va non; Xizmat haqi is its own line (serviceLine), not a dish
   'operatingExpensesTotal.count': 3, 'operatingExpensesTotal.gross': 50000, 'operatingExpensesTotal.operating': 30000, // E1, E3, E3's reversal
   'ingredientPurchasesTotal.count': 0, 'ingredientPurchasesTotal.amount': 0,
+  // Mahsulot xaridi block: E2 'Guruch' 40 000, paid in cash, the one row of the category; nothing on Karta.
+  'foodPurchases.items.length': 1, 'foodPurchases.total': 40000, 'foodPurchases.naqd': 40000, 'foodPurchases.karta': 0,
   'debtToday.openedCount': 1, 'debtToday.openedAmount': 100000, 'debtToday.collectedCount': 1, 'debtToday.collectedAmount': 20000,
   'debtToday.lifetimeOutstanding': 140000,
   'pnl.revenue': 415000, 'pnl.cogs': 217000, 'pnl.operatingExpense': 30000, 'pnl.profit': 168000,

@@ -52,6 +52,9 @@ function parseMonthArg(text: string): { year: number; month: number } | null {
   return { year, month };
 }
 
+/** Whether Telegram took a message: a return value, never an exception. */
+export type DeliveryResult = 'SENT' | 'BOT_OFF' | 'FAILED';
+
 let botInstance: any = null;
 let restartTimeout: NodeJS.Timeout | null = null;
 
@@ -548,17 +551,19 @@ export const telegramBotService = {
     }, 1500);
   },
 
-  async sendMessage(text: string) {
+  async sendMessage(text: string): Promise<DeliveryResult> {
     if (!botInstance) {
       console.warn('[TelegramBot] Xabar yuborib bo\'lmadi: Bot yoqilmagan');
-      return;
+      return 'BOT_OFF';
     }
     const chatId = settingsService.get('owner_telegram_chat_id');
-    if (!chatId) return;
+    if (!chatId) return 'BOT_OFF';
     try {
       await botInstance.telegram.sendMessage(chatId, text, { parse_mode: 'HTML' });
+      return 'SENT';
     } catch (error) {
       console.error('[TelegramBot] Xabar yuborishda xatolik:', error);
+      return 'FAILED';
     }
   },
 
@@ -612,10 +617,6 @@ export const telegramBotService = {
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push(`📤 <b>Chiqim</b>`);
     lines.push(`  Naqd: <b>${formatMoney(money.chiqim.naqd)}</b> so'm`);
-    // Part of Naqd: a payout is naqd Chiqim, never Xarajat (D16).
-    if (Number(L.outflow.waiterPayouts) !== 0) {
-      lines.push(`    • Ofitsiantlarga berildi: <b>${formatMoney(L.outflow.waiterPayouts)}</b> so'm`);
-    }
     if (Number(money.chiqim.karta) > 0) {
       lines.push(`  Karta: <b>${formatMoney(money.chiqim.karta)}</b> so'm`);
     }
@@ -632,6 +633,10 @@ export const telegramBotService = {
           lines.push(`    • ${esc(c.categoryName)}: ${formatMoney(c.amount)} so'm`);
         });
       }
+    }
+    // Its own line, not a bullet: the top categories above are not all the parts of Chiqim. A payout is naqd Chiqim, never Xarajat (D16).
+    if (Number(L.outflow.waiterPayouts) !== 0) {
+      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(L.outflow.waiterPayouts)}</b> so'm (Chiqim ichida)`);
     }
     if (Number(L.outflow.pendingRepayable) > 0) {
       lines.push(`  ⏳ Qaytishi kutilayotgan avans: <b>${formatMoney(L.outflow.pendingRepayable)}</b> so'm`);
@@ -724,8 +729,9 @@ export const telegramBotService = {
     lines.push(`📥 <b>Kirim va chiqim</b>`);
     lines.push(splitLine('Kirim', money.kirim));
     lines.push(splitLine('Chiqim', money.chiqim));
+    // The month's payload has no category totals, so the payouts are their own line, not a lone bullet of Chiqim.
     if (Number(totals.waiterPayouts) !== 0) {
-      lines.push(`    • Ofitsiantlarga berildi: <b>${formatMoney(totals.waiterPayouts)}</b> so'm`);
+      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(totals.waiterPayouts)}</b> so'm (Chiqim ichida)`);
     }
     lines.push('');
 

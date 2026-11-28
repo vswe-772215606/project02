@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Chip, Field, FieldLabel, MoneyField, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
-import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
-import { MEAL_TABLE_HEAD, chegirmaRow, financeTiles, xarajatSection, xizmatRow } from '@/lib/day-money-view';
+import { Button } from '@/components/ui/button';
+import { formatDateTime, formatMoney } from '@/lib/format';
+import { MEAL_TABLE_HEAD, chegirmaRow, financeTiles, foodPurchasesBlock, tannarxsizLine, xarajatSection, xizmatRow } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
 import { WaiterPayoutLines } from './WaiterPayoutLines';
 
@@ -11,11 +13,12 @@ type MealRowDisplay =
   | { type: 'item'; data: FinanceDaily['mealSales'][number] };
 
 const MEAL_COLUMNS = '1fr 56px 112px 112px 112px';
-const PURCHASE_COLUMNS = '120px 1fr 120px 130px';
+const PURCHASE_COLUMNS = '120px 1fr 130px';
 const EXPENSE_COLUMNS = '1fr 170px 130px';
 const DEBT_COLUMNS = '1fr 140px';
 
 const CANCELLED_CHIP: { tone: ChipTone; label: string } = { tone: 'inert', label: 'Bekor qilingan' };
+const UNDONE_LATER_CHIP: { tone: ChipTone; label: string } = { tone: 'inert', label: 'Keyin bekor qilingan' };
 const REPAY_CHIP: Record<FinanceDaily['operatingExpenses'][number]['repayStatus'], { tone: ChipTone; label: string } | null> = {
   NOT_REPAYABLE: null,
   PENDING: { tone: 'live', label: 'Kutilmoqda' },
@@ -41,6 +44,7 @@ function SectionHead({ title }: { title: string }) {
  * its own row under `Jami`, from `serviceLine`. Nothing is added up here.
  */
 export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | undefined; isLoading: boolean }) {
+  const navigate = useNavigate();
   const mealRows = useMemo<MealRowDisplay[]>(() => {
     if (!data) return [];
     const itemsByCategory = new Map<string, FinanceDaily['mealSales']>();
@@ -71,9 +75,22 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
   const xarajat = xarajatSection(data);
   const chegirma = chegirmaRow(data.sales.discounts);
   const xizmat = xizmatRow(data.serviceLine);
+  const tannarxsiz = tannarxsizLine(data.missingCostCount);
+  const xaridi = foodPurchasesBlock(data.foodPurchases);
 
   return (
     <Seam className="content-start">
+      {tannarxsiz ? (
+        <Field tone="owed" className="flex items-center justify-between gap-4">
+          <span className="min-w-0">
+            <span className="block text-[15px] font-semibold">{tannarxsiz.label}</span>
+            <span className="block text-[13px]">{tannarxsiz.note}</span>
+          </span>
+          <Button variant="secondary" className="shrink-0" onClick={() => navigate(tannarxsiz.to)}>
+            {tannarxsiz.action}
+          </Button>
+        </Field>
+      ) : null}
       <Seam className="shrink-0">
         {[tiles.slice(0, 2), tiles.slice(2)].map((pair) => (
           <Seam key={pair[0]!.label} direction="row" columns="1fr 1fr">
@@ -152,35 +169,45 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
         </Row>
       ) : null}
 
-      {/* ─── Xaridlar ──────────────────────────────────────────────── */}
-      {data.ingredientPurchases.length > 0 ? (
+      {/* ─── Mahsulot xaridi: Keldi payments and form entries, from foodPurchases ───────── */}
+      {xaridi ? (
         <>
           <SectionHead title="Mahsulot xaridi" />
           <RowHeader columns={PURCHASE_COLUMNS}>
             <span>Vaqti</span>
-            <span>Mahsulot</span>
-            <span className="text-right">Miqdor</span>
+            <span>Nima</span>
             <span className="text-right">Summa</span>
           </RowHeader>
-          {data.ingredientPurchases.map((purchase) => (
+          {xaridi.rows.map((purchase) => (
             <Row key={purchase.id} columns={PURCHASE_COLUMNS}>
               <span className="text-[13px] text-muted-foreground">{formatDateTime(purchase.occurredAt)}</span>
               <span className="min-w-0 truncate">
-                {purchase.ingredientName}
-                {purchase.supplierNote ? <RowSub>{purchase.supplierNote}</RowSub> : null}
+                <span className={purchase.cancelled ? 'line-through' : undefined}>{purchase.reason}</span>
+                {purchase.paymentMethod === 'CARD' || purchase.cancelled || purchase.earlierDayUndo ? (
+                  <RowSub>{[purchase.paymentMethod === 'CARD' ? 'Karta' : null, purchase.cancelled ? 'Bekor qilingan' : null, purchase.earlierDayUndo ? 'Oldingi kun yozuvi bekor qilingan' : null].filter(Boolean).join(' · ')}</RowSub>
+                ) : null}
               </span>
-              <span className="text-right text-[13px] tabular-nums">
-                {formatQuantity(purchase.quantityBuyUnit, purchase.buyUnit)}
-              </span>
-              <RowMoney>{formatMoney(purchase.totalCostUzs)}</RowMoney>
+              <RowMoney>{formatMoney(purchase.amount)}</RowMoney>
             </Row>
           ))}
           <Row columns={PURCHASE_COLUMNS}>
-            <span className="col-span-3 text-[13px] font-semibold uppercase tracking-[0.06em]">
-              Jami mahsulot xaridi ({data.ingredientPurchasesTotal.count} ta)
+            <span className="col-span-2 text-[13px] font-semibold uppercase tracking-[0.06em]">
+              Jami mahsulot xaridi ({xaridi.count} ta)
             </span>
-            <RowMoney>{formatMoney(data.ingredientPurchasesTotal.amount)}</RowMoney>
+            <RowMoney>{formatMoney(xaridi.total)}</RowMoney>
           </Row>
+          {xaridi.showSplit ? (
+            <>
+              <Row columns={PURCHASE_COLUMNS}>
+                <span className="col-span-2 pl-4 text-muted-foreground">Shundan naqd</span>
+                <RowMoney className="text-muted-foreground">{formatMoney(xaridi.naqd)}</RowMoney>
+              </Row>
+              <Row columns={PURCHASE_COLUMNS}>
+                <span className="col-span-2 pl-4 text-muted-foreground">Shundan karta</span>
+                <RowMoney className="text-muted-foreground">{formatMoney(xaridi.karta)}</RowMoney>
+              </Row>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -213,8 +240,8 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           {xarajat.writeOffRows.map((w) => (
             <Row key={w.key} columns={EXPENSE_COLUMNS}>
               <span className="min-w-0 truncate">
-                {w.label}
-                <RowSub>{w.name}</RowSub>
+                {w.title}
+                <RowSub>{w.sub}</RowSub>
               </span>
               <span />
               <RowMoney>{formatMoney(w.amount)}</RowMoney>
@@ -239,7 +266,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
             <span className="text-right">Summa</span>
           </RowHeader>
           {xarajat.avansRows.map((a) => {
-            const chip = a.status === 'CANCELLED' ? CANCELLED_CHIP : REPAY_CHIP[a.status];
+            const chip = a.status === 'CANCELLED' ? CANCELLED_CHIP : a.status === 'UNDONE_LATER' ? UNDONE_LATER_CHIP : REPAY_CHIP[a.status];
             return (
               <Row key={a.id} columns={EXPENSE_COLUMNS}>
                 <span className="min-w-0 truncate">
