@@ -511,7 +511,7 @@ describe(`Every surface reports the same day ${D}`, () => {
   });
 
   it('raw rows: Payment, Debt, DebtRepayment, Expense, Order and OrderLine rows on D add up to the ledger', async () => {
-    const { start, end } = env.svc.time.localDayRangeFor(D);
+    const { start, end } = env.svc.time.tradingDayRange(D);
     const inDay = { gte: start, lt: end };
     const payments = await env.prisma.payment.findMany({ where: { order: { status: 'CLOSED', closedAt: inDay } } });
     const byMethod = (m: string) => payments.filter((p) => p.method === m).reduce((s, p) => s + n(p.amount), 0);
@@ -588,8 +588,8 @@ describe('Drift, continued: a reprint and a write-off', () => {
   });
 });
 
-// ═══ 3. Day boundaries (Tashkent calendar day; the 05:00 trading day is NOT built) ═════════
-describe('Calendar-day boundaries (Asia/Tashkent); the 05:00 trading day of the money rules is not built yet', () => {
+// ═══ 3. Day boundaries (the trading day runs 05:00 to 05:00 Tashkent, money rules D11) ═════
+describe('Trading-day boundaries (Asia/Tashkent, 05:00 to 05:00)', () => {
   it('a bill closed at 23:30 of D is in D, not in D+1', async () => {
     setClock(at(`${D}T23:30`));
     await w.relogin();
@@ -604,25 +604,29 @@ describe('Calendar-day boundaries (Asia/Tashkent); the 05:00 trading day of the 
     expect.soft(diff(d1Before, await ledger(D1)), `dailyLedger(${D1}) delta`).toEqual({});
   });
 
-  it('a bill closed at 00:30 of D+1 is in D+1, not in D', async () => {
+  it('a bill closed at 00:30 of D+1 is still in D (the trading day ends at 05:00), not in D+1', async () => {
     setClock(at(`${D1}T00:30`));
     await w.relogin();
     const dBefore = await ledger(D);
+    const d1Before = await ledger(D1);
     await sale(w, w.w2, [[w.items.osh, 1]], cash(45000));
-    expect.soft(diff(dBefore, await ledger(D)), `dailyLedger(${D}) delta`).toEqual({});
-    const d1 = await ledger(D1);
-    expect.soft({ date: d1.date, closed: d1.sales.closedCount, cash: n(d1.cashflow.orderCash) }, `dailyLedger(${D1})`).toEqual({ date: D1, closed: 1, cash: 45000 });
+    expect.soft(diff(dBefore, await ledger(D)), `dailyLedger(${D}) delta`).toEqual({
+      'sales.closedCount': 1, 'sales.gross': 45000, 'sales.netSales': 45000,
+      'cashflow.orderCash': 45000, 'cashflow.realCashIn': 45000, 'cashflow.drawerMovement': 45000,
+      'pnl.revenue': 45000, 'pnl.cogs': 25000, 'pnl.profit': 20000, 'lines.closedOrders.length': 1,
+    });
+    expect.soft(diff(d1Before, await ledger(D1)), `dailyLedger(${D1}) delta`).toEqual({});
   });
 
-  it('a bill closed at 04:30 of D+1 is in D+1 today (calendar day; a 05:00 trading day would put it in D)', async () => {
+  it('a bill closed at 04:30 of D+1 is in D as well; D+1 starts at 05:00 and has no bills yet', async () => {
     setClock(at(`${D1}T04:30`));
     await w.relogin();
     await sale(w, w.w1, [[w.items.osh, 1]], cash(45000));
     const d1 = await ledger(D1);
     const d = await ledger(D);
-    expect({ d1Closed: d1.sales.closedCount, dClosed: d.sales.closedCount }).toEqual({ d1Closed: 2, dClosed: 6 });
+    expect({ d1Closed: d1.sales.closedCount, dClosed: d.sales.closedCount }).toEqual({ d1Closed: 0, dClosed: 8 });
     const admin = await w.admin.get(`/api/finance/daily?date=${D1}`);
-    expect(admin.sales.closedOrders).toBe(2);
+    expect(admin.sales.closedOrders).toBe(0);
   });
 
   it('a date that is not a day is refused with 400 VALIDATION', async () => {
@@ -639,19 +643,22 @@ describe('Calendar-day boundaries (Asia/Tashkent); the 05:00 trading day of the 
       .toEqual(Object.fromEntries(Object.keys(answers).map((k) => [k, '400 VALIDATION'])));
   });
 
-  it("no date means today, by the till's clock (Tashkent)", async () => {
+  it("no date means today, by the till's clock (Tashkent): at 04:30 that is still D", async () => {
     const r = await w.admin.get('/api/finance/daily');
-    expect({ date: r.date, today: env.svc.time.localDayKey() }).toEqual({ date: D1, today: D1 });
+    expect({ date: r.date, today: env.svc.time.tradingDayOf() }).toEqual({ date: D, today: D });
   });
 });
 
 // ═══ 3 (continued). Month boundary ════════════════════════════════════════════════════════
-describe('Month boundary (Tashkent calendar month)', () => {
-  it('23:50 on 31 October is October; 00:10 on 1 November is November', async () => {
+describe('Month boundary (trading month)', () => {
+  it('23:50 on 31 October and 00:10 on 1 November are October; 05:10 on 1 November is November', async () => {
     setClock(at('2026-10-31T23:50'));
     await w.relogin();
     await sale(w, w.w1, [[w.items.osh, 1]], cash(45000));
     setClock(at('2026-11-01T00:10'));
+    await w.relogin();
+    await sale(w, w.w2, [[w.items.somsa, 5]], cash(40000));
+    setClock(at('2026-11-01T05:10'));
     await w.relogin();
     await sale(w, w.w2, [[w.items.somsa, 5]], cash(40000));
     const oct = await w.owner.get(`/api/reports/monthly?month=${OCT}`);
@@ -662,7 +669,7 @@ describe('Month boundary (Tashkent calendar month)', () => {
       nov1: row(nov, '2026-11-01').sales.closedOrders, novDays: nov.daily.length, novClosed: nov.totals.closedOrders, novNet: n(nov.totals.netSales),
       octHasNov1: oct.daily.some((r: any) => r.date === '2026-11-01'), novHasOct31: nov.daily.some((r: any) => r.date === '2026-10-31'),
     }).toEqual({
-      oct31: 1, octDays: 31, octClosed: 10, // D−1 1 + D 6 + D+1 2 + 31 Oct 1
+      oct31: 2, octDays: 31, octClosed: 11, // D−1 1 + D 8 (incl. 00:30 and 04:30 of D+1) + 31 Oct 2 (23:50, 00:10)
       nov1: 1, novDays: 30, novClosed: 1, novNet: 40000, octHasNov1: false, novHasOct31: false,
     });
   });

@@ -35,7 +35,7 @@ describe('Payment legs', () => {
     const r = await w.admin.call('POST', `/api/orders/${id}/confirm`, {
       payments: [{ method: 'CASH', amount: 120000 }, { method: 'CARD', amount: -30000 }],
     });
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const ledger = await env.svc.reports.dailyLedger(day);
     expect(
       r.status,

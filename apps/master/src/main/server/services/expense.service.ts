@@ -7,7 +7,7 @@ import { userRepo } from '../repositories/user.repo';
 import { auditService } from './audit.service';
 import { alertService } from './alert.service';
 import { writeOffService } from './write-off.service';
-import { isSameLocalDay, localDayKey, localDayRange } from '../lib/time';
+import { isSameTradingDay, tradingDayOf, tradingDayRangeAt } from '../lib/time';
 
 type Tx = Prisma.TransactionClient;
 
@@ -90,7 +90,7 @@ export const expenseService = {
   },
 
   async listByDate(date: Date, opts: { excludeCategoryIds?: string[] } = {}) {
-    const { start, end } = localDayRange(date);
+    const { start, end } = tradingDayRangeAt(date);
     const allItems = await expenseRepo.listForDate(date);
     // Optional category filter — used by finance.dailyForAdmin to keep
     // ingredient-purchase Expense rows out of the operating-expense numbers
@@ -173,7 +173,7 @@ export const expenseService = {
     operating = operating.plus(writeOffLoss);
 
     return {
-      date: localDayKey(date),
+      date: tradingDayOf(date),
       items: items.map((item) => mapExpense({
         ...item,
         reversals: [],
@@ -465,7 +465,7 @@ export const expenseService = {
       }
       throw Errors.ExpenseReversalInvalid();
     }
-    if (!isSameLocalDay(original.occurredAt, new Date())) {
+    if (!isSameTradingDay(original.occurredAt, new Date())) {
       throw Errors.ExpenseReversalSameDayOnly();
     }
     if (original.reversals.length > 0) {

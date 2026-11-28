@@ -160,7 +160,7 @@ describe('Stock and food cost', () => {
   });
 
   it('[issue 4] dishes without a tan narx keep selling, and the finance screen counts them (money-model §6)', async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const { closed } = await sale(w, w.w1, [[w.items.non, 2]], { payments: [{ method: 'CASH', amount: 6000 }] });
     const row = (await env.svc.reports.dailyLedger(day)).lines.mealSales.find((r: any) => r.menuItemId === w.items.non)!;
     const before = { daily: await w.admin.get(`/api/finance/daily?date=${day}`), list: await w.admin.get('/api/stock/missing-cost') };
@@ -198,7 +198,7 @@ describe('Stock and food cost', () => {
       waiterMenu: (await w.w1.call('GET', '/api/menu')).status,
       stock: (await w.admin.call('GET', '/api/stock')).status,
       missing: (await w.admin.call('GET', '/api/stock/missing-cost')).status,
-      daily: (await w.admin.call('GET', `/api/finance/daily?date=${env.svc.time.localDayKey()}`)).status,
+      daily: (await w.admin.call('GET', `/api/finance/daily?date=${env.svc.time.tradingDayOf()}`)).status,
     };
     const waiterMenu = JSON.stringify(await w.w1.get('/api/menu'));
     expect({
@@ -291,8 +291,7 @@ describe('Cleanup cancels are not cancelled orders (D27)', () => {
     ];
     setClock(new Date(Date.now() + 13 * 60 * 60 * 1000));
     await w.relogin();
-    // P2 replaces this with env.svc.time.tradingDayOf() (Assumes; Task 16 Step 5).
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const counts = async () => ({
       waiter: (await w.w2.get(`/api/me/today-stats?date=${day}`)).ordersCanceled,
       dayReport: (await env.svc.reports.dailyLedger(day)).sales.canceledCount,

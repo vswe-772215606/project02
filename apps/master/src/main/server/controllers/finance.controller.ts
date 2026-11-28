@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { financeService } from '../services/finance.service';
 import { localDaySchema } from '../lib/local-day';
 import {
-  localDayKey,
-  localDayRangeFor,
-  localMonthRangeFor,
-  parseLocalDay,
+  tradingDayOf,
+  tradingDayStart,
+  tradingMonthOf,
+  tradingMonthRange,
 } from '../lib/time';
 
 const dailyQuery = z.object({
@@ -14,7 +14,7 @@ const dailyQuery = z.object({
 });
 
 // Either { from, to } as ISO dates, or legacy { month: YYYY-MM }, or
-// neither (defaults to current calendar month).
+// neither (defaults to the current trading month).
 const serviceChargeQuery = z.object({
   from: localDaySchema.optional(),
   to: localDaySchema.optional(),
@@ -25,7 +25,7 @@ export const financeController = {
   async daily(req: Request, res: Response, next: NextFunction) {
     try {
       const q = dailyQuery.parse(req.query);
-      const date = parseLocalDay(q.date ?? localDayKey());
+      const date = tradingDayStart(q.date ?? tradingDayOf());
       res.json(await financeService.dailyForAdmin(date));
     } catch (error) {
       next(error);
@@ -38,20 +38,18 @@ export const financeController = {
       let from: Date;
       let to: Date;
       if (q.from && q.to) {
-        from = parseLocalDay(q.from);
+        from = tradingDayStart(q.from);
         // `to` is the LAST day in the range; service code expects an instant
         // that lives inside that day so its inclusive-loop logic finds it.
         // Half-open downstream queries will compute the proper exclusive end.
-        to = parseLocalDay(q.to);
+        to = tradingDayStart(q.to);
       } else if (q.month) {
-        const range = localMonthRangeFor(q.month);
+        const range = tradingMonthRange(q.month);
         from = range.start;
-        // Last day of the month, expressed as a day-start instant.
+        // Last trading day of the month, as its 05:00 anchor.
         to = new Date(range.end.getTime() - 24 * 60 * 60 * 1000);
       } else {
-        const nowKey = localDayKey();
-        const monthKey = nowKey.slice(0, 7);
-        const range = localMonthRangeFor(monthKey);
+        const range = tradingMonthRange(tradingMonthOf());
         from = range.start;
         to = new Date(range.end.getTime() - 24 * 60 * 60 * 1000);
       }

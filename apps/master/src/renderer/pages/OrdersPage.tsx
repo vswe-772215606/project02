@@ -3,7 +3,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 
 import { ordersApi, type Order } from '@/api/orders';
 import { usePageTitle } from '@/hooks/usePageTitle';
-import { tashkentDayKey } from '@/lib/format';
+import { tradingDayKey } from '@/lib/trading-day';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
 import { OrderList } from '@/components/orders/OrderList';
@@ -38,11 +38,9 @@ export function OrdersPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
 
-  // Tashkent day, matching the server's own bucketing. This page used to roll
-  // its own `localDateString()` off the browser's timezone while the rest of
-  // the app used `tashkentDayKey()` — a divergence that only shows up on a
-  // host outside Tashkent, and then silently asks for the wrong day.
-  const today = tashkentDayKey();
+  // Trading day (05:00 to 05:00 Tashkent), matching the server's bucketing and
+  // independent of the browser's timezone.
+  const today = tradingDayKey();
 
   const dayScoped = (status: HistoryStatus) => (status === 'SENT' ? undefined : today);
 

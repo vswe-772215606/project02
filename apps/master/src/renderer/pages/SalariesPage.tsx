@@ -8,6 +8,7 @@ import { Field } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/format';
+import { tradingDayKey } from '@/lib/trading-day';
 import { WaiterSummaryTable } from '@/components/salaries/WaiterSummaryTable';
 import { DailyMatrix } from '@/components/salaries/DailyMatrix';
 
@@ -21,8 +22,8 @@ function isoDate(d: Date): string {
 type PresetKey = 'today' | 'this-week' | 'this-month' | 'last-month' | 'last-30';
 
 function shortcut(name: PresetKey): { from: string; to: string } {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // Local midnight of the trading day; the presets below count from it.
+  const today = new Date(`${tradingDayKey()}T00:00:00`);
   switch (name) {
     case 'today':
       return { from: isoDate(today), to: isoDate(today) };

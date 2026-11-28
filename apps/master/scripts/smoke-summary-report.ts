@@ -5,6 +5,8 @@
 //
 // Prereq: dev:master running with the data left by prior smokes.
 
+import { shiftTradingDay, tradingDayOf } from '../src/main/server/lib/time';
+
 const BASE_URL = process.env.BASE_URL || 'http://localhost:4000';
 // Reports endpoint requires OWNER role (admin gets 403).
 const OWNER_USER = { username: 'owner', password: 'owner123' };
@@ -35,8 +37,7 @@ async function http<T = unknown>(
 }
 
 function today() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return tradingDayOf();
 }
 
 async function main() {
@@ -96,9 +97,7 @@ async function main() {
   ok(`per-category revenue sums correctly: ${summed}`);
 
   step('8', 'Try a wider range — last 7 days — and re-check identities');
-  const past = new Date();
-  past.setDate(past.getDate() - 7);
-  const past7 = `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, '0')}-${String(past.getDate()).padStart(2, '0')}`;
+  const past7 = shiftTradingDay(tradingDayOf(), -7);
   const wider = await http<any>('GET', `/api/reports/summary?from=${past7}&to=${t}`, { token });
   const r2 = Number(wider.pnl.revenue), co2 = Number(wider.pnl.cogs), op2 = Number(wider.pnl.operatingExpense), p2 = Number(wider.pnl.profit);
   if (Math.abs((r2 - co2 - op2) - p2) > 0.5) fail('7-day P&L identity broken');

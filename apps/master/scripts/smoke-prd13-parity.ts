@@ -7,13 +7,13 @@
  */
 import { reportsService } from '../src/main/server/services/reports.service';
 import { financeService } from '../src/main/server/services/finance.service';
-import { localDayKey, parseLocalDay } from '../src/main/server/lib/time';
+import { tradingDayOf, tradingDayStart } from '../src/main/server/lib/time';
 import { getPrisma } from '../src/main/server/lib/prisma';
 
 async function main() {
   // Allow `tsx smoke-prd13-parity.ts YYYY-MM-DD` to test a specific day.
   const cliDate = process.argv[2];
-  const today = cliDate ?? localDayKey();
+  const today = cliDate ?? tradingDayOf();
   console.log('Test day (Tashkent):', today);
 
   const t0 = Date.now();
@@ -22,7 +22,7 @@ async function main() {
     `dailyLedger(${ledger.date}) — ${Date.now() - t0}ms — closed=${ledger.sales.closedCount} netSales=${ledger.sales.netSales} profit=${ledger.pnl.profit}`,
   );
 
-  const anchor = parseLocalDay(today);
+  const anchor = tradingDayStart(today);
 
   const t1 = Date.now();
   const daily = await reportsService.daily(anchor);

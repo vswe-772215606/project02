@@ -8,11 +8,12 @@ import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
 import { debtRepo } from '../repositories/debt.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import {
-  localDayKey,
-  localDayRange,
-  localDayRangeFor,
-  localMonthRangeFor,
-  parseLocalDay,
+  tradingDayOf,
+  tradingDayRange,
+  tradingDayRangeAt,
+  tradingDayStart,
+  tradingMonthOf,
+  tradingMonthRange,
 } from '../lib/time';
 
 const MS_PER_DAY = 86_400_000;
@@ -72,10 +73,6 @@ const reportDebtInclude = {
 
 type ReportOrder = Prisma.OrderGetPayload<{ include: typeof reportOrderInclude }>;
 type ReportDebt = Prisma.DebtGetPayload<{ include: typeof reportDebtInclude }>;
-
-function dayBounds(date: Date) {
-  return localDayRange(date);
-}
 
 function dec(value: Prisma.Decimal | null | undefined) {
   return value ?? new Prisma.Decimal(0);
@@ -253,9 +250,9 @@ export const reportsService = {
    */
   async daily(date: Date) {
     const prisma = getPrisma();
-    const localDay = localDayKey(date);
-    const dayAnchor = parseLocalDay(localDay);
-    const { start: dayStart, end: dayEnd } = localDayRangeFor(localDay);
+    const localDay = tradingDayOf(date);
+    const dayAnchor = tradingDayStart(localDay);
+    const { start: dayStart, end: dayEnd } = tradingDayRange(localDay);
 
     // Canonical numbers come from the unified ledger.
     const ledger = await this.dailyLedger(localDay);
@@ -426,8 +423,8 @@ export const reportsService = {
    * indexed in Tashkent order, plus aggregate `totals`.
    */
   async monthly(monthStart: Date) {
-    const monthKey = localDayKey(monthStart).slice(0, 7);
-    const { start: monthStartUtc, end: monthEnd } = localMonthRangeFor(monthKey);
+    const monthKey = tradingMonthOf(monthStart);
+    const { start: monthStartUtc, end: monthEnd } = tradingMonthRange(monthKey);
     const prisma = getPrisma();
 
     // ─── One batch of range queries for the whole month ────────────────
@@ -540,7 +537,7 @@ export const reportsService = {
 
     for (const order of closedOrders) {
       if (!order.closedAt) continue;
-      const agg = getDay(localDayKey(order.closedAt));
+      const agg = getDay(tradingDayOf(order.closedAt));
       agg.closedCount += 1;
       agg.gross = agg.gross.plus(dec(order.subtotalSnapshot));
       agg.discount = agg.discount.plus(dec(order.discountAmountSnapshot));
@@ -554,17 +551,17 @@ export const reportsService = {
 
     for (const order of canceledOrders) {
       if (!order.canceledAt) continue;
-      getDay(localDayKey(order.canceledAt)).canceledCount += 1;
+      getDay(tradingDayOf(order.canceledAt)).canceledCount += 1;
     }
 
     for (const line of closedLines) {
       if (!line.order.closedAt) continue;
-      const agg = getDay(localDayKey(line.order.closedAt));
+      const agg = getDay(tradingDayOf(line.order.closedAt));
       agg.cogs = agg.cogs.plus(line.cogsSnapshot ?? new Prisma.Decimal(0));
     }
 
     for (const repayment of repayments) {
-      const agg = getDay(localDayKey(repayment.paidAt));
+      const agg = getDay(tradingDayOf(repayment.paidAt));
       if (repayment.method === PaymentMethod.CASH) {
         agg.debtRepaidCash = agg.debtRepaidCash.plus(repayment.amount);
       } else if (repayment.method === PaymentMethod.CARD) {
@@ -573,7 +570,7 @@ export const reportsService = {
     }
 
     for (const ret of expenseReturns) {
-      const agg = getDay(localDayKey(ret.receivedAt));
+      const agg = getDay(tradingDayOf(ret.receivedAt));
       agg.expenseReturns = agg.expenseReturns.plus(ret.amount);
     }
 
@@ -587,9 +584,9 @@ export const reportsService = {
     // (e.g. a prior-day purchase deleted this month) unwind via a REVERSAL
     // stamped today but their cash left earlier, so they must not reduce the
     // reversal day's cash-out. See docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md.
-    const expenseDayById = new Map(expenses.map((e) => [e.id, localDayKey(e.occurredAt)]));
+    const expenseDayById = new Map(expenses.map((e) => [e.id, tradingDayOf(e.occurredAt)]));
     for (const expense of expenses) {
-      const dayKey = localDayKey(expense.occurredAt);
+      const dayKey = tradingDayOf(expense.occurredAt);
       const agg = getDay(dayKey);
       const isIngredientPurchase = expense.category.id === INGREDIENT_EXPENSE_CATEGORY_ID;
       if (expense.status === ExpenseStatus.ACTIVE || expense.status === ExpenseStatus.REVERSED) {
@@ -617,13 +614,13 @@ export const reportsService = {
             returns: expense.returns,
             original: expense.reversedExpense ?? null,
           },
-          localDayRangeFor(dayKey).end,
+          tradingDayRange(dayKey).end,
         );
         agg.operatingExpense = agg.operatingExpense.plus(operating);
       }
     }
     for (const loss of losses) {
-      const agg = getDay(localDayKey(loss.writtenOffAt));
+      const agg = getDay(tradingDayOf(loss.writtenOffAt));
       agg.operatingExpense = agg.operatingExpense.plus(loss.amount);
     }
 
@@ -677,7 +674,7 @@ export const reportsService = {
 
     for (let i = 0; i < eodPerDay.length; i += 1) {
       const cursor = eodPerDay[i]!;
-      const key = localDayKey(cursor);
+      const key = tradingDayOf(cursor);
       const agg = dayMap.get(key) ?? emptyAgg();
       const outstandingAsOfEod = outstandingByDay[i]!;
 
@@ -801,14 +798,14 @@ export const reportsService = {
    *     Chiqim      = ALL expenses (operating + ingredient purchases)
    *     Farq        = kirim − chiqim   (drawer movement over the range)
    *
-   * Range is local-day inclusive: [from 00:00, to 23:59].
+   * Range is trading-day inclusive: [from 05:00, the day after to 05:00).
    */
   async summary(input: { from: Date; to: Date }) {
     // Half-open [from, end) where `end` = start of the day AFTER input.to.
     // input.from and input.to are Tashkent-anchored day-start instants from
-    // the controller (parseLocalDay) — we just compute the exclusive end.
+    // the controller (tradingDayStart) — we just compute the exclusive end.
     const from = input.from;
-    const end = localDayRange(input.to).end;
+    const end = tradingDayRangeAt(input.to).end;
     const prisma = getPrisma();
 
     // ─── Sales side: CLOSED orders' lines in range ───────────────────────
@@ -977,7 +974,7 @@ export const reportsService = {
             returns: e.returns,
             original: e.reversedExpense ?? null,
           },
-          localDayRange(e.occurredAt).end,
+          tradingDayRangeAt(e.occurredAt).end,
         );
         row.operating = row.operating.plus(operating);
         operatingTotalAll = operatingTotalAll.plus(operating);
@@ -1031,8 +1028,8 @@ export const reportsService = {
     const cashFarq = cashTotalIn.minus(cashOutTotal);
 
     return {
-      from: localDayKey(from),
-      to: localDayKey(input.to),
+      from: tradingDayOf(from),
+      to: tradingDayOf(input.to),
 
       // Incomes — both views share these (revenue recognition is the same)
       incomes: {
@@ -1107,8 +1104,8 @@ export const reportsService = {
    *   profit           = revenue − cogs − operatingExpense
    */
   async dailyLedger(localDay: string) {
-    const { start: dayStart, end: dayEnd } = localDayRangeFor(localDay);
-    const dayAnchor = parseLocalDay(localDay);
+    const { start: dayStart, end: dayEnd } = tradingDayRange(localDay);
+    const dayAnchor = tradingDayStart(localDay);
     const prisma = getPrisma();
 
     // ─── Single parallel fetch of every event source we need ────────────

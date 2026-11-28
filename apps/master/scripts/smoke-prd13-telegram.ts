@@ -14,14 +14,14 @@
  */
 import { telegramBotService } from '../src/main/server/services/telegram-bot.service';
 import { reportsService } from '../src/main/server/services/reports.service';
-import { localDayKey, parseLocalDay } from '../src/main/server/lib/time';
+import { tradingDayOf, tradingDayStart } from '../src/main/server/lib/time';
 import { getPrisma } from '../src/main/server/lib/prisma';
 
 async function main() {
   const dayKey = process.argv[2] ?? '2026-05-24';
   console.log(`Test day (Tashkent): ${dayKey}`);
 
-  const anchor = parseLocalDay(dayKey);
+  const anchor = tradingDayStart(dayKey);
   const daily = await reportsService.daily(anchor);
 
   // 1) Render and look at the profit line — must match ledger.pnl.profit.
@@ -56,9 +56,9 @@ async function main() {
 
   // 3) Week summary formatter — feed 3 days (already-rendered reports) and check the canonical reads.
   const days = [
-    { date: parseLocalDay('2026-05-24'), report: await reportsService.daily(parseLocalDay('2026-05-24')) },
-    { date: parseLocalDay('2026-05-23'), report: await reportsService.daily(parseLocalDay('2026-05-23')) },
-    { date: parseLocalDay('2026-05-22'), report: await reportsService.daily(parseLocalDay('2026-05-22')) },
+    { date: tradingDayStart('2026-05-24'), report: await reportsService.daily(tradingDayStart('2026-05-24')) },
+    { date: tradingDayStart('2026-05-23'), report: await reportsService.daily(tradingDayStart('2026-05-23')) },
+    { date: tradingDayStart('2026-05-22'), report: await reportsService.daily(tradingDayStart('2026-05-22')) },
   ];
   const weekMsg = telegramBotService.formatWeekSummary(days);
   if (!weekMsg.includes('Jami')) {
@@ -67,9 +67,9 @@ async function main() {
   console.log(`  ✓ formatWeekSummary ran across ${days.length} canonical-bearing days`);
 
   // 4) Sanity: the formatter never references server-local Date math any more.
-  // Today's anchor in Tashkent.
-  const today = localDayKey();
-  console.log(`  ✓ Tashkent today key = ${today}`);
+  // Today's trading day.
+  const today = tradingDayOf();
+  console.log(`  ✓ trading day today = ${today}`);
 
   await getPrisma().$disconnect();
   console.log('\nTELEGRAM FORMATTER: OK');

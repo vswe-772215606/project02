@@ -3,16 +3,15 @@ import { reportsService } from './reports.service';
 import { debtService } from './debt.service';
 import { expenseService } from './expense.service';
 import { stockService } from './stock.service';
-import { formatUZS } from '../lib/format';
+import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { chunkTelegramLines } from '../lib/telegram-chunks';
 import {
-  localDayKey,
-  localDayRangeFor,
-  localMonthRangeFor,
-  parseLocalDay,
+  tradingDayAnchor,
+  tradingDayOf,
+  tradingDayStart,
+  tradingMonthOf,
+  tradingMonthRange,
 } from '../lib/time';
-
-const MS_PER_DAY = 86_400_000;
 
 function formatMoney(value: string | number) {
   return new Intl.NumberFormat('uz-UZ', {
@@ -20,25 +19,9 @@ function formatMoney(value: string | number) {
   }).format(Number(value));
 }
 
-/**
- * Render "DD.MM.YYYY" in Tashkent. The previous implementation used
- * `date.getDate()/getMonth()/getFullYear()` which is server-local and
- * shifts the label across midnight on non-Tashkent hosts.
- */
+/** "DD.MM.YYYY" of the trading day containing `date`. */
 function formatDateLabel(date: Date) {
-  const key = localDayKey(date); // YYYY-MM-DD in Tashkent
-  const [yyyy, mm, dd] = key.split('-');
-  return `${dd}.${mm}.${yyyy}`;
-}
-
-/** Tashkent calendar day anchor for "today" (00:00 +05:00, as a UTC instant). */
-function tashkentTodayAnchor(): Date {
-  return parseLocalDay(localDayKey());
-}
-
-/** Tashkent calendar day N days before today, as a day-anchor instant. */
-function tashkentDaysAgoAnchor(n: number): Date {
-  return new Date(tashkentTodayAnchor().getTime() - n * MS_PER_DAY);
+  return formatDayKeyUZ(tradingDayOf(date));
 }
 
 const UZBEK_MONTHS = [
@@ -144,7 +127,7 @@ export const telegramBotService = {
 
           // Filename should match the Tashkent calendar day of the report,
           // not the server-local one — owner files often archive by day key.
-          const dayKey = localDayKey(date);
+          const dayKey = tradingDayOf(date);
           const filename = `chayxana-moliyaviy-${dayKey}.pdf`;
           tmpPath = path.join(os.tmpdir(), `chayxana-bot-${Date.now()}-${filename}`);
 
@@ -181,7 +164,7 @@ export const telegramBotService = {
           try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
           // Tashkent-anchored month start regardless of server TZ.
           const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-          const monthStart = localMonthRangeFor(monthKey).start;
+          const monthStart = tradingMonthRange(monthKey).start;
           const report = await reportsService.monthly(monthStart);
           const message = this.formatMonthlyMessage(report);
           await ctx.replyWithHTML(message, mainMenu);
@@ -199,7 +182,7 @@ export const telegramBotService = {
           // server-local setHours+setDate which shifted by 5h on UTC hosts.
           const days: Array<{ date: Date; report: any }> = [];
           for (let offset = 6; offset >= 0; offset--) {
-            const d = tashkentDaysAgoAnchor(offset);
+            const d = tradingDayAnchor(offset);
             try {
               const report = await reportsService.daily(d);
               days.push({ date: d, report });
@@ -231,8 +214,8 @@ export const telegramBotService = {
       const sendExpensesToday = async (ctx: any) => {
         try {
           try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
-          // Tashkent-anchored today; the underlying repo uses localDayRange.
-          const today = tashkentTodayAnchor();
+          // Trading-day anchor for today; the underlying repo uses tradingDayRangeAt.
+          const today = tradingDayAnchor();
           const summary = await expenseService.listByDate(today);
           const message = this.formatExpensesMessage(today, summary);
           await ctx.replyWithHTML(message, mainMenu);
@@ -285,6 +268,7 @@ export const telegramBotService = {
         try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
         await ctx.reply(
           'Chayxana boshqaruv boti — restoran moliyaviy holatini kuzatish.\n\n' +
+          '<i>Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi.</i>\n\n' +
           '<b>Asosiy hisobotlar:</b>\n' +
           '/bugun — Bugungi to\'liq hisobot\n' +
           '/kecha — Kechagi hisobot\n' +
@@ -317,12 +301,12 @@ export const telegramBotService = {
         const [, y, mo, d] = m;
         let date: Date;
         try {
-          date = parseLocalDay(`${y}-${mo}-${d}`);
+          date = tradingDayStart(`${y}-${mo}-${d}`);
         } catch {
           return null;
         }
         // Reject "today + 1" in Tashkent frame.
-        const tomorrow = tashkentDaysAgoAnchor(-1);
+        const tomorrow = tradingDayAnchor(-1);
         if (date >= tomorrow) return null;
         return date;
       };
@@ -332,15 +316,14 @@ export const telegramBotService = {
       // ReportsPage "Umumiy" tab default range). All anchored in Tashkent.
       const parseRangeArgs = (text: string): { from: Date; to: Date } => {
         const matches = [...text.matchAll(/(\d{4})-(\d{2})-(\d{2})/g)];
-        const todayKey = localDayKey();
-        const todayStart = parseLocalDay(todayKey);
-        const monthStart = localMonthRangeFor(todayKey.slice(0, 7)).start;
+        const todayStart = tradingDayAnchor();
+        const monthStart = tradingMonthRange(tradingMonthOf()).start;
 
         const parseAt = (idx: number) => {
           const m = matches[idx];
           if (!m) return null;
           try {
-            return parseLocalDay(`${m[1]}-${m[2]}-${m[3]}`);
+            return tradingDayStart(`${m[1]}-${m[2]}-${m[3]}`);
           } catch {
             return null;
           }
@@ -551,15 +534,15 @@ export const telegramBotService = {
       bot.help(sendHelp);
       bot.command(['yordam', 'help'], sendHelp);
 
-      bot.command(['bugun', 'today'], (ctx) => sendDailyReport(ctx, tashkentTodayAnchor()));
+      bot.command(['bugun', 'today'], (ctx) => sendDailyReport(ctx, tradingDayAnchor()));
       bot.command(['kecha', 'yesterday'], (ctx) => {
-        sendDailyReport(ctx, tashkentDaysAgoAnchor(1));
+        sendDailyReport(ctx, tradingDayAnchor(1));
       });
       bot.command(['hafta', 'week'], sendWeekSummary);
 
       bot.command(['oylik', 'month'], (ctx) => {
         // Current Tashkent month.
-        const [yyyy, mm] = localDayKey().split('-');
+        const [yyyy, mm] = tradingMonthOf().split('-');
         sendMonthlyReport(ctx, parseInt(yyyy!, 10), parseInt(mm!, 10));
       });
       bot.command(['oy'], async (ctx) => {
@@ -599,19 +582,19 @@ export const telegramBotService = {
           );
           return;
         }
-        await sendDailyReport(ctx, tashkentDaysAgoAnchor(n));
+        await sendDailyReport(ctx, tradingDayAnchor(n));
       });
 
       bot.command(['qarzlar', 'debts'], sendDebtsSnapshot);
       bot.command(['xarajatlar', 'expenses'], sendExpensesToday);
       bot.command(['omborxona', 'stock'], sendLowStock);
-      bot.command(['ofitsiantlar', 'waiters'], (ctx) => sendWaitersToday(ctx, tashkentTodayAnchor()));
+      bot.command(['ofitsiantlar', 'waiters'], (ctx) => sendWaitersToday(ctx, tradingDayAnchor()));
 
       // /pdf — today's daily report as a PDF
       // /pdf 2026-05-12 — specific date
       bot.command(['pdf'], async (ctx) => {
         const text = (ctx.message as any)?.text ?? '';
-        const date = parseDateArg(text) ?? tashkentTodayAnchor();
+        const date = parseDateArg(text) ?? tradingDayAnchor();
         await sendDailyPdf(ctx, date);
       });
 
@@ -631,19 +614,19 @@ export const telegramBotService = {
       });
 
       // ─── Action buttons ───
-      bot.action('report_today', (ctx) => sendDailyReport(ctx, tashkentTodayAnchor()));
-      bot.action('report_yesterday', (ctx) => sendDailyReport(ctx, tashkentDaysAgoAnchor(1)));
+      bot.action('report_today', (ctx) => sendDailyReport(ctx, tradingDayAnchor()));
+      bot.action('report_yesterday', (ctx) => sendDailyReport(ctx, tradingDayAnchor(1)));
       bot.action('report_week', sendWeekSummary);
       bot.action('report_month', (ctx) => {
-        const [yyyy, mm] = localDayKey().split('-');
+        const [yyyy, mm] = tradingMonthOf().split('-');
         sendMonthlyReport(ctx, parseInt(yyyy!, 10), parseInt(mm!, 10));
       });
       bot.action('debts_now', sendDebtsSnapshot);
       bot.action('expenses_today', sendExpensesToday);
       bot.action('stock_low', sendLowStock);
-      bot.action('waiters_today', (ctx) => sendWaitersToday(ctx, tashkentTodayAnchor()));
-      bot.action('pdf_today', (ctx) => sendDailyPdf(ctx, tashkentTodayAnchor()));
-      bot.action('pdf_yesterday', (ctx) => sendDailyPdf(ctx, tashkentDaysAgoAnchor(1)));
+      bot.action('waiters_today', (ctx) => sendWaitersToday(ctx, tradingDayAnchor()));
+      bot.action('pdf_today', (ctx) => sendDailyPdf(ctx, tradingDayAnchor()));
+      bot.action('pdf_yesterday', (ctx) => sendDailyPdf(ctx, tradingDayAnchor(1)));
       bot.action('date_help', sendDateHelp);
       bot.action('help_action', sendHelp);
 

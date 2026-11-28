@@ -21,6 +21,7 @@ import {
   PrismaClient,
   TableType,
 } from '@prisma/client';
+import { tradingDayAnchor } from '../src/main/server/lib/time';
 
 const prisma = new PrismaClient();
 
@@ -40,11 +41,9 @@ const fail = (m: string): never => {
   process.exit(1);
 };
 
-function localMidnight(daysAgo: number): Date {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  d.setHours(0, 0, 0, 0);
-  return d;
+// 05:00 Tashkent on the trading day `daysAgo` before the one in progress.
+function tradingDayStartAgo(daysAgo: number): Date {
+  return tradingDayAnchor(daysAgo);
 }
 
 async function ensureServiceItem() {
@@ -110,7 +109,7 @@ async function main() {
   let created = 0;
 
   for (let dayIdx = 0; dayIdx < DAYS_BACK; dayIdx++) {
-    const dayMidnight = localMidnight(dayIdx);
+    const dayStart = tradingDayStartAgo(dayIdx);
     let waiterPos = 0;
     for (const w of WAITERS) {
       for (let i = 0; i < ORDERS_PER_WAITER_PER_DAY; i++) {
@@ -131,8 +130,8 @@ async function main() {
 
         const hour = 10 + ((i * 5 + waiterPos * 2) % 11); // 10..20
         const minute = (seed * 13) % 60;
-        const closedAt = new Date(dayMidnight);
-        closedAt.setHours(hour, minute, 0, 0);
+        // hour:minute Tashkent wall time (10..20, so inside the trading day)
+        const closedAt = new Date(dayStart.getTime() + ((hour - 5) * 60 + minute) * 60_000);
 
         await prisma.$transaction(async (tx) => {
           const order = await tx.order.create({
@@ -192,7 +191,7 @@ async function main() {
       }
       waiterPos++;
     }
-    ok(`${dayMidnight.toISOString().slice(0, 10)} seeded`);
+    ok(`${dayStart.toISOString().slice(0, 10)} seeded`);
   }
 
   step('Done');

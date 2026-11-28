@@ -12,8 +12,8 @@ let w: World;
 let result: Awaited<ReturnType<typeof runForensics>>;
 
 const yesterdayNoon = () => {
-  const now = new Date();
-  const tk = new Date(now.getTime() + 5 * 3600e3 - 24 * 3600e3).toISOString().slice(0, 10);
+  const time = env.svc.time;
+  const tk = time.shiftTradingDay(time.tradingDayOf(), -1); // yesterday's trading day, right between 00:00 and 05:00 too
   return new Date(`${tk}T12:00:00+05:00`).toISOString();
 };
 

@@ -29,7 +29,7 @@ export const auditRepo = {
         params.from || params.to
           ? {
               gte: params.from,
-              lte: params.to,
+              lt: params.to, // exclusive: the instant the next trading day starts
             }
           : undefined,
     };

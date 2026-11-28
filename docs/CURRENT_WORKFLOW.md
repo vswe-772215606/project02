@@ -5,6 +5,8 @@
 one renumbered cross-reference in §7. Line numbers in those sections point at that branch.
 **Updated 2026-11-28** for money guards 2 (P1, built on `feat/money-rules-build`): §2, §4, §6, §9,
 §11 and §13; the `order.service.ts` line numbers in §2, §4 and §10 point at that branch.
+**Updated 2026-11-28** for the trading day (money rules D11, P2, built on `feat/money-rules-build-p2`):
+§4, §5, §9, §10 and §13.
 **Method:** every claim below was read from source, not from other docs. Where this file
 disagrees with `docs/agent-plans/00-shared/decisions.md`, **this file is right** — see §12.
 **Update when:** any behaviour here changes. Code is the truth; if you change code, change this.
@@ -282,7 +284,7 @@ before its item's latest Sanoq gets `countedQty = quantity`. Closed and cancelle
 backfill is approximate, and only for bills open at the moment of the upgrade.
 
 **Corrections:** a wrong count → another Sanoq (overwrites). A wrong restock's *money* → the
-ordinary same-day `Expense` reverse (`expense.service.ts:405+`) — unwinds cash/expense only, does
+ordinary same-trading-day `Expense` reverse (`expense.service.ts:405+`) — unwinds cash/expense only, does
 **not** touch `stockCount`; a wrong *quantity* needs its own Sanoq. §5's
 `dailyLedger.outflow.ingredientPurchases` sources these from `StockEntry` now — same formula,
 different query.
@@ -312,8 +314,22 @@ don't add one; inventory history predating 2026-08-13 is frozen in these tables,
 
 ## 5. Finance vocabulary
 
+Every window here is a **trading day** (money rules D11): `[05:00, 05:00)` Tashkent, UTC+5 all
+year, from `server/lib/time.ts` (`tradingDayRange`, `tradingMonthRange`). A bill closed at 02:30
+belongs to the evening before, and a trading month runs from 05:00 on the 1st to 05:00 on the next
+1st. Receipts and stored timestamps (`closedAt`, `occurredAt`, `paidAt`, audit rows) keep the real
+time; only grouping uses the trading day. Past data regrouped by computation when this landed:
+nothing was migrated. The API in three lines: every `date=YYYY-MM-DD` names a trading day, `from`
+and `to` are inclusive trading days and `month=YYYY-MM` is a trading month (a day that does not
+exist, such as `2026-02-30`, answers 400 `Sana noto'g'ri`); every `date` in a response is a
+trading-day key and the default "today" is `tradingDayOf(now)`; the helpers are `tradingDayOf`,
+`tradingDayStart`, `tradingDayRange`, `tradingDayRangeAt`, `shiftTradingDay`, `tradingDayAnchor`,
+`isTradingDayKey`, `isSameTradingDay`, `tradingMonthOf`, `tradingMonthRange`, `tradingMinutes` and
+`clockToTradingMinutes`, and the old calendar-day helpers are deleted. The renderer has the same
+rule in `renderer/lib/trading-day.ts` and the waiter app in `MyDayScreen`.
+
 Canonical formulas live in `reports.service.ts → dailyLedger` (13 parallel queries, all half-open
-`Asia/Tashkent` windows, hardcoded timezone). Read those fields; do not recompute.
+trading-day windows). Read those fields; do not recompute.
 
 ```
 netSales       = Σ subtotalSnapshot − Σ discountAmountSnapshot        (CLOSED orders, by closedAt)
@@ -326,8 +342,8 @@ drawerMovement = realCashIn − cashOut
 ```
 
 **The cash-drawer rule.** Always use `cashOut` (same-day-reversal aware), never `expenseNet`.
-A prior-day purchase deleted today writes a REVERSAL stamped today, but its cash left the drawer
-on an earlier day; subtracting it from today inflates the drawer. `sameDayReversal` only counts
+A purchase from an earlier trading day deleted today writes a REVERSAL stamped today, but its cash
+left the drawer on an earlier day; subtracting it from today inflates the drawer. `sameDayReversal` only counts
 REVERSALs whose original falls in the same window. This was a real production bug — see
 `docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md`.
 
@@ -335,7 +351,7 @@ P&L and cash flow are **separate** and were correct — don't "fix" one using th
 
 Expenses: `ACTIVE → REVERSED` plus a mirror `REVERSAL` row. Repayable expenses (avans, zalog) sit
 in `pendingRepayable` until returned or written off. Debts are created only from a CLOSED order
-with a DEBT payment leg (one per bill); repayments are append-only and belong to the day received.
+with a DEBT payment leg (one per bill); repayments are append-only and belong to the trading day received.
 
 **Debt repayment and write-off** (PRD 14 G2, `debt.service.ts`, `debt.repo.ts`). A repayment is one
 conditional decrement of `remainingAmount` (`applyRepayment`, the transaction's first write), so two
@@ -491,7 +507,9 @@ printer (15 s `execFile` timeout) delays only the confirm and reprint requests w
 turn at it, and no other write.
 
 **Telegram bot:** `/bugun /kecha /sana /oldin /hafta /oy /oylik /umumiy /excel /pdf /qarzlar
-/xarajatlar /omborxona /ofitsiantlar /yordam`, plus five push alerts — large discount (with its
+/xarajatlar /omborxona /ofitsiantlar /yordam`, and their buttons, all count trading days (§5): at
+02:00 `/bugun` sends the evening's report headed with the day before's date. `/yordam` says so
+("Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi."). Plus five push alerts — large discount (with its
 reason and who gave it), debt sale, debt write-off, large expense, item stock-out (`alertService.itemStockOut`, fired from
 `stock.service.ts` when a counted item's `stockCount` crosses to 0 — see §4). A request that fires
 an alert after its commit waits for it, at most 5 s per alert (`alertService.send`). The walkout
@@ -511,7 +529,19 @@ report and the waiter's `ordersCanceled`, and still show in Amallar tarixi (the 
 are recognised by the reason prefix "Avtomatik bekor qilindi" (`NOT_AUTO_CANCELED`). `stopScheduler`
 does not interrupt a cleanup already running; accepted, because each cancel is atomic and a draft
 left uncancelled is retried on the next run. The finance report scheduler
-polls **every 60 seconds** for the configured send time.
+polls **every 60 seconds** for the configured send times, read on the trading clock
+(`tradingMinutes`, `finance-report.service.ts`). The daily report goes out at its time (default
+23:30) on the trading day, for that trading day, and there is no catch-up between 00:00 and 05:00:
+a report the till missed at 23:30 is not sent after midnight. The monthly report goes out on
+trading day 1 (from 05:00 on the 1st) once its time (default 09:00) has passed, for the previous
+trading month. Bills closed after 23:30 still miss that night's daily report (P5, D21, replaces the
+daily trigger).
+
+**Document dates.** The printed bill and the PDF's row times read the Tashkent wall clock through
+UTC getters (`lib/format.ts`: `formatDateTimeUZ`, `formatDayMonthTimeUZ`, `formatDayKeyUZ`,
+`formatDayKeyLongUZ`), so a till with the wrong Windows time zone still prints the right date and
+time (issue 34). The bill shows the real time of the close (`Sana: 30.09.2026 02:30`); the PDF's
+title date is the trading day.
 
 **Headless dev server for verification (Docker):** non-Windows dev hosts don't run Electron, so
 `dev:master` can't provide the server that the HTTP-driven smoke scripts need (see `CLAUDE.md`
@@ -547,6 +577,7 @@ workspace-root copies. Two RN copies → invariant-violation crash. Use `npx exp
 | A confirm or an added dish answers about 5 s late | Telegram is slow or unreachable: each owner alert the request fires waits up to 5 s (`services/alert.service.ts`) |
 | A waiter gets 423 with the right PIN | Their phone's address is locked — `lib/pin-lockout.ts`, in memory; restart the master to clear it (§8) |
 | Daily Telegram missing | `services/finance-report.service.ts` + `lib/scheduler.ts` |
+| A bill from 02:00 is missing from today's report | Expected: it belongs to the trading day before (`lib/time.ts`, D11) |
 
 ---
 
@@ -698,12 +729,12 @@ warning about a deleted file reads as current until someone checks the path exis
 - Update it in the same commit that changes the behaviour it describes.
 - When a defect in §11 is fixed, delete the entry — don't mark it "done".
 - If §12 shrinks because someone corrects `decisions.md`, that's the goal.
-- **Vitest exists as of 2026-08-18** (`pnpm test` in `apps/master`: 287 tests in 34 files on
-  `feat/money-rules-build`, including the waiter apps' pure tests) but covers pure modules only —
+- **Vitest exists as of 2026-08-18** (`pnpm test` in `apps/master`: 390 tests in 38 files on
+  `feat/money-rules-build-p2`, including the waiter apps' pure tests) but covers pure modules only —
   `payment-legs`, `money-input`, `pin-lockout`, `errorHandler`, `alert.service` (with Telegram
   mocked), and the like. The finance e2e suite (`apps/master/e2e/`, its own
   `vitest.e2e.config.ts`, versioned on that branch) drives the real server over HTTP in the Docker
-  harness: 323 tests, 26 of which fail on purpose, each pinning a defect a later slice owns — judge
+  harness: 343 tests, 318 pass and 25 fail on purpose (measured 2026-11-28), each pinning a defect a later slice owns — judge
   a change by which tests flip. Everything else is
   manual flows plus the `scripts/smoke-*.ts` family; several `simulate-*.ts` helpers carry stale
   expectations, so read before trusting a green run.
@@ -807,3 +838,18 @@ warning about a deleted file reads as current until someone checks the path exis
   and Xizmat haqi can no longer be waived at confirm (§2, §3, §6); a discount typed after a Karta or
   Nasiya leg shrinks that leg, and Olindi/Qaytim is display only (§2). §11 #2 is closed by this
   work and awaits removal at the next renumbering pass; #12 lost its maximum-discount sentence.
+  (That pass was 2026-11-28; §11 now runs 1 to 11.)
+- **2026-11-28 (P2, the trading day; `feat/money-rules-build-p2`):** no §11 entry was fixed, added
+  or renumbered; every `§11 #N` and `§11 defect #N` reference in the docs was re-checked against the
+  1 to 11 list and still points at its entry. Behaviour documented: every report, the waiter's day,
+  the ledgers, Telegram, the PDF and the Amallar tarixi date filter group by trading day, `[05:00,
+  05:00)` Tashkent (§5, §9); the same-day expense undo means the same trading day (§4); the daily
+  report keeps its send time and covers its trading day with no catch-up after midnight, and the
+  monthly one runs on the trading clock (§9); Kunlik moliya shows "05:00 gacha savdo DD.MM kuniga
+  yoziladi" between 00:00 and 05:00; document dates read the Tashkent clock whatever the till's
+  time zone (§9); a day key that is not a real day answers 400 (§5). `localDaySchema` in
+  `server/lib/local-day.ts` keeps its old name though it validates a trading-day key (rename
+  pending). `e2e/prod-forensics.ts` groups by calendar day on purpose, to measure what the old build
+  did. The new `e2e/16-trading-day.test.ts` pins the boundary. No browser pass was run for the
+  renderer changes. Measured on `20e9708`: `pnpm test` 390 tests in 38 files, finance e2e 343 tests, 318 pass
+  and 25 fail on purpose, `pnpm typecheck` 43, `typecheck:renderer` and `typecheck:gallery` 0.

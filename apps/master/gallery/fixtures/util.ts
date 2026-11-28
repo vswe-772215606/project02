@@ -7,6 +7,8 @@
  * bindings and is mutated by the same requests the real screens send, so
  * (for example) a stock count really does move a dish out of "Sanoqsiz".
  */
+import { tradingDayKey } from '@/lib/trading-day';
+
 export type RouteHandler = (path: string, method: string, body: Record<string, unknown>) => Response | null;
 
 export function json(body: unknown, status = 200): Response {
@@ -52,27 +54,20 @@ export function daysAgo(days: number, hour = 12, minute = 0): string {
   return d.toISOString();
 }
 
-// Every date-scoped page computes its "today" via the real `tashkentDayKey()`
-// (src/renderer/lib/format.ts), which formats in Asia/Tashkent regardless of
-// the host's own timezone. This mock has to agree on what string "today" is,
-// or a same-day request looks like a different day and falls through to
-// synthetic data instead of the real one — mixing `Date#getDate()` (host-local)
-// with `toISOString()` (UTC) here previously did exactly that.
-const TASHKENT_DAY_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Tashkent',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+// Every date-scoped page computes its "today" via the real `tradingDayKey()`
+// (src/renderer/lib/trading-day.ts): the trading day runs 05:00 to 05:00
+// Tashkent whatever the host's timezone. This mock has to agree on what string
+// "today" is, or a same-day request looks like a different day and falls
+// through to synthetic data instead of the real one.
 
 /**
- * "YYYY-MM-DD" `days` before today, in Asia/Tashkent — matches the real
- * `tashkentDayKey()` exactly. Handlers below otherwise ignore the exact
+ * "YYYY-MM-DD" `days` before today, as a trading day — matches the real
+ * `tradingDayKey()` exactly. Handlers below otherwise ignore the exact
  * value a page requests and serve the same canned day/month/range,
  * echoing the requested key back into the response either way.
  */
 export function dayKey(days = 0): string {
-  return TASHKENT_DAY_FORMATTER.format(new Date(NOW - days * 86_400_000));
+  return tradingDayKey(new Date(NOW - days * 86_400_000));
 }
 
 export function monthKey(days = 0): string {

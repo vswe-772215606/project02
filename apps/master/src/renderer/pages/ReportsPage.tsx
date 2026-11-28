@@ -33,7 +33,8 @@ import { GrandSummarySection } from '@/components/reports/GrandSummarySection';
 import { MonthlyTable } from '@/components/reports/MonthlyTable';
 import { StatTile } from '@/components/reports/report-helpers';
 import { PnlSummaryTiles } from '@/components/reports/PnlSummaryTiles';
-import { formatMoney, tashkentDayKey, tashkentMonthKey } from '@/lib/format';
+import { formatMoney } from '@/lib/format';
+import { presetRange, tradingDayKey, tradingMonthKey } from '@/lib/trading-day';
 import { printCurrentView, saveDailyReportPdf, saveFinancePdf } from '@/lib/save-pdf';
 import { cn } from '@/lib/utils';
 
@@ -42,10 +43,8 @@ const UZBEK_MONTHS = [
   'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr',
 ];
 
-// Default date pickers are anchored to Tashkent so they match the backend's
-// bucketing and the user's wall clock regardless of the host TZ.
-const localDateString = tashkentDayKey;
-const localMonthString = tashkentMonthKey;
+// Default date pickers open on the trading day (05:00 to 05:00 Tashkent) so
+// they match the backend's bucketing regardless of the host TZ.
 
 function formatMonthLabel(month: string) {
   const parts = month.split('-');
@@ -64,27 +63,6 @@ function formatDateLabel(dateStr: string) {
 }
 
 type SummaryPresetKey = 'today' | 'yesterday' | 'this-week' | 'this-month';
-
-/** Tashkent-anchored range presets — same TZ-safe pattern as `tashkentDayKey`
- * and `MonthlyTable`'s weekday math (UTC-midnight instant, formatted in
- * Asia/Tashkent), so a preset picked here lands on the same calendar day the
- * backend buckets it under regardless of host TZ. */
-function tashkentPreset(key: SummaryPresetKey): { from: string; to: string } {
-  const todayKey = tashkentDayKey();
-  if (key === 'today') return { from: todayKey, to: todayKey };
-  if (key === 'yesterday') {
-    const y = tashkentDayKey(new Date(Date.now() - 24 * 60 * 60 * 1000));
-    return { from: y, to: y };
-  }
-  if (key === 'this-month') return { from: `${tashkentMonthKey()}-01`, to: todayKey };
-  // this-week: Monday-start, computed off a UTC-midnight instant of "today".
-  const [y, m, d] = todayKey.split('-').map(Number);
-  const utcToday = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
-  const dow = utcToday.getUTCDay(); // 0=Sun
-  const monday = new Date(utcToday);
-  monday.setUTCDate(utcToday.getUTCDate() - ((dow + 6) % 7));
-  return { from: tashkentDayKey(monday), to: todayKey };
-}
 
 const SUMMARY_PRESETS: Array<{ key: SummaryPresetKey; label: string }> = [
   { key: 'today', label: 'Bugun' },
@@ -474,11 +452,11 @@ function SummaryReportView({ report }: { report: SummaryReport }) {
 export function ReportsPage() {
   usePageTitle('Moliyaviy hisobot');
   const [tab, setTab] = useState<'daily' | 'monthly' | 'summary'>('daily');
-  const [date, setDate] = useState(localDateString);
-  const [month, setMonth] = useState(localMonthString);
+  const [date, setDate] = useState(tradingDayKey);
+  const [month, setMonth] = useState(tradingMonthKey);
   // Summary tab: default to first-of-month → today, all in Tashkent.
-  const [summaryFrom, setSummaryFrom] = useState(() => `${tashkentMonthKey()}-01`);
-  const [summaryTo, setSummaryTo] = useState(localDateString);
+  const [summaryFrom, setSummaryFrom] = useState(() => presetRange('this-month').from);
+  const [summaryTo, setSummaryTo] = useState(tradingDayKey);
   // Monthly drill-down: user clicks a day row → fetch the FULL daily report
   // for that date (the per-day rows in MonthlyReport are intentionally slim).
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
@@ -571,8 +549,8 @@ export function ReportsPage() {
     });
   };
 
-  const todayKey = tashkentDayKey();
-  const yesterdayKey = tashkentPreset('yesterday').from;
+  const todayKey = tradingDayKey();
+  const yesterdayKey = presetRange('yesterday').from;
 
   return (
     <Screen
@@ -646,7 +624,7 @@ export function ReportsPage() {
           ) : (
             <div className="flex flex-wrap gap-seam">
               {SUMMARY_PRESETS.map((p) => {
-                const preset = tashkentPreset(p.key);
+                const preset = presetRange(p.key);
                 const active = preset.from === summaryFrom && preset.to === summaryTo;
                 return (
                   <Button

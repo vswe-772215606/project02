@@ -375,7 +375,7 @@ describe('D1 — Nasiya', () => {
     const live = liveOutstanding(list);
     const open = await env.prisma.debt.findMany({ where: { writtenOffAt: null }, include: { repayments: true } });
     const rebuilt = open.reduce((s, d) => s + n(d.originalAmount) - sum(d.repayments, (x) => x.amount), 0);
-    const { start, end } = env.svc.time.localDayRangeFor(D1);
+    const { start, end } = env.svc.time.tradingDayRange(D1);
     const rows = await env.prisma.debtRepayment.findMany({ where: { paidAt: { gte: start, lt: end } } });
 
     expect.soft(figures(l), 'D1 ledger').toEqual({
@@ -522,7 +522,7 @@ describe('D2 — the day after', () => {
   it('D2 as it ends: the ledger, the admin page and the rows agree', async () => {
     const l = await ledger(D2);
     const admin = await w.admin.get(`/api/finance/daily?date=${D2}`);
-    const { start, end } = env.svc.time.localDayRangeFor(D2);
+    const { start, end } = env.svc.time.tradingDayRange(D2);
     const rows = await env.prisma.debtRepayment.findMany({ where: { paidAt: { gte: start, lt: end } } });
     const live = liveOutstanding(await w.admin.get('/api/debts'));
     const f = figures(l);
@@ -713,7 +713,7 @@ describe('Close', () => {
     for (const day of [D1, D2, D3, D4]) {
       const l = await ledger(day);
       const admin = await w.admin.get(`/api/finance/daily?date=${day}`);
-      const { start, end } = env.svc.time.localDayRangeFor(day);
+      const { start, end } = env.svc.time.tradingDayRange(day);
       const repayments = await env.prisma.debtRepayment.findMany({ where: { paidAt: { gte: start, lt: end } } });
       const returns = await env.prisma.expenseReturn.findMany({ where: { receivedAt: { gte: start, lt: end } } });
       expect.soft(admin.ledger, `${day}: GET /api/finance/daily .ledger == dailyLedger`).toEqual(json(l));

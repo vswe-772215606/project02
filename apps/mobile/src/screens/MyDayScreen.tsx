@@ -28,8 +28,15 @@ function dayKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Today's trading day (money rules D11): 00:00-05:00 Tashkent still belongs
+ * to the evening before. Tashkent is UTC+5 all year and the day starts at
+ * 05:00 there, which is 00:00 UTC — so the trading day is the UTC date, on a
+ * phone set to any time zone. The server's `tradingDayOf` pins this identity
+ * in `apps/master/src/main/server/lib/time.test.ts`.
+ */
 function todayLocalKey(): string {
-  return dayKey(new Date());
+  return new Date().toISOString().slice(0, 10);
 }
 
 function parseKey(key: string): Date {

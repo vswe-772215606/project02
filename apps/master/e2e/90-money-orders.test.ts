@@ -754,7 +754,7 @@ describe('7. Bekor qilish', () => {
   });
 
   it("from SENT with a reason: CANCELED, both counted dishes back, the day's money and closed list unchanged", async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const id = await sentOrder(w.w1, [[w.items.osh, 2], [w.items.somsa, 2]]); // 90 000 + 16 000 = 106 000
     const osh0 = await itemState(env, w.items.osh);
     const somsa0 = await itemState(env, w.items.somsa);
@@ -827,7 +827,7 @@ describe("10. Pul shakli — whole so'm as JSON numbers on the wire", () => {
   });
 
   it("GET /api/orders?status=CLOSED&date=today rows: every money field is a whole-number JSON number", async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const rows = await w.admin.get(`/api/orders?status=CLOSED&date=${day}`);
     const row = rows.find((x: any) => x.id === debtOrderId);
     expect(row, 'the Naqd + Nasiya bill is in the closed list').toBeTruthy();

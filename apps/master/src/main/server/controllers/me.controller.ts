@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { localDaySchema } from '../lib/local-day';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
-import { localDayKey, localDayRangeFor, parseLocalDay } from '../lib/time';
+import { tradingDayOf, tradingDayRange, tradingDayStart } from '../lib/time';
 
 const todayStatsQuery = z.object({
   date: localDaySchema.optional(),
@@ -23,8 +23,8 @@ export const meController = {
   async todayStats(req: Request, res: Response, next: NextFunction) {
     try {
       const { date } = todayStatsQuery.parse(req.query);
-      const dayKey = date ?? localDayKey();
-      const { start: dayStart, end: dayEnd } = localDayRangeFor(dayKey);
+      const dayKey = date ?? tradingDayOf();
+      const { start: dayStart, end: dayEnd } = tradingDayRange(dayKey);
 
       const userId = req.user!.id;
 
@@ -90,10 +90,10 @@ export const meController = {
   async rangeStats(req: Request, res: Response, next: NextFunction) {
     try {
       const { from, to } = rangeStatsQuery.parse(req.query);
-      const dayStart = parseLocalDay(from);
+      const dayStart = tradingDayStart(from);
       // Range is half-open [dayStart, rangeEnd) where rangeEnd = start of the
       // day AFTER `to` — so `to` itself is included.
-      const rangeEnd = localDayRangeFor(to).end;
+      const rangeEnd = tradingDayRange(to).end;
 
       if (rangeEnd <= dayStart) {
         res.status(400).json({ error: { code: 'INVALID_RANGE', message: 'to must be >= from' } });
@@ -125,7 +125,7 @@ export const meController = {
 
       for (const o of closedOrders) {
         if (!o.closedAt) continue;
-        const key = localDayKey(o.closedAt);
+        const key = tradingDayOf(o.closedAt);
         const b = buckets.get(key) ?? { ordersClosed: 0, serviceEarned: new Prisma.Decimal(0) };
         b.ordersClosed += 1;
         b.serviceEarned = b.serviceEarned.plus(o.serviceChargeSnapshot ?? new Prisma.Decimal(0));
@@ -133,12 +133,12 @@ export const meController = {
       }
 
       const days: Array<{ date: string; ordersClosed: number; serviceEarned: string }> = [];
-      // Walk the [dayStart, rangeEnd) window one Tashkent day at a time. Adding
-      // 24h to a Tashkent-anchored midnight gives the next Tashkent midnight
-      // (no DST in Tashkent, so this is exact).
+      // Walk the [dayStart, rangeEnd) window one trading day at a time. Adding
+      // 24h to a trading-day start (05:00) gives the next one (no DST in
+      // Tashkent, so this is exact).
       const MS_PER_DAY = 86_400_000;
       for (let cursor = dayStart; cursor < rangeEnd; cursor = new Date(cursor.getTime() + MS_PER_DAY)) {
-        const key = localDayKey(cursor);
+        const key = tradingDayOf(cursor);
         const b = buckets.get(key);
         days.push({
           date: key,
