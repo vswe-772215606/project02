@@ -640,3 +640,52 @@ describe('Mahsulot xaridi block', () => {
     expect([fp.total, fp.naqd, fp.karta]).toEqual(['0', '0', '0']);
   });
 });
+
+// Each avans row carries `counted`, the server's share of the Avans block total; the block total is their sum.
+// Day D9 holds (hand computed): A1 given 40 000 (counts 40 000); A2 given 25 000 and undone the same day (0: the
+// row and its undo fold into one cancelled row); A3 given 30 000, undone on D10 by an old database row (viewed on its
+// own day it counts in full, 30 000); A4 given on D8 and undone on D9, an old cross-day undo row (counts 0 on D9).
+// 40 000 + 0 + 30 000 + 0 = 70 000. The API refuses a cross-day undo, so A3's and A4's undo rows are inserted as an old
+// database holds them.
+describe('Avans block rows carry counted', () => {
+  const D8 = '2026-10-08';
+  const D9 = '2026-10-09';
+  const D10 = '2026-10-10';
+
+  it('the rows add up to the block total on a day with every kind of avans row', async () => {
+    const user = await env.prisma.user.findFirstOrThrow();
+    const give = async (reason: string, amount: number) => (await w.admin.post('/api/expenses', { amount, reason, repayable: true })).id as string;
+    const undoRow = async (id: string, day: string) => {
+      const original = await env.prisma.expense.findUniqueOrThrow({ where: { id } });
+      await env.prisma.expense.update({ where: { id }, data: { status: 'REVERSED' } });
+      return env.prisma.expense.create({
+        data: {
+          categoryId: original.categoryId, amount: original.amount, reason: `REVERSAL: ${original.reason}`, note: 'Eski yozuv',
+          occurredAt: at(`${day}T10:00`), status: 'REVERSAL', paymentMethod: original.paymentMethod,
+          reversedExpenseId: original.id, createdById: user.id,
+        },
+      });
+    };
+    setClock(at(`${D8}T10:00`));
+    await w.relogin();
+    const a4 = await give('Avans A4', 15000);
+    setClock(at(`${D9}T10:00`));
+    await w.relogin();
+    const a1 = await give('Avans A1', 40000);
+    const a2 = await give('Avans A2', 25000);
+    expect((await w.admin.call('POST', `/api/expenses/${a2}/reverse`, { note: 'Xato yozildi' })).status).toBe(200);
+    const a3 = await give('Avans A3', 30000);
+    await undoRow(a3, D10);
+    const a4Undo = await undoRow(a4, D9);
+
+    const day = await w.admin.get(`/api/finance/daily?date=${D9}`);
+    const rows = day.operatingExpenses.filter((r: any) => r.isAvans);
+    const counted = (id: string) => rows.find((r: any) => r.id === id)?.counted;
+    expect({ a1: counted(a1), a2: counted(a2), a3: counted(a3), a4Undo: counted(a4Undo.id) }).toEqual({ a1: '40000', a2: '0', a3: '30000', a4Undo: '0' });
+    expect(rows.reduce((sum: number, r: any) => sum + n(r.counted), 0)).toBe(70000);
+    expect(day.avansTotal).toBe('70000');
+    // Ordinary expenses carry no avans share.
+    expect(day.operatingExpenses.filter((r: any) => !r.isAvans).every((r: any) => r.counted === null)).toBe(true);
+  });
+});
+

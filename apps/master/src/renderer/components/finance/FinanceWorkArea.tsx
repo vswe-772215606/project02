@@ -266,7 +266,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
             <span className="text-right">Summa</span>
           </RowHeader>
           {xarajat.avansRows.map((a) => {
-            const chip = a.status === 'CANCELLED' ? CANCELLED_CHIP : a.status === 'UNDONE_LATER' ? UNDONE_LATER_CHIP : REPAY_CHIP[a.status];
+            const chip = a.status === 'CANCELLED' ? CANCELLED_CHIP : a.status === 'UNDONE_LATER' ? UNDONE_LATER_CHIP : a.status === 'EARLIER_DAY_UNDO' ? null : REPAY_CHIP[a.status];
             return (
               <Row key={a.id} columns={EXPENSE_COLUMNS}>
                 <span className="min-w-0 truncate">
@@ -274,6 +274,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
                   <RowSub>
                     {formatDateTime(a.occurredAt)} · {a.categoryName}
                   </RowSub>
+                  {a.status === 'EARLIER_DAY_UNDO' ? <RowSub>Oldingi kun yozuvi bekor qilingan</RowSub> : null}
                 </span>
                 <span className="flex items-center gap-1.5">
                   {a.paymentMethod === 'CARD' ? <Chip tone="inert">Karta</Chip> : null}
