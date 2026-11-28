@@ -522,8 +522,8 @@ fixed four — see §13)
    transaction, so an edit can land after the claim, on a bill that has just closed: its stock
    taken, its price in no total (PRD 14 §2; not tested). **Fix (slice 2):** claim line edits the
    way transitions are claimed, and have confirm compute totals and check payments from a re-read
-   inside its transaction, after the claim (`computeTotals`' `discountRepo.findById` then needs
-   `tx`).
+   inside its transaction, after the claim (since P7 `computeTotals` reads nothing outside the
+   order, so it needs no `tx`).
 2. **Ad-hoc discount bypasses the settings cap.** **Closed by decision (money rules D3),
    `feat/money-rules` P7.** There is no cap to bypass: the presets and `max_discount_amount` are
    deleted, and every discount carries a mandatory reason. Remove this entry at the next
