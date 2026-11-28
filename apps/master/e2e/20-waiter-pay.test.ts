@@ -186,7 +186,7 @@ describe('Waiter pay', () => {
       expect(amount(msg, 'Chiqim'), name).toBe(total);
       // /bugun and /oylik show payouts as their own marked line, never a lone bullet under Chiqim or Naqd.
       if (name !== 'umumiy') {
-        expect(msg, name).toContain("so'm (Chiqim ichida)");
+        expect(msg, name).toContain("so'm (Chiqim tarkibida)");
         expect(msg, name).not.toContain('• Ofitsiantlarga berildi');
       }
     }

@@ -100,10 +100,11 @@ export type XarajatRow = {
 /**
  * An avans row at what it counts in the block: its full amount (Chiqim), or 0 when it was undone the same day (`CANCELLED`).
  * An avans undone on a LATER day still counts in full here (the cash left today): `UNDONE_LATER`, not struck through.
+ * The undo of an EARLIER day's avans (old databases hold such rows) counts 0: `EARLIER_DAY_UNDO`, not struck either.
  */
 export type AvansRow = {
   id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
-  amount: string; status: XarajatExpense['repayStatus'] | 'CANCELLED' | 'UNDONE_LATER';
+  amount: string; status: XarajatExpense['repayStatus'] | 'CANCELLED' | 'UNDONE_LATER' | 'EARLIER_DAY_UNDO';
 };
 
 /**
@@ -133,11 +134,12 @@ export function xarajatSection(data: {
     const base = { id: e.id, reason: e.reason, occurredAt: e.occurredAt, categoryName: e.categoryName, paymentMethod: e.paymentMethod };
     if (e.isAvans) {
       if (foldedUndo.has(e.id)) continue;
-      // Undone avans: `CANCELLED`. It counts in the block only when its undo is on a later day (the money did leave today).
-      const cancelled = e.status !== 'ACTIVE';
-      const counts = e.status === 'ACTIVE' || (e.status === 'REVERSED' && !undoneToday.has(e.id));
-      // The row shows what it counts: an avans undone the same day (or an undo row) is 0, like a cancelled expense row.
-      avansRows.push({ ...base, amount: counts ? e.amount : '0', status: !cancelled ? e.repayStatus : counts ? 'UNDONE_LATER' : 'CANCELLED' });
+      // Each avans row shows the `counted` the server sent (the rows add up to `avansTotal`); the status only names it:
+      // an undo row of an earlier day, an avans undone the same day (CANCELLED), or undone on a later day.
+      const status: AvansRow['status'] = e.status === 'REVERSAL' ? 'EARLIER_DAY_UNDO'
+        : e.status === 'ACTIVE' ? e.repayStatus
+        : undoneToday.has(e.id) ? 'CANCELLED' : 'UNDONE_LATER';
+      avansRows.push({ ...base, amount: e.counted ?? '0', status });
       continue;
     }
     if (undoneToday.has(e.id)) rows.push({ ...base, amount: '0', cancelled: true });

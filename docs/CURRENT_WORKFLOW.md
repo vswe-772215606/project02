@@ -7,6 +7,12 @@ one renumbered cross-reference in §7. Line numbers in those sections point at t
 §11 and §13; the `order.service.ts` line numbers in §2, §4 and §10 point at that branch.
 **Updated 2026-11-28** for the trading day (money rules D11, P2, built on `feat/money-rules-build-p2`):
 §4, §5, §9, §10 and §13.
+**Updated 2026-11-29** for the money ledger (P3, built on `feat/money-rules-build`): §3, §5, §6, §9,
+§10–§13. The printed bill of P3 Task 12 (`receipt.exe`) is not built; §10 says so.
+**Updated 2026-11-29** for the expenses package (P4, built on `feat/money-rules-build`): §4, §5, §6,
+§9, §12 and §13.
+**Updated 2026-11-29** for waiter payouts and write-offs (P6, built on `feat/money-rules-build`): §5,
+§6, §11 and §13.
 **Method:** every claim below was read from source, not from other docs. Where this file
 disagrees with `docs/agent-plans/00-shared/decisions.md`, **this file is right** — see §12.
 **Update when:** any behaviour here changes. Code is the truth; if you change code, change this.
@@ -187,9 +193,9 @@ correct, not a bug, and nasiya is what settles the remainder.
 
 | Role | Surface | Can do |
 |---|---|---|
-| **OWNER** | master admin UI + Telegram | Everything. Only role that can reach `/api/reports/*`. Receives daily Telegram summary. |
-| **ADMIN** | master admin UI | Menu/tables/users/stock (Ombor), confirm+pay, cancel, expenses, debts, audit read. Per `decisions.md` must NOT see profit — but see §11 defect #5. |
-| **WAITER** | mobile or order app | PIN login, create/edit/send orders, transfer own orders, cancel own orders. |
+| **OWNER** | master admin UI + Telegram | Everything. Receives daily Telegram summary. |
+| **ADMIN** | master admin UI | Menu/tables/users/stock (Ombor), confirm+pay, cancel, expenses, debts, audit read, **Hisobot and profit** (money rules D18, D22). |
+| **WAITER** | mobile or order app | PIN login, create/edit/send orders, transfer own orders, cancel own orders. Never receives tan narx or food cost: order lines go out through `toClientLine` (`lib/client-order-line.ts`). |
 
 Role gating is server-side via `requireRole` on every router. The admin UI's 17 React routes are
 **not** individually role-gated — only the sidebar filters by role (`Sidebar.tsx:144`). URL-hash
@@ -215,17 +221,24 @@ longer locked to their creation mode.
 | Mode | `kind` | `counted` | Behaviour |
 |---|---|---|---|
 | `SERVICE` | SERVICE | ignored | never counted, never costed, excluded from subtotal |
-| `COUNTED` | FOOD | `true` | `stockCount` gates availability; optional `costPrice` |
-| `UNCOUNTED` | FOOD | `false` | never runs out (choy); optional `costPrice` still books real COGS |
+| `COUNTED` | FOOD | `true` | `stockCount` gates availability; `costPrice` required on create and edit (D4) |
+| `UNCOUNTED` | FOOD | `false` | never runs out (choy); its `costPrice` (required, D4) books real COGS |
 
 ### `stockCount` / `costPrice` — independent
 
 - `stockCount` `NULL` = "sanoq kiritilmagan" (never counted) — **blocks the sale exactly like 0**.
   SQL `NULL >= n` is not-true, so the atomic decrement guard rejects it for free
   (`menuRepo.decrementStockAtomic`, `menu.repo.ts:117-122`).
-- `costPrice` `NULL` → the sale still goes through, books **0 COGS**, admin UI shows "tan narxi
-  kiritilmagan". An uncounted item with a cost books real COGS — fixes the old UNTRACKED "100%
-  margin" bug (audit `M-64`).
+- **A FOOD dish cannot be saved without a tan narx** (money rules D4, `lib/cost-rule.ts`,
+  `menu.service.ts`): create answers 400 "Taomning tan narxini kiriting" without one, and so does any
+  edit of a dish that still has none, except switching it active or inactive. Menyu's form has the
+  field. SERVICE items never carry one.
+- Dishes that already have `costPrice` `NULL` (legacy rows) keep trading: the sale goes through,
+  books **0 COGS**, Sanoq, Keldi and the on/off switch work. They are listed by
+  `GET /api/stock/missing-cost`, counted as `missingCostCount` on `/api/finance/daily`, shown with a
+  `Tan narxsiz` chip in Ombor, and the day's profit reads too high by their food cost until a tan
+  narx is entered (Kunlik moliya says so). An uncounted item with a cost books real COGS — fixes the
+  old UNTRACKED "100% margin" bug (audit `M-64`).
 - Counts are whole numbers. Combos decrement each component's own count by its component quantity
   (`order.service.ts:393-397`).
 
@@ -262,7 +275,9 @@ already marked `isCanceled` keeps its snapshot (already excluded from every repo
 - **Keldi** (`restock`) `{ qty, paidUzs?, setCostFromPaid?, note? }` — `stockCount += qty`.
   Optional `paidUzs` creates an excluded `Mahsulot xaridi` `Expense` (reason `Keldi: {name}`)
   linked via `StockEntry.expenseId`, deriving `unitCost = paidUzs ÷ qty`; `setCostFromPaid` also
-  writes `costPrice = unitCost`.
+  writes `costPrice = unitCost`. The entry records `costPriceBefore` and `costPriceSet` (whether this
+  Keldi wrote the tan narx; migration `20261004100000_stock_entry_cost_before`), and a paid Keldi
+  raises the large-expense alert like any expense.
 - **Sanoq** (`count`) `{ countedQty, note? }` — sets `stockCount` **absolutely**, not additive.
   The only stock correction mechanism.
 
@@ -283,9 +298,15 @@ or not portions went back. Migration `20261002130000_order_line_counted_qty` add
 before its item's latest Sanoq gets `countedQty = quantity`. Closed and cancelled lines keep 0. The
 backfill is approximate, and only for bills open at the moment of the upgrade.
 
-**Corrections:** a wrong count → another Sanoq (overwrites). A wrong restock's *money* → the
-ordinary same-trading-day `Expense` reverse (`expense.service.ts:405+`) — unwinds cash/expense only, does
-**not** touch `stockCount`; a wrong *quantity* needs its own Sanoq. §5's
+**Corrections:** a wrong count → another Sanoq (overwrites). A wrong restock → undo the Keldi payment
+(`POST /api/expenses/:id/reverse`, §5): the undo takes back the delivered portions
+(`stockService.undoKeldiPayment`, `lib/keldi-undo.ts`) — not when a Sanoq was taken after the Keldi
+(the count already says what is on the shelf), and never below 0 — and puts back the tan narx the
+Keldi replaced, but only if that Keldi set it, nobody has changed it since, and no later Keldi that
+is still standing set it (a later Keldi that was itself undone does not count; undo B then A returns
+the original). An old Keldi row from before this build has `costPriceSet` false and leaves the tan
+narx alone. The undo is not same-day only any more; a Keldi of a past day is undone as a correction
+(§5). A wrong quantity beyond that needs its own Sanoq. §5's
 `dailyLedger.outflow.ingredientPurchases` sources these from `StockEntry` now — same formula,
 different query.
 
@@ -297,9 +318,11 @@ unchanged from before the refactor.
 
 ### Ombor (`/ombor`, ADMIN+OWNER) replaces Ingredients/Purchases/Recipes
 
-One list of counted `FOOD` items — count ("—" at NULL, red badge at 0), tan narx or
-"kiritilmagan", last entry date — with **+ Keldi** / **Sanoq** row actions and a per-item entry
-history drawer.
+One list of counted `FOOD` items — count ("—" at NULL, red badge at 0), tan narx or the
+`Tan narxsiz` chip, last entry date — with **+ Keldi** / **Sanoq** row actions and a per-item entry
+history drawer. A `Tan narxsiz` filter and panel (`MissingCostList.tsx`, from
+`GET /api/stock/missing-cost`) lists the dishes that still need a tan narx; Kunlik moliya links to it
+while any remain.
 
 ### What's still in the schema but dead
 
@@ -328,29 +351,112 @@ trading-day key and the default "today" is `tradingDayOf(now)`; the helpers are 
 `clockToTradingMinutes`, and the old calendar-day helpers are deleted. The renderer has the same
 rule in `renderer/lib/trading-day.ts` and the waiter app in `MyDayScreen`.
 
-Canonical formulas live in `reports.service.ts → dailyLedger` (13 parallel queries, all half-open
+Canonical formulas live in `reports.service.ts → dailyLedger` (parallel queries, all half-open
 trading-day windows). Read those fields; do not recompute.
 
 ```
 netSales       = Σ subtotalSnapshot − Σ discountAmountSnapshot        (CLOSED orders, by closedAt)
 cogs           = Σ OrderLine.cogsSnapshot                             (CLOSED orders only)
 operating      = expenses EXCLUDING seed-cat-ingredients              (already counted via COGS)
+                 + write-off losses booked on the day (avans and nasiya, money rules D14)
 profit         = netSales − cogs − operating
 realCashIn     = orderCash + orderCard + debtRepaidCash + debtRepaidCard + expenseReturns
-cashOut        = expenseGross − sameDayReversal                       ← NOT expenseNet
-drawerMovement = realCashIn − cashOut
+cashOut        = expenseGross − sameDayReversal + waiterPayouts      ← NOT expenseNet
+drawerMovement = realCashIn − cashOut                                 (card included; see "Kassa" below)
 ```
+
+**The words (money rules D17), one meaning each.** `dayMoney` (`lib/day-money.ts`) works them out once
+from the ledger's sums and the result is exposed as `money` on `dailyLedger`, on `monthly` (each row
+and `totals.money`), on `summary` and on `/api/finance/daily`. Screens, Telegram, the PDF and Excel
+read it; no arithmetic on money happens outside the server, and the rows a block shows add up to the
+total it shows.
+
+| Word | Means | Field |
+|---|---|---|
+| Sotuv | Food after Chegirma; never Xizmat haqi | `money.sotuv` |
+| Xizmat haqi | The waiters' money, its own line | `money.xizmatHaqi` |
+| Kirim | All money received, split Naqd / Karta | `money.kirim.{naqd,karta,jami}` |
+| Chiqim | All money paid out: expenses, Mahsulot xaridi, Keldi, avans given, waiter payouts | `money.chiqim.{naqd,karta,jami}` |
+| Tan narx | Food cost of what was sold | `money.tanNarx` |
+| Xarajat | What reduces profit: operating expenses and write-off losses | `money.xarajat` |
+| Kassa | Naqd Kirim − naqd Chiqim: the drawer, **cash only** | `money.kassa` |
+| Foyda | Sotuv − Tan narx − Xarajat | `money.foyda` |
+
+Notes that keep these honest:
+
+- **Kassa is cash only.** Karta money and nasiya are never in it; the card figure is `kirim.karta`.
+  `cashflow.drawerMovement` (card included) is still in the DTO for the smokes and nothing shows it.
+  Xizmat haqi paid in cash stays inside Kassa until a waiter payout is recorded (payouts are naqd
+  Chiqim, never Xarajat, §5 "Waiter pay").
+- **`money.tanNarx` is the residual that keeps `money.foyda` equal to the ledger's profit** (a day's
+  food cost can end in .5, and `cogsForProfit` makes the three terms add to the rounded profit), so it
+  can sit 1 so'm below `pnl.cogs` on such a day.
+- A per-dish or per-category margin (revenue − cost) is **Ustama**, never Foyda; the dish table's
+  gross column is **Ovqat jami** (it is before Chegirma, so it does not equal Sotuv).
+- Hisobot's range (`summary.money`), month and days agree with each other: the range's Naqd/Karta
+  Chiqim split and its category list use the same-trading-day reversal rule as the days and the month
+  (`lib/reversal-day.ts`); the older `cash.*` range figures keep their range-wide rule, so on a range
+  holding a cross-day undo `cash.totalOut` can differ from `money.chiqim.jami`. Read `money`.
+
+**`Expense.paymentMethod`** (`CASH` | `CARD`, default CASH; migration
+`20261003100000_expense_payment_method`, one added column). The expense form has a Naqd/Karta toggle
+preset to Naqd. A Karta expense reduces profit and Chiqim but not Kassa. An undo's REVERSAL row copies
+its original's method; a paid Keldi books Naqd; an avans return is always naqd Kirim. Nasiya is never
+a method for an expense.
 
 **The cash-drawer rule.** Always use `cashOut` (same-day-reversal aware), never `expenseNet`.
 A purchase from an earlier trading day deleted today writes a REVERSAL stamped today, but its cash
 left the drawer on an earlier day; subtracting it from today inflates the drawer. `sameDayReversal` only counts
-REVERSALs whose original falls in the same window. This was a real production bug — see
-`docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md`.
+REVERSALs whose original falls in the same window (`lib/reversal-day.ts`, the one rule the days, the
+month and the range's `money` all ask). This was a real production bug — see
+`docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md`. A new undo is stamped on its original's own moment, so it
+nets on the original's day; REVERSAL rows an older build stamped on the day of the undo still count 0
+on the undo's day.
 
 P&L and cash flow are **separate** and were correct — don't "fix" one using the other.
 
 Expenses: `ACTIVE → REVERSED` plus a mirror `REVERSAL` row. Repayable expenses (avans, zalog) sit
-in `pendingRepayable` until returned or written off. Debts are created only from a CLOSED order
+in `pendingRepayable` until returned or written off. An avans written off books its loss on its
+**write-off day**, not the day it was given; an undone avans counts for nothing; a return on an
+avans that was written off, or undone, answers in Uzbek and writes nothing. An avans return is booked when it is recorded:
+the server stamps its time, and the endpoint takes no `receivedAt`.
+
+**Where an expense may be written, and Mahsulot xaridi** (money rules D13, D15, D23;
+`lib/expense-day.ts`, `expense.service.ts`). `POST /api/expenses` takes `kind`
+(`OPERATING` | `FOOD_PURCHASE`; `FOOD_PURCHASE` files it under the ingredient category, **Mahsulot
+xaridi**) or a `categoryId`, `paymentMethod` and `occurredAt`; a `kind` that contradicts the category
+answers 400. Mahsulot xaridi is **Chiqim, not Xarajat**: it leaves the till and never reaches profit,
+because the food reaches it through tan narx when sold; it is never repayable. Which day an entry may
+go to:
+
+- today's trading day (including 00:00–05:00, §5 above): an ordinary entry;
+- a later day: 400 `FUTURE_DAY`, nothing written;
+- an earlier trading day (`isClosedDay`: every trading day before today's): 409
+  `PAST_DAY_NEEDS_CORRECTION` unless the body carries `correction: true`. With it the entry is a
+  **correction**, however far back (D23), written to the day the cash left (the form stamps noon
+  Tashkent of the chosen day) through `dayCorrectionService.apply`.
+
+**Correcting a past day** (`services/day-correction.service.ts`). A change to a past trading day is
+made only through `dayCorrectionService.apply`: it refuses a day that is not past, serialises
+corrections, reads the day's profit before, runs the change and its own `DAY_CORRECTED` audit row in
+**one transaction** (a failed write leaves neither), reads the profit after outside it (the master
+has one SQLite connection) and messages the owner after the commit with what changed, who, and
+Foyda before and after. If the after-read fails the change stays saved, the call still resolves and
+its `after` falls back to `before`: never decide money on the returned figures. A correction that
+leaves profit alone (an avans, a Mahsulot xaridi) still writes the row and sends the message. Every
+write passed to `apply` writes its own audit row inside the transaction.
+
+**Undoing an expense** (`POST /api/expenses/:id/reverse`, body `note` and optionally `correction`).
+The undo **claims the expense first, inside its transaction** (`expenseRepo.markReversedIfActive`),
+so two undos at the same moment write one REVERSAL row and one Keldi take-back and the loser answers
+409 `EXPENSE_ALREADY_REVERSED`. The REVERSAL copies the original's `paymentMethod` and is stamped on
+the original's moment. An undo for a past day needs `correction: true` and is a correction like an
+entry; a paid Keldi's undo also takes back its portions and tan narx (§4). The old rule that an
+undo was same-day only (`EXPENSE_REVERSAL_SAME_DAY_ONLY`) is gone.
+
+No money endpoint accepts a client-sent time that decides a ledger day except the expense date
+(`occurredAt`), which the rule above guards: a debt repayment's `paidAt` and an avans return's
+`receivedAt` were removed and the server stamps them. Debts are created only from a CLOSED order
 with a DEBT payment leg (one per bill); repayments are append-only and belong to the trading day received.
 
 **Debt repayment and write-off** (PRD 14 G2, `debt.service.ts`, `debt.repo.ts`). A repayment is one
@@ -360,16 +466,49 @@ at the same moment both count and together can never overpay; the loser answers 
 one included** (money rules D14). A write-off re-reads the debt inside its transaction, refuses
 unless it is OPEN or PARTIAL, records the balance it finds there and claims the status
 conditionally (`writeOffIfOpen`); the loser of two simultaneous write-offs answers
-`DEBT_ALREADY_WRITTEN_OFF`.
+`DEBT_ALREADY_WRITTEN_OFF`. `writtenOffAt` is stamped inside that transaction, and a debt is written
+off once.
 
-Reports are OWNER-only (`/api/reports/*`). `/api/finance/daily` is the ADMIN-safe daily view — but
-see §11 defect #5.
+**A written-off debt stays WRITTEN_OFF until it is paid in full; its loss is what is still unpaid**
+(D14, D24). There is no `Debt.writtenOffAmount` column: the figure is derived from the debt and its
+repayments (`writtenOffAmountOf`). The write-off day's Xarajat carries the loss as it stands now.
+A payment on a debt written off on an earlier trading day is Kirim on its own day, never that day's
+profit, and the write-off day's loss shrinks by it: that change to a past day is a correction
+(`dayCorrectionService.apply`, §5: a `DAY_CORRECTED` row, the owner is messaged), recorded by the
+payment's transaction. A payment on the write-off's own day is no correction. Paying the rest takes
+the loss to 0 and the debt to PAID. The write-off day's NASIYA row in Hisobot keeps its as-of-day
+figure (the amount written off then, so the row still adds up) and, when a later payment reduced the
+loss, shows a `zarar hozir: …` line with the loss now; a fully repaid write-off stays listed on its
+day with `zarar hozir: 0`. Qarz qoldig'i leaves the debt out and Qarzlar' open balances still add up
+to it. The repayment endpoint takes no `paidAt`: the payment is booked when it is recorded.
+
+**Waiter pay** (money rules D16, D25; `waiter-pay.service.ts`, `WaiterPayout`, migration
+`20261004110000_waiter_payouts_and_write_offs`). Xizmat haqi is the waiters' money, not revenue. Maoshlar
+leads with each waiter's month: **Ishlagan** (Xizmat haqi of the month's closed bills), **Berilgan**
+(the month's payouts) and **Qoldiq**, which counts earnings and payouts from the same start
+(`waiter_pay_since`, a trading-day key; the migration sets it to the 1st of the month the upgrade runs
+in, earlier months count as paid, and there is no screen for it; an empty or malformed value falls back
+to the 1st of the current trading month with one logged warning). A payout is
+`POST /api/finance/waiter-payouts` (`waiterId`, whole so'm, not zero, only to a WAITER, optional
+note); a **negative amount is cash taken back**. It is stamped when it is recorded, audited
+(`WAITER_PAYOUT_RECORDED`) and is **naqd Chiqim on its trading day, never Xarajat** and never profit:
+it joins `cashOut` and `money.chiqim.naqd` on the day, the month and the range, so Kassa falls and
+Foyda does not, and a 03:00 payout on the 1st belongs to the month before. Until it is recorded, a
+cash Xizmat haqi stays inside Kassa. The Maoshlar pay form works only from the current month's view
+(a past month shows a note and a button to the current one). Chiqimlar' Chiqim tile is the ledger's
+`money.chiqim` and lists the day's payouts read-only, while the expense totals stay expense-only;
+every breakdown of Chiqim carries `Ofitsiantlarga berildi` as its own line so the parts add up
+(Kunlik moliya: Mahsulot xaridi + Ofitsiantlarga berildi + Boshqa = Chiqim naqd). A waiter can
+neither read nor record payouts.
+
+`/api/reports/*` and `/api/finance/daily` are ADMIN + OWNER (money rules D18, D22); both carry
+`money`. A waiter reaches neither, and no order payload carries tan narx (§3).
 
 ---
 
 ## 6. API surface
 
-69 endpoints across 17 routers (`server/app.ts`). Middleware order: `cors()` (open) →
+67 endpoints across 16 routers (`server/app.ts`; counted on this branch, which has no `/api/discounts`). Middleware order: `cors()` (open) →
 `cookieParser` → `express.json({limit:'1mb'})` → routers → `errorHandler`.
 
 | Mount | Auth | Roles |
@@ -379,14 +518,22 @@ see §11 defect #5.
 | `/api/menu` | yes | reads **all roles**, writes ADMIN+OWNER |
 | `/api/orders` | yes | see table in §2; `confirm` / `reprint-bill` ADMIN+OWNER |
 | `/api/tables`, `/api/me` | yes | reads all roles |
-| `/api/reports` | yes | **OWNER only** |
+| `/api/reports` | yes | ADMIN + OWNER |
 | `/api/finance`, `/api/audit` | yes | ADMIN + OWNER |
 | `/api/expenses`, `/expense-categories`, `/debts`, `/stock`, `/settings`, `/printers`, `/users` | yes | ADMIN + OWNER |
+
+New with the payouts package: `GET /api/finance/waiter-pay?month=YYYY-MM` (each waiter's month) and
+`POST /api/finance/waiter-payouts` (a payout, or cash taken back with a negative amount).
+
+New with the expenses package: `GET /api/stock/missing-cost` (the dishes with no tan narx, §4);
+`POST /api/expenses` also takes `kind`, `paymentMethod` and `correction`; `POST
+/api/expenses/:id/reverse` takes `correction`; the expense list rows carry `paymentMethod` and
+`isKeldi`, and `GET /api/finance/daily` carries `missingCostCount`, `foodPurchases` and `avansTotal`.
 
 `GET /api/menu/combos` carries each set's `price`: its dishes at their current prices × their
 quantities (`lib/combo-price.ts`), which is what `addCombo` bills; the picker shows it.
 
-Errors: throw `AppError` / `Errors.*` from `lib/errors.ts` (21 named codes). The central handler maps it
+Errors: throw `AppError` / `Errors.*` from `lib/errors.ts` (23 named codes, among them `PAST_DAY_NEEDS_CORRECTION`, `FUTURE_DAY` and `EXPENSE_ALREADY_REVERSED`). The central handler maps it
 to `{ error: { code, message, details } }`. A `ZodError` — a body that fails its schema — answers
 400 `VALIDATION` with the issues in `details` (PRD 14 G3); anything else that is not an `AppError`
 answers 500 `INTERNAL`.
@@ -415,7 +562,7 @@ clients re-fetch via REST and invalidate TanStack Query keys.
 
 `ingredient:stockChanged` is no longer emitted anywhere server-side (the room-nobody-joined defect
 it used to illustrate is fixed by `join('all')` above); `order`/`mobile` still register a handler
-for it, which is harmless dead code. See §11 defect #6 — `order:canceled` is what's still dead.
+for it, which is harmless dead code. See §11 defect #4 — `order:canceled` is what's still dead.
 
 ---
 
@@ -441,7 +588,7 @@ for it, which is harmless dead code. See §11 defect #6 — `order:canceled` is 
 - `POST /api/auth/login-pin` is also IP-rate-limited (`ipRateLimit` in `auth.routes.ts`: 30
   requests per address per minute); `POST /api/auth/login` is **not** (mitigated by account
   lockout). The limiter returns HTTP **409**, not 429, and its in-memory map never evicts.
-- ⚠ Reset-on-success is a hole (§11 #4): anyone holding one valid PIN can guess 4 times, log in
+- ⚠ Reset-on-success is a hole (§11 #3): anyone holding one valid PIN can guess 4 times, log in
   with their own PIN, and repeat without the device ever locking — with the 30-per-minute limit,
   24 guesses evaluated and 6 logins of its own per minute. If a reverse proxy or a `::` bind is
   ever added, set `trust proxy` deliberately, or every client shares one key and a floor-wide lock
@@ -509,8 +656,10 @@ turn at it, and no other write.
 **Telegram bot:** `/bugun /kecha /sana /oldin /hafta /oy /oylik /umumiy /excel /pdf /qarzlar
 /xarajatlar /omborxona /ofitsiantlar /yordam`, and their buttons, all count trading days (§5): at
 02:00 `/bugun` sends the evening's report headed with the day before's date. `/yordam` says so
-("Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi."). Plus five push alerts — large discount (with its
-reason and who gave it), debt sale, debt write-off, large expense, item stock-out (`alertService.itemStockOut`, fired from
+("Savdo kuni 05:00 da tugaydi: 00:00–05:00 dagi savdo oldingi kunga yoziladi."). Plus seven push alerts — large discount (with its
+reason and who gave it), debt sale, debt write-off, avans write-off, large expense (a paid Keldi
+raises it too), day correction (every correction of a past day, always sent: what, who, Foyda before
+and after) and item stock-out (`alertService.itemStockOut`, fired from
 `stock.service.ts` when a counted item's `stockCount` crosses to 0 — see §4). A request that fires
 an alert after its commit waits for it, at most 5 s per alert (`alertService.send`). The walkout
 alert is gone with the rest of the status (§11, §13). `/omborxona` arrives in numbered parts
@@ -567,10 +716,11 @@ workspace-root copies. Two RN copies → invariant-violation crash. Use `npx exp
 |---|---|
 | Stock didn't move on order | `services/stock.service.ts` (consume/restore), `order.service.ts:262-350` |
 | Bill total looks wrong | `services/billing.service.ts:54-130` |
+| The printed bill does not add up | `printer/receipt-builder.ts` `buildBillArgs` (unit-tested: Jami = the item rows, Jami − Chegirma = Umumiy) and `cpp/receipt.cpp`; the D19 layout (Ovqat jami, Xizmat haqi line, one line per leg) is **not built** (§13) |
 | Confirm rejected | `order.service.ts:826-863` (the fast path, before the transaction); a 409 means the bill was no longer SENT, at the fast-path check (`:827`) or at the claim (`:871`); a 400 `PAYMENT_MISMATCH` means the bill changed since the ticket loaded, at the fast path (`:862`) or again after the claim (`:892`) |
 | Keldi/Sanoq didn't update count or cost | `services/stock.service.ts` `restock`/`setCount` (`:150-300`), `stock.routes.ts` |
-| Cash drawer disagrees | `reports.service.ts` `dailyLedger.cashflow.cashOut` — and read §5 |
-| A canceled order didn't refresh another open screen | Expected — no listener, §11 defect #6 |
+| Cash drawer disagrees | `ledger.money.kassa` (`lib/day-money.ts`); Karta and nasiya are never in it — read §5 |
+| A canceled order didn't refresh another open screen | Expected — no listener, §11 defect #4 |
 | Print didn't fire | `services/print.service.ts`; check `admin_printer_name` setting |
 | A bill closed but no slip | The confirm answered `billPrinted: false`; `PrintJob` FAILED (no row if no printer is chosen); reprint from the ticket or `POST /api/orders/:id/reprint-bill` |
 | 500 with P2028 or P1008, or a request that hangs | One SQLite connection (§9): a `getPrisma()` call inside a `$transaction` |
@@ -584,48 +734,35 @@ workspace-root copies. Two RN copies → invariant-violation crash. Use `npx exp
 ## 11. Known defects (re-verified 2026-08-13 on `feat/count-based-inventory`, ranked; renumbered
 2026-08-14 after walkout removal, again the same day when the final branch review added a defect at
 the top, again 2026-08-15 when that defect was fixed and deleted, again 2026-10-01 when PRD 14
-fixed four, and again 2026-11-28 when money guards 2 fixed the line-edit race and the discount cap
-entry was retired — see §13)
+fixed four, again 2026-11-28 when money guards 2 fixed the line-edit race and the discount cap
+entry was retired, and again 2026-11-29 when the money ledger closed two and the payouts and
+write-offs package one — see §13)
 
-**Money-affecting**
-
-1. **A debt paid after its write-off shows differently on two screens.** A repayment on a
-   written-off debt is accepted (§5, D14) and turns it PARTIAL or PAID with `writtenOffAt` still
-   set. Qarzlar counts what is left of it (`debtRepo.sumOutstanding` sums OPEN and PARTIAL); the
-   ledger (`buildDebtLedger`) treats any debt written off before the day's end as WRITTEN_OFF with
-   nothing remaining, so Hisobot's Qarz qoldig'i says 0. `writtenOffAt` is also stamped before the
-   write-off's transaction (`debt.service.ts:243`). **Fix (slice 2, D14):** define how a recovered
-   written-off debt shows, and stamp `writtenOffAt` inside the transaction.
+**Money-affecting:** none open.
 
 **Correctness / data integrity**
 
-2. **`isAvailable` (the manual admin toggle) is never enforced server-side.** `order.service.ts`'s
+1. **`isAvailable` (the manual admin toggle) is never enforced server-side.** `order.service.ts`'s
    `addLine`/`addCombo` check only `isActive`; `Errors.ItemUnavailable` has zero throw sites — a
    waiter can add a line for an item an admin marked unavailable. This is distinct from stock
    exhaustion, which **is** enforced (`stockService.consume`'s CAS decrement throws `OutOfStock`
    at `stockCount` 0 or NULL — §4); `effectivelyAvailable` folds both into one client-facing flag,
    but only the stock half has a server-side guard behind it.
-3. **"One active order per table" is unenforced.** Migration `20260607041034` rebuilt the `Order`
+2. **"One active order per table" is unenforced.** Migration `20260607041034` rebuilt the `Order`
    table and recreated only the plain indexes — the partial unique index from migration 2 is gone.
    `createDraft` relies on a `P2002` that can no longer fire.
-4. **The PIN lock resets on a successful login** (§8). A device that holds one valid PIN can
+3. **The PIN lock resets on a successful login** (§8). A device that holds one valid PIN can
    guess 4 times, log in with it, and repeat without ever locking. **Fix, if Barkamol wants it:**
    keep misses across a success and let them expire some minutes after the last miss.
 
 **Contract / UX**
 
-5. **ADMIN can read owner-only profit.** `/api/finance/daily` is ADMIN+OWNER and returns
-   `pnl.profit` (`finance.service.ts:292-296`); the comment above it says the renderer hides it.
-   Client-side only — curl or devtools reads it off the wire. Violates `decisions.md`.
-6. **`order:canceled` has no listener in any client.** The `join('all')` fix (§7) means
+4. **`order:canceled` has no listener in any client.** The `join('all')` fix (§7) means
    `menu:changed`/`menu:itemAvailability` now reach every socket, and `ingredient:stockChanged`
    is simply gone (no longer emitted server-side — `order`/`mobile` still register a handler for
    it, harmless dead code, not a defect). `order:canceled` is what's left dead: no app
    subscribes, so canceling an order pushes no live refresh to other open screens.
-7. **Customer receipts don't add up** on any order with a service charge — the item list prints
-   SERVICE lines but the printed subtotal is FOOD-only, and there is no service-charge line
-   (`printer/receipt-builder.ts:44,56-77`).
-8. **Verified fixed 2026-08-14.** ~~A fully-comped order can never be closed~~ — the old citation
+5. **Verified fixed 2026-08-14.** ~~A fully-comped order can never be closed~~ — the old citation
     (`ConfirmModal.tsx:131`, `canSubmit` requiring `previewTotal > 0`) no longer exists; that
     component was deleted by the C1 renderer rebuild. The live gate is `OrderTicket.tsx:122`,
     `balanced = paid === due`, which is satisfied at `paid = due = 0` — a fully-discounted order
@@ -633,16 +770,16 @@ entry was retired — see §13)
     charge after a 100% food discount, which is correct (it is the waiter's pay, §2); nasiya
     settles that remainder, and as of 2026-08-15 the debtor picker makes nasiya reachable.
 
-9. **Menyu collapses the dish name to nothing.** The name column is the only flexible one; price,
+6. **Menyu collapses the dish name to nothing.** The name column is the only flexible one; price,
     stock and status hold fixed widths, so at the real viewport the list reads "Smoke p… 30 000" —
     price survives, identity does not. Its header also breaks: the search field clips mid-
     placeholder, a button wraps to a second row, and the page title falls out of alignment.
     Reported from site; Task 5 of the active plan.
-10. **Sozlamalar scrolls sideways.** The settings pane overflows its width by 29px against the one
+7. **Sozlamalar scrolls sideways.** The settings pane overflows its width by 29px against the one
     hard layout rule this product has, and the cost lands on the Yoqilgan/O'chirilgan toggles,
     whose labels are cut. The two-column grid needs to collapse. Also on that screen: the
     server address the operator asked to see is still absent (Task 8).
-11. **No `+ Naqd` on the confirm ticket.** The tender row offers `+ Karta` and `+ Nasiya`; once the
+8. **No `+ Naqd` on the confirm ticket.** The tender row offers `+ Karta` and `+ Nasiya`; once the
     cash leg is removed it cannot be restored. Recorded as deferred item I4 in the Task 2 review.
 
 **Not defects, but the reason the screens read as thin** — recorded here because they keep getting
@@ -689,10 +826,12 @@ merely dead — §4 lists what is still declared in the schema with no code path
   before the transaction, its first write is the SENT→CLOSED claim, and the bill prints after the
   commit; a failed print leaves the bill `CLOSED` with `billPrinted: false`, reprintable (§2,
   PRD 14 G1 and G6). `decisions.md` itself changes only on Barkamol's instruction.
-- ❌ Expense categories "Go'sht / Sabzavot / Avans / …" → in practice just `Mahsulot xaridi`
-  (auto for purchases) and `Operatsion` (default).
-- ⚠ "One active order per table, enforced by partial unique index" → index was dropped, §11 #3.
-- ⚠ "ADMIN cannot see profit totals" → true in the UI only, §11 #5.
+- ❌ Expense categories "Go'sht / Sabzavot / Avans / …" → in practice just `Mahsulot xaridi` and
+  `Operatsion` (default): a paid Keldi files its payment under Mahsulot xaridi automatically, and
+  the expense form lets the operator choose it by hand (`kind: 'FOOD_PURCHASE'`, §5).
+- ⚠ "One active order per table, enforced by partial unique index" → index was dropped, §11 #2.
+- ❌ "ADMIN cannot see profit totals" → ADMIN may see profit, tan narx and per-dish Ustama, and opens
+  Hisobot (money rules D18, D22).
 - ❌ "mark walkout" listed as an ADMIN capability (Roles table) → the action, the button and the
   status are all gone; an unpaid order closes as nasiya via the debtor picker (§2 "Closing an
   unpaid order").
@@ -702,7 +841,7 @@ merely dead — §4 lists what is still declared in the schema with no code path
 - ❌ "Never from `CLOSED`, `WALKOUT`, or `CANCELED`" (cancellation rules) → `WALKOUT` doesn't
   exist; the terminal states are `CLOSED` and `CANCELED`.
 - ❌ Partial unique index "where status NOT IN (`CLOSED`, `WALKOUT`, `CANCELED`)" (Tables) →
-  `WALKOUT` doesn't exist, and the index itself is gone regardless — see §11 #3.
+  `WALKOUT` doesn't exist, and the index itself is gone regardless — see §11 #2.
 - ❌ "No restore ... on walkout" (Stock tracking, consumption flow) → the whole surrounding
   per-dish ingredient model is superseded by count-based inventory (§4); the walkout clause is
   additionally dead on its own terms.
@@ -729,13 +868,14 @@ warning about a deleted file reads as current until someone checks the path exis
 - Update it in the same commit that changes the behaviour it describes.
 - When a defect in §11 is fixed, delete the entry — don't mark it "done".
 - If §12 shrinks because someone corrects `decisions.md`, that's the goal.
-- **Vitest exists as of 2026-08-18** (`pnpm test` in `apps/master`: 390 tests in 38 files on
-  `feat/money-rules-build-p2`, including the waiter apps' pure tests) but covers pure modules only —
-  `payment-legs`, `money-input`, `pin-lockout`, `errorHandler`, `alert.service` (with Telegram
-  mocked), and the like. The finance e2e suite (`apps/master/e2e/`, its own
-  `vitest.e2e.config.ts`, versioned on that branch) drives the real server over HTTP in the Docker
-  harness: 343 tests, 318 pass and 25 fail on purpose (measured 2026-11-28), each pinning a defect a later slice owns — judge
-  a change by which tests flip. Everything else is
+- **Vitest exists as of 2026-08-18** (`pnpm test` in `apps/master`: 682 tests in 63 files on
+  `feat/money-rules-build-p3`, measured 2026-11-29, including the waiter apps' pure tests) but covers
+  pure modules only — `payment-legs`, `money-input`, `pin-lockout`, `errorHandler`, `alert.service`
+  (with Telegram mocked), `day-money`, `receipt-builder` and the like. The finance e2e suite
+  (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 27 files) drives the real server over HTTP in
+  the Docker harness: 435 tests, 424 pass and 11 fail on purpose (measured 2026-11-29), each pinning
+  a defect a later package owns or a decision (money as JSON numbers, the 403 on cancelling a closed
+  bill, the nightly report of day close) — judge a change by which tests flip. Everything else is
   manual flows plus the `scripts/smoke-*.ts` family; several `simulate-*.ts` helpers carry stale
   expectations, so read before trusting a green run.
 - **2026-08-18:** ten entries left §11 by being fixed, and are deleted per the rule above rather
@@ -853,3 +993,59 @@ warning about a deleted file reads as current until someone checks the path exis
   did. The new `e2e/16-trading-day.test.ts` pins the boundary. No browser pass was run for the
   renderer changes. Measured on `20e9708`: `pnpm test` 390 tests in 38 files, finance e2e 343 tests, 318 pass
   and 25 fail on purpose, `pnpm typecheck` 43, `typecheck:renderer` and `typecheck:gallery` 0.
+- **2026-11-29 (P3, the money ledger; `feat/money-rules-build`):** two entries left §11 and were
+  deleted, so the list now runs 1 to 9 (old 6, 8, 9, 10, 11 became 5 to 9; every `§11 #N` and
+  `§11 defect #N` in this file was re-checked against content: §7, §8, §10, §12 ×2). Deleted: the old
+  #5, ADMIN can read owner-only profit, which is by decision now (D18, D22: ADMIN receives Foyda,
+  tan narx and per-dish Ustama and opens the whole Hisobot, §3, §5, §6, §12); and the old #7,
+  customer receipts do not add up, which the 2026-10-20 walkthrough had already fixed (the slip's Jami
+  is the sum of its item rows, Xizmat haqi included, and Jami − Chegirma = Umumiy,
+  `receipt-builder.ts`, `e2e/01-bill`) while the entry still described the old slip. Behaviour
+  documented: one vocabulary computed once by `dayMoney` and exposed as `money` on the day, month and
+  range ledgers and on `/api/finance/daily`; Kassa is cash only; Expense carries Naqd/Karta; waiters
+  never receive tan narx or food cost (§3, §5, §6, §10). **Not built:** the new printed bill of the
+  plan's Task 12 (Ovqat jami, a Xizmat haqi line, one line per payment leg in `cpp/receipt.cpp`): no
+  Windows compiler exists in the build environment, so the October walkthrough's slip stands, and a
+  till print of each payment kind is owed once `receipt.exe` is rebuilt. Day close (P5) is not
+  described here; it is in progress in another worktree. Browser passes were done only for Bugun,
+  Kunlik moliya, Hisobot day and month and the new-expense form; the renderer at 1236 × 623 was not
+  looked at. Measured at `5e6296e`: `pnpm test` 682 tests in 63 files, finance e2e 435 tests, 424 pass
+  and 11 fail on purpose, `pnpm typecheck` 42, `typecheck:renderer` and `typecheck:gallery` 0.
+- **2026-11-29 (P4, expenses, corrections and tan narx; `feat/money-rules-build`):** no §11 entry
+  was fixed, added or renumbered; the `§11 #N` references were re-checked against the 1 to 9 list.
+  Behaviour documented, each line read against the code: a FOOD dish needs a tan narx to be saved,
+  legacy dishes without one keep trading and are listed (§4, Ombor's `Tan narxsiz`, `missingCostCount`
+  on Kunlik moliya); Keldi records `costPriceBefore` and `costPriceSet`; undoing a Keldi takes back
+  its portions and the tan narx it replaced, unless a later standing Keldi set the cost (§4); Mahsulot
+  xaridi from the form (`kind`) is Chiqim, not Xarajat; an expense for a past trading day needs
+  `correction: true` and goes through `dayCorrectionService.apply` (`DAY_CORRECTED` row in the same
+  transaction, owner message after the commit); `FUTURE_DAY`; the undo claims the expense first and is
+  no longer same-day only; an avans return and a debt repayment no longer accept a client time (§5);
+  the seven owner alerts (§9). Two things the plan's text said that the code does not do: a day is
+  "closed" for a correction as soon as it is before today's trading day (it does not wait for a
+  recorded day close, so P5 must keep that rule), and the correction's `after` figure is a fallback
+  to `before` when its read fails. **Not described, not built:** day close (P5). Browser passes: the
+  new-expense form only (it fits at 1400 × 623 with the day choice and the correction notice always
+  visible); Menyu's tan narx field, Ombor's `Tan narxsiz` list and Chiqimlar were not looked at, and
+  the packaged build was never opened. Measured at `5e6296e`: `pnpm test` 682 tests in 63 files,
+  finance e2e 435 tests, 424 pass and 11 fail on purpose, `pnpm typecheck` 42, `typecheck:renderer`
+  and `typecheck:gallery` 0.
+- **2026-11-29 (P6, waiter payouts and write-offs; `feat/money-rules-build`):** one entry left §11 and
+  is deleted, so the list now runs 1 to 8 (the entries numbered 2 to 9 after the P3 pass became 1 to
+  8, and every `§11 #N` and `§11 defect #N` in this file was re-checked against content: §7, §8, §10,
+  §12 ×2). The e2e test `[§11 #3] after that payment, Qarzlar and Hisobot agree…` in
+  `92-money-expenses-debts.test.ts` carries the number this entry had before the 2026-10-01 pass; it
+  names the deleted entry, not the current #3. Deleted: the old #1, a debt paid after its write-off showing
+  differently on two screens: Qarzlar, Hisobot and the day's Xarajat now follow one rule (§5, "A
+  written-off debt stays WRITTEN_OFF"), and `writtenOffAt` is stamped inside the write-off's
+  transaction. The Money-affecting group is empty. Behaviour documented: waiter payouts, Ishlagan ·
+  Berilgan · Qoldiq from one start and payouts as naqd Chiqim, never Xarajat; write-off losses as
+  Xarajat on their write-off day; the D24 correction and the `zarar hozir` line (§5, §6). Left open on
+  purpose: there is no screen for `waiter_pay_since`, and waiter avans that was entered in Chiqimlar
+  before the upgrade stays as it is (it does not lower Qoldiq); the owner decides both. A past day's
+  Foyda changes after the fact when a written-off debt is paid, by design, so day close must
+  recompute closed days (P5 is not described here; it is in progress in another worktree). Browser
+  passes: none for Chiqimlar, Qarzlar' write-off dialog or Maoshlar' pay panel (the keypad may need
+  scrolling at 623 px). Measured at `5e6296e`: `pnpm test` 682 tests in 63 files, finance e2e 435
+  tests, 424 pass and 11 fail on purpose, `pnpm typecheck` 42, `typecheck:renderer` and
+  `typecheck:gallery` 0.

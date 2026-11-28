@@ -118,6 +118,46 @@ describe('debtLedgerRow', () => {
   });
 });
 
+// What the write-off took off (writtenOffAmountOf, the figure Qarzlar shows) rides on every row of a written-off debt
+// whenever it differs from the row's own as-of-day figure `writtenOff`: Karim aka, 100 000 written off 10.10 at 11:00.
+//   10.10 no payment      : taken 100 000, day's end 100 000 -> equal, field null
+//   25.10 40 000 paid     : taken 100 000, day's end 100 000 - 40 000 = 60 000 -> field 100 000
+//   26.10 the rest paid   : taken 100 000, day's end 100 000 - 100 000 = 0      -> field 100 000
+// Same trading day, a later payment: written off 14:00, 40 000 paid 18:00 -> day's end 60 000, field 100 000.
+describe('debtLedgerRow: writtenOffAtWriteOff', () => {
+  const karim = {
+    originalAmount: d(100000),
+    remainingAmount: d(0),
+    writtenOffAt: at('2026-10-10T11:00'),
+    repayments: [
+      { amount: d(40000), paidAt: at('2026-10-25T12:00') },
+      { amount: d(60000), paidAt: at('2026-10-26T12:00') },
+    ],
+  };
+  const taken = (row: ReturnType<typeof debtLedgerRow>) => (row as unknown as { writtenOffAtWriteOff: Prisma.Decimal | null }).writtenOffAtWriteOff?.toNumber() ?? null;
+
+  it.each([
+    ['2026-10-05', null],
+    ['2026-10-10', null],
+    ['2026-10-25', 100000],
+    ['2026-10-26', 100000],
+  ])('Karim aka on %s: %s', (key, expected) => {
+    const { start, end } = day(key);
+    expect(taken(debtLedgerRow(karim, start, end))).toBe(expected);
+  });
+
+  it('the same day, payment after the write-off: 100 000 taken, 60 000 at the end', () => {
+    const { start, end } = day('2026-10-10');
+    const row = debtLedgerRow(
+      { originalAmount: d(100000), remainingAmount: d(60000), writtenOffAt: at('2026-10-10T14:00'), repayments: [{ amount: d(40000), paidAt: at('2026-10-10T18:00') }] },
+      start,
+      end,
+    );
+    expect(row.writtenOff.toNumber()).toBe(60000);
+    expect(taken(row)).toBe(100000);
+  });
+});
+
 describe('writtenOffAmountOf', () => {
   it('is null for a debt never written off', () => {
     expect(writtenOffAmountOf({ originalAmount: d(45000), writtenOffAt: null, repayments: [{ amount: d(5000), paidAt: at('2026-10-05T12:00') }] })).toBeNull();

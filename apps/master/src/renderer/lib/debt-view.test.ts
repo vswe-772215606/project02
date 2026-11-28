@@ -5,6 +5,7 @@ import {
   canRepay,
   canWriteOff,
   debtStatusChip,
+  debtLedgerSubLines,
   lossNowLine,
   writeOffReasonError,
   writeOffToast,
@@ -110,5 +111,28 @@ describe('lossNowLine and writtenOffSubLine', () => {
     expect(lossNowLine(undefined)).toBeNull();
     expect(plain(writtenOffSubLine('100000') ?? '')).toBe("hisobdan chiqarilgan: 100 000 so'm");
     expect(writtenOffSubLine(undefined)).toBeNull();
+  });
+});
+
+describe('debtLedgerSubLines (Hisobot, under the Hisobdan chiqarildi badge)', () => {
+  const row = (r: Partial<Parameters<typeof debtLedgerSubLines>[0]>) => debtLedgerSubLines({ status: 'WRITTEN_OFF', writtenOffAmount: '100000', ...r }).map(plain);
+
+  it('written off, nothing paid: one labelled line, never a bare number', () => {
+    expect(row({})).toEqual(["hisobdan chiqarilgan: 100 000 so'm"]);
+  });
+  it('written off day with a later payment: both figures and the loss now', () => {
+    expect(row({ lossNow: '60000' })).toEqual(["hisobdan chiqarilgan: 100 000 so'm", "zarar hozir: 60 000 so'm"]);
+  });
+  it('the day 40 000 arrived: the write-off amount and the as-of-day figure, both labelled', () => {
+    expect(row({ writtenOffAmount: '60000', writtenOffAtWriteOff: '100000' })).toEqual(["hisobdan chiqarilgan: 100 000 so'm", "kun oxirida: 60 000 so'm"]);
+  });
+  it('the day the rest was paid: kun oxirida 0', () => {
+    expect(row({ writtenOffAmount: '0', writtenOffAtWriteOff: '100000' })).toEqual(["hisobdan chiqarilgan: 100 000 so'm", "kun oxirida: 0 so'm"]);
+  });
+  it('the same trading day, 40 000 paid after the write-off: 100 000 and 60 000, no zarar hozir', () => {
+    expect(row({ writtenOffAmount: '60000', writtenOffAtWriteOff: '100000' }).join('|')).not.toContain('zarar hozir');
+  });
+  it('a debt not written off has no lines', () => {
+    expect(debtLedgerSubLines({ status: 'PARTIAL', writtenOffAmount: '0' })).toEqual([]);
   });
 });

@@ -117,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'reversedExpenseId'>;
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'counted' | 'reversedExpenseId'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -149,7 +149,7 @@ const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
 // Kassa and cashOut do not change. The same rows are the ledger's `lines.writeOffs` and the panel's `writeOffs`.
 const writeOffs: FinanceDaily['writeOffs'] = [
   { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
-  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(5), writtenOffByName: 'Kamola Rashidova' },
 ];
 const writeOffLoss = sum(writeOffs.map((w) => w.amount));
 const debtWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
@@ -563,6 +563,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
       // The server's per-row contribution: an avans 0, an undo -amount, the rest +amount (x-15 and x-15r cancel).
       operating: e.repayable ? '0' : e.status === 'REVERSAL' ? `-${e.amount}` : e.amount,
       isAvans: e.repayable,
+      // The server's share of the Avans block: the open avans counts in full (the only avans here, given today, not undone).
+      counted: e.repayable ? e.amount : null,
     })),
     avansTotal: String(pendingRepayable), // the one open avans (x-10), given today and not undone
     operatingExpensesTotal: {

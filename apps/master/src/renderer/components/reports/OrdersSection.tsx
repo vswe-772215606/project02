@@ -4,7 +4,7 @@ import { DataTable, type DataTableColumn } from '@/components/data/DataTable';
 import { DateTimeCell } from '@/components/data/DateCell';
 import { FieldLabel, RowMoney, RowSub } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { ordersTotals } from '@/lib/report-day-view';
+import { orderMoneyText, ordersTotals } from '@/lib/report-day-view';
 import { ReportStatusBadge, Section } from './report-helpers';
 
 type OrderRow = DailyReport['ordersTable'][number];
@@ -43,7 +43,7 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       key: 'gross',
       header: 'Ovqat jami',
       align: 'right',
-      cell: (row) => <RowMoney>{formatMoney(row.gross)}</RowMoney>,
+      cell: (row) => <RowMoney>{orderMoneyText(row.status, row.gross)}</RowMoney>,
     },
     {
       key: 'discount',
@@ -51,8 +51,8 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       align: 'right',
       cell: (row) => (
         <span className="min-w-0 text-right">
-          <RowMoney className="block text-muted-foreground">{formatMoney(row.discount)}</RowMoney>
-          {row.discountReason ? <RowSub>{row.discountReason}</RowSub> : null}
+          <RowMoney className="block text-muted-foreground">{orderMoneyText(row.status, row.discount)}</RowMoney>
+          {row.status !== 'CANCELED' && row.discountReason ? <RowSub>{row.discountReason}</RowSub> : null}
         </span>
       ),
     },
@@ -60,26 +60,26 @@ export function OrdersSection({ report }: { report: DailyReport }) {
       key: 'net',
       header: 'Chegirmadan keyin',
       align: 'right',
-      cell: (row) => <RowMoney>{formatMoney(row.net)}</RowMoney>,
+      cell: (row) => <RowMoney>{orderMoneyText(row.status, row.net)}</RowMoney>,
     },
     {
       key: 'cash',
       header: 'Naqd',
       align: 'right',
-      cell: (row) => <RowMoney>{formatMoney(row.cash)}</RowMoney>,
+      cell: (row) => <RowMoney>{orderMoneyText(row.status, row.cash)}</RowMoney>,
     },
     {
       key: 'card',
       header: 'Karta',
       align: 'right',
-      cell: (row) => <RowMoney>{formatMoney(row.card)}</RowMoney>,
+      cell: (row) => <RowMoney>{orderMoneyText(row.status, row.card)}</RowMoney>,
     },
     {
       key: 'debt',
       header: 'Nasiya',
       align: 'right',
       cell: (row) => (
-        <RowMoney className={Number(row.debt) > 0 ? 'text-warning' : ''}>{formatMoney(row.debt)}</RowMoney>
+        <RowMoney className={Number(row.debt) > 0 ? 'text-warning' : ''}>{orderMoneyText(row.status, row.debt)}</RowMoney>
       ),
     },
   ];
@@ -93,13 +93,14 @@ export function OrdersSection({ report }: { report: DailyReport }) {
         emptyState={<span className="text-sm">Tanlangan sana uchun buyurtmalar topilmadi</span>}
       />
       {report.ordersTable.length > 0 && (
-        <div className="mt-3 grid grid-cols-2 gap-2 bg-field-raised px-4 py-2 sm:grid-cols-6">
+        <div className="mt-3 grid grid-cols-2 gap-2 bg-field-raised px-4 py-2 sm:grid-cols-7">
           <div className="col-span-full">
             <RowSub>Jami — faqat yopilgan buyurtmalar</RowSub>
           </div>
           <Totaled label="Ovqat jami" value={formatMoney(totals.gross)} />
           <Totaled label="Chegirma" value={formatMoney(totals.discount)} />
           <Totaled label="Chegirmadan keyin" value={formatMoney(totals.net)} bold />
+          <Totaled label="Xizmat haqi" value={formatMoney(totals.service)} />
           <Totaled label="Naqd" value={formatMoney(totals.cash)} />
           <Totaled label="Karta" value={formatMoney(totals.card)} />
           <Totaled label="Nasiya" value={formatMoney(totals.debt)} />

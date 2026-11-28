@@ -488,7 +488,7 @@ describe('D2 — the day after', () => {
     expect.soft(n(d2.debt.repaidTodayAmount), 'D2 repaidTodayAmount').toBe(50000);
   });
 
-  it('[§11 #3] after that payment, Qarzlar and Hisobot agree: the debt stays written off, 20 000 came back', async () => {
+  it('after that payment, Qarzlar and Hisobot agree: the debt stays written off, 20 000 came back', async () => {
     const list = await w.admin.get('/api/debts');
     const live = liveOutstanding(list);
     const d2 = await ledger(D2);

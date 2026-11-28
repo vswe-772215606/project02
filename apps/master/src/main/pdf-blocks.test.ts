@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PDF_TEXT, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
+import { DebtStatus, OrderStatus } from '@prisma/client';
+import { PDF_TEXT, STATUS_LABEL_UZ, debtTable, dishTable, expenseTables, ledgerBlocks, ordersTable, type PdfLedger } from './pdf-blocks';
 
 // The tested day of e2e/07-day.test.ts. Hand computed:
 //   Sotuv 171 000 - Chegirma 6 000 = 165 000; Foyda 165 000 - 73 000 - 40 000 = 52 000.
 //   Kirim 110 000 + 50 000 + 0 + 0 + 20 000 = 180 000 (naqd 130 000, karta 50 000).
 //   Chiqim 170 000 naqd; Kassa 130 000 - 170 000 = -40 000.
 const LEDGER: PdfLedger = {
-  sales: { gross: '171000', discount: '6000', debtSales: '30000' },
+  sales: { gross: '171000', discount: '6000', debtSales: '30000', serviceCharge: '25000' },
   cashflow: { orderCash: '110000', orderCard: '50000', debtRepaidCash: '0', debtRepaidCard: '0', expenseReturns: '20000' },
   outflow: { expenseGross: '170000', expenseSameDayReversal: '0', waiterPayouts: '0' },
   money: {
@@ -216,18 +217,19 @@ describe('expenseTables (C1)', () => {
 });
 
 // The orders register of a day with one cancelled bill (C2). Hand computed over the CLOSED bills only:
-// Ovqat jami 60 000 + 40 000 = 100 000; after the discount 55 000 + 40 000 = 95 000; Naqd 55 000, Karta 20 000,
-// Nasiya 20 000. The cancelled 30 000 bill is listed with dashes and never summed. The footer is READ from the
-// ledger (sales.gross, money.sotuv, cashflow.orderCash/orderCard, sales.debtSales), not added up from the rows.
+// Ovqat jami 60 000 + 40 000 = 100 000; after the discount 55 000 + 40 000 = 95 000; Xizmat haqi 5 000; Naqd 60 000,
+// Karta 20 000, Nasiya 20 000. Chegirmadan keyin 95 000 + Xizmat haqi 5 000 = 100 000 = Naqd + Karta + Nasiya.
+// The cancelled 30 000 bill is listed with dashes and never summed. The footer is READ from the ledger (sales.gross,
+// money.sotuv, sales.serviceCharge, cashflow.orderCash/orderCard, sales.debtSales), not added up from the rows.
 describe('ordersTable (C2)', () => {
   const rows = [
-    { at: '2026-11-03T07:00:00.000Z', orderNumber: 'A1', tableName: 'Stol 1', waiterName: 'Aziz', status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', cash: '55000', card: '0', debt: '0' },
-    { at: '2026-11-03T08:00:00.000Z', orderNumber: 'A2', tableName: null, waiterName: 'Bekzod', status: 'CANCELED', gross: '30000', discount: '0', net: '30000', cash: '0', card: '0', debt: '0' },
-    { at: '2026-11-03T09:00:00.000Z', orderNumber: 'A3', tableName: 'Stol 2', waiterName: 'Aziz', status: 'CLOSED', gross: '40000', discount: '0', net: '40000', cash: '0', card: '20000', debt: '20000' },
+    { at: '2026-11-03T07:00:00.000Z', orderNumber: 'A1', tableName: 'Stol 1', waiterName: 'Aziz', status: 'CLOSED', gross: '60000', net: '55000', service: '5000', cash: '60000', card: '0', debt: '0' },
+    { at: '2026-11-03T08:00:00.000Z', orderNumber: 'A2', tableName: null, waiterName: 'Bekzod', status: 'CANCELED', gross: '30000', net: '30000', service: '3000', cash: '0', card: '0', debt: '0' },
+    { at: '2026-11-03T09:00:00.000Z', orderNumber: 'A3', tableName: 'Stol 2', waiterName: 'Aziz', status: 'CLOSED', gross: '40000', net: '40000', service: '0', cash: '0', card: '20000', debt: '20000' },
   ];
   const ledger: Pick<PdfLedger, 'sales' | 'cashflow' | 'money'> = {
-    sales: { gross: '100000', discount: '5000', debtSales: '20000' },
-    cashflow: { ...LEDGER.cashflow, orderCash: '55000', orderCard: '20000' },
+    sales: { gross: '100000', discount: '5000', debtSales: '20000', serviceCharge: '5000' },
+    cashflow: { ...LEDGER.cashflow, orderCash: '60000', orderCard: '20000' },
     money: { ...LEDGER.money, sotuv: '95000' },
   };
   const t = ordersTable(rows, ledger);
@@ -235,17 +237,28 @@ describe('ordersTable (C2)', () => {
   const text = (c: unknown) => (typeof c === 'string' ? c : (c as { text: string }).text);
 
   it('the footer is the ledger figures and the listed closed rows add up to it', () => {
-    expect(t.footer).toEqual(['JAMI', '2 ta', '', '', '', '100 000', '95 000', '55 000', '20 000', '20 000']);
+    expect(t.headers.slice(5)).toEqual(['Ovqat jami', 'Chegirmadan keyin', 'Xizmat haqi', 'Naqd', 'Karta', 'Nasiya']);
+    expect(t.footer).toEqual(['JAMI', '2 ta', '', '', '', '100 000', '95 000', '5 000', '60 000', '20 000', '20 000']);
     expect(t.rows).toHaveLength(3);
     const closedRows = t.rows.filter((r) => text(r[4]) === 'Yopilgan');
-    for (let col = 5; col <= 9; col++) {
+    for (let col = 5; col <= 10; col++) {
       expect(closedRows.reduce((s, r) => s + num(text(r[col])), 0)).toBe(num(t.footer[col]));
     }
   });
 
+  it('the footer adds up as printed: Chegirmadan keyin + Xizmat haqi = Naqd + Karta + Nasiya', () => {
+    const f = t.footer.map(num);
+    expect(f[6]! + f[7]!).toBe(f[8]! + f[9]! + f[10]!);
+  });
+
+  it('the footer is read from the ledger, not summed from the rows', () => {
+    const drift = ordersTable(rows, { ...ledger, sales: { ...ledger.sales, serviceCharge: '7000' } });
+    expect(drift.footer[7]).toBe('7 000'); // the rows' closed Xizmat haqi add up to 5 000
+  });
+
   it('a cancelled row prints its money cells as a dash and the page says what the total covers', () => {
     const cancelled = t.rows.find((r) => text(r[4]) === 'Bekor')!;
-    expect(cancelled.slice(5).map(text)).toEqual(['—', '—', '—', '—', '—']);
+    expect(cancelled.slice(5).map(text)).toEqual(['—', '—', '—', '—', '—', '—']);
     expect(t.subtitle).toBe('Jami — faqat yopilgan buyurtmalar');
   });
 
@@ -253,5 +266,44 @@ describe('ordersTable (C2)', () => {
     expect(t.headers.at(-1)).toBe('Nasiya');
     expect(t.headers).not.toContain('Qarz');
     expect(t.headers.slice(5, 7)).toEqual(['Ovqat jami', 'Chegirmadan keyin']);
+  });
+});
+
+describe('STATUS_LABEL_UZ', () => {
+  it('names every debt and order status in Uzbek: none falls through to its raw token', () => {
+    const all = [...Object.values(DebtStatus), ...Object.values(OrderStatus)] as string[];
+    for (const status of all) {
+      expect(STATUS_LABEL_UZ[status], status).toBeDefined();
+      expect(STATUS_LABEL_UZ[status], status).not.toBe(status);
+    }
+    expect(STATUS_LABEL_UZ.WRITTEN_OFF).toBe('Hisobdan chiqarildi');
+  });
+});
+
+// Nasiya table (n1). Karim aka: 100 000 written off on 10.10, 40 000 paid on 25.10; Salim: open 50 000, 10 000 paid
+// today. The footer is READ from the day's ledger (debt.repaidTodayAmount, debt.outstandingAsOfEod), not summed from rows.
+describe('debtTable', () => {
+  const row = (o: Record<string, unknown>) => ({
+    debtId: 'x', openedAt: '2026-10-05T07:00:00.000Z', orderNumber: 'A1', debtorName: 'Karim aka', debtorPhone: null,
+    originalAmount: '100000', repaidToday: '0', totalRepaid: '0', remainingAmount: '0', writtenOffAmount: '0', status: 'OPEN', ...o,
+  });
+  const rows = [
+    row({ debtId: 'k', status: 'WRITTEN_OFF', repaidToday: '40000', totalRepaid: '40000', writtenOffAmount: '60000', writtenOffAtWriteOff: '100000' }),
+    row({ debtId: 's', debtorName: 'Salim', originalAmount: '50000', repaidToday: '10000', totalRepaid: '10000', remainingAmount: '40000', status: 'PARTIAL' }),
+  ];
+  const ledgerDebt = { repaidTodayAmount: '50000', outstandingAsOfEod: '40000' };
+  const t = debtTable(rows, ledgerDebt);
+
+  it('prints the status words, never the English token', () => {
+    expect(t.rows.map((r) => r.at(-1))).toEqual(['Hisobdan chiqarildi', 'Qisman']);
+  });
+
+  it('the footer reads the ledger: Bugun qaytgan and Qoldiq; the rest stay blank', () => {
+    expect(t.footer).toEqual(['JAMI (2)', '', '', '', '50 000', '', '40 000', '']);
+    expect(debtTable(rows, { repaidTodayAmount: '49000', outstandingAsOfEod: '41000' }).footer.slice(4, 7)).toEqual(['49 000', '', '41 000']);
+  });
+
+  it('a written-off debt prints the labelled pair under the table', () => {
+    expect(t.notes).toEqual(["Karim aka: hisobdan chiqarilgan: 100 000 so'm · kun oxirida: 60 000 so'm"]);
   });
 });

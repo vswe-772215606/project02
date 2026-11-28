@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { writtenOffAsOf } from '../lib/debt-ledger-row';
+import { writtenOffAmountOf } from '../lib/debt-ledger-row';
 import { debtRepo } from '../repositories/debt.repo';
 import { expenseRepo } from '../repositories/expense.repo';
 
@@ -50,14 +50,14 @@ export const writeOffService = {
     for (const row of debts) {
       if (!row.writtenOffAt) continue;
       const loss = Prisma.Decimal.max(row.remainingAmount, zero);
-      const heldAtEnd = writtenOffAsOf(row, end);
+      const taken = writtenOffAmountOf(row) ?? loss;
       rows.push({
         kind: 'NASIYA',
         id: row.id,
         name: row.debtorName,
         reason: row.writtenOffReason ?? '',
         amount: loss,
-        ...(heldAtEnd.eq(loss) ? {} : { writtenOffAmount: heldAtEnd }),
+        ...(taken.eq(loss) ? {} : { writtenOffAmount: taken }),
         writtenOffAt: row.writtenOffAt,
         writtenOffByName: row.writtenOffBy?.fullName ?? null,
       });

@@ -155,6 +155,8 @@ export type FinanceDaily = {
     operating: string;
     /** The row is an avans, or the undo of one: it is Chiqim, never Xarajat. */
     isAvans: boolean;
+    /** An avans row's share of the Avans block (what it counts: full, or 0 when undone the same day / an undo row); null for any other row. */
+    counted: string | null;
   }>;
   /** The Avans block's total, each avans at what it counts (0 when undone the same day). */
   avansTotal: string;

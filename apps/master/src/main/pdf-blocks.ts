@@ -15,7 +15,7 @@ export type SumBlock = KvBlock & { parts: SumPart[] };
 
 /** The structural subset of `reportsService.daily().ledger` the blocks read. */
 export type PdfLedger = {
-  sales: { gross: string; discount: string; debtSales: string };
+  sales: { gross: string; discount: string; debtSales: string; serviceCharge: string };
   cashflow: { orderCash: string; orderCard: string; debtRepaidCash: string; debtRepaidCard: string; expenseReturns: string };
   outflow: { expenseGross: string; expenseSameDayReversal: string; waiterPayouts: string };
   money: DayMoney;
@@ -165,23 +165,28 @@ export function expenseTables(expenses: PdfExpenses, ledger: Pick<PdfLedger, 'ou
 
 export type PdfOrderRow = {
   at: string; orderNumber: string; tableName: string | null; waiterName: string; status: string;
-  gross: string; net: string; cash: string; card: string; debt: string;
+  gross: string; net: string; service: string; cash: string; card: string; debt: string;
 };
 export type OrdersTable = { subtitle: string; headers: string[]; rows: DishCell[][]; footer: string[] };
 
 /** Order and debt status words, the one place they are spelled (pdf-report.ts reads them too). */
 export const STATUS_LABEL_UZ: Record<string, string> = {
+  // Order statuses (DRAFT and SENT are not on the register but must not print as tokens).
+  DRAFT: 'Qoralama',
+  SENT: 'Yuborilgan',
   CLOSED: 'Yopilgan',
   CANCELED: 'Bekor',
+  // Debt statuses.
   OPEN: 'Ochiq',
   PARTIAL: 'Qisman',
   PAID: 'Yopilgan',
+  WRITTEN_OFF: 'Hisobdan chiqarildi',
 };
 
 /**
  * The orders register (C2). Every bill of the day is listed, but only the CLOSED bills are money: a
  * cancelled row prints `—` in its money cells, and the footer is the ledger's figures READ, not added up:
- * Ovqat jami `sales.gross`, Chegirmadan keyin `money.sotuv`, Naqd/Karta `cashflow.orderCash/orderCard`,
+ * Ovqat jami `sales.gross`, Chegirmadan keyin `money.sotuv`, Xizmat haqi `sales.serviceCharge`, Naqd/Karta `cashflow.orderCash/orderCard`,
  * Nasiya `sales.debtSales`. The bill's debt column is its nasiya leg: `Nasiya`, as on screen.
  */
 export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sales' | 'cashflow' | 'money'>): OrdersTable {
@@ -190,7 +195,7 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
     cancelled ? { text: '—', tone: 'muted' } : extra ? { text: formatUZS(value), ...extra } : formatUZS(value);
   return {
     subtitle: 'Jami — faqat yopilgan buyurtmalar',
-    headers: ['Vaqti', '#', 'Stol', 'Ofitsiant', 'Holat', ...PDF_TEXT.ordersMoney, 'Naqd', 'Karta', 'Nasiya'],
+    headers: ['Vaqti', '#', 'Stol', 'Ofitsiant', 'Holat', ...PDF_TEXT.ordersMoney, 'Xizmat haqi', 'Naqd', 'Karta', 'Nasiya'],
     rows: orders.map((o): DishCell[] => {
       const cx = o.status === 'CANCELED';
       return [
@@ -201,6 +206,7 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
         STATUS_LABEL_UZ[o.status] ?? o.status,
         money(o.gross, cx),
         money(o.net, cx, { bold: true }),
+        money(o.service, cx),
         money(o.cash, cx),
         money(o.card, cx),
         money(o.debt, cx, Number(o.debt) > 0 ? { tone: 'warn' } : undefined),
@@ -208,7 +214,7 @@ export function ordersTable(orders: PdfOrderRow[], ledger: Pick<PdfLedger, 'sale
     }),
     footer: [
       'JAMI', `${closed.length} ta`, '', '', '',
-      formatUZS(ledger.sales.gross), formatUZS(ledger.money.sotuv),
+      formatUZS(ledger.sales.gross), formatUZS(ledger.money.sotuv), formatUZS(ledger.sales.serviceCharge),
       formatUZS(ledger.cashflow.orderCash), formatUZS(ledger.cashflow.orderCard), formatUZS(ledger.sales.debtSales),
     ],
   };
@@ -226,3 +232,43 @@ export const PDF_TEXT = {
   expenseList: 'Chiqim yozuvlari',
   moneySubtitle: "Kirim va Chiqim: naqd va karta birga. Kassa (faqat naqd) — Yakuniy natija blokida.",
 } as const;
+
+export type PdfDebtRow = {
+  openedAt: string; orderNumber: string; debtorName: string; debtorPhone: string | null;
+  originalAmount: string; repaidToday: string; totalRepaid: string; remainingAmount: string;
+  status: string; writtenOffAmount: string; writtenOffAtWriteOff?: string; lossNow?: string;
+};
+export type DebtCell = string | { text: string; bold?: boolean; tone?: 'muted' | 'danger' | 'warn' | 'good' };
+export type DebtTable = { headers: string[]; rows: DebtCell[][]; footer: string[]; notes: string[] };
+
+/**
+ * The Nasiya table. The footer is the ledger's figures READ: Bugun qaytgan `debt.repaidTodayAmount` and Qoldiq
+ * `debt.outstandingAsOfEod` (every open debt of the day is listed, so the rows add up to it); the columns the ledger has
+ * no figure for (Nasiya, Jami qaytgan) stay blank rather than being summed here. A written-off debt's figures are
+ * labelled and printed under the table: `hisobdan chiqarilgan` (what the write-off took off, as Qarzlar shows),
+ * `kun oxirida` (still unpaid at the day's end, when it differs) and `zarar hozir` (the loss now, write-off day).
+ */
+export function debtTable(rows: PdfDebtRow[], ledgerDebt: { repaidTodayAmount: string; outstandingAsOfEod: string }): DebtTable {
+  return {
+    headers: ['Ochilgan', '#', 'Mijoz', 'Nasiya', 'Bugun qaytgan', 'Jami qaytgan', 'Qoldiq', 'Holat'],
+    rows: rows.map((d): DebtCell[] => [
+      formatDayMonthTimeUZ(new Date(d.openedAt)),
+      d.orderNumber,
+      d.debtorPhone ? `${d.debtorName} (${d.debtorPhone})` : d.debtorName,
+      formatUZS(d.originalAmount),
+      { text: formatUZS(d.repaidToday), tone: Number(d.repaidToday) > 0 ? 'good' : 'muted' },
+      formatUZS(d.totalRepaid),
+      { text: formatUZS(d.remainingAmount), tone: Number(d.remainingAmount) > 0 ? 'danger' : undefined, bold: true } as DebtCell,
+      STATUS_LABEL_UZ[d.status] ?? d.status,
+    ]),
+    footer: [`JAMI (${rows.length})`, '', '', '', formatUZS(ledgerDebt.repaidTodayAmount), '', formatUZS(ledgerDebt.outstandingAsOfEod), ''],
+    notes: rows
+      .filter((d) => d.status === 'WRITTEN_OFF')
+      .map((d) => {
+        const parts = [`hisobdan chiqarilgan: ${som(d.writtenOffAtWriteOff ?? d.writtenOffAmount)}`];
+        if (d.writtenOffAtWriteOff !== undefined) parts.push(`kun oxirida: ${som(d.writtenOffAmount)}`);
+        if (d.lossNow !== undefined) parts.push(`zarar hozir: ${som(d.lossNow)}`);
+        return `${d.debtorName}: ${parts.join(' · ')}`;
+      }),
+  };
+}

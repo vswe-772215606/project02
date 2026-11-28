@@ -77,3 +77,22 @@ export function writtenOffSubLine(writtenOffAmount: string | undefined): string 
 export function writeOffToast(writtenOffAmount: string | null): string {
   return writtenOffAmount === null ? 'Qarz hisobdan chiqarildi' : `Qarz hisobdan chiqarildi: ${formatMoney(writtenOffAmount)} so'm`;
 }
+
+/**
+ * The sub-lines under a written-off debt's badge on Hisobot, all labelled: what the write-off took off (the figure
+ * Qarzlar shows), what is still unpaid at the day's end when that differs, and the loss now on the write-off day.
+ * Everything is read from the day's debt row; none of it is computed here.
+ */
+export function debtLedgerSubLines(row: {
+  status: DebtStatus;
+  writtenOffAmount: string;
+  writtenOffAtWriteOff?: string;
+  lossNow?: string;
+}): string[] {
+  if (row.status !== 'WRITTEN_OFF') return [];
+  const lines = [`hisobdan chiqarilgan: ${formatMoney(row.writtenOffAtWriteOff ?? row.writtenOffAmount)} so'm`];
+  if (row.writtenOffAtWriteOff !== undefined) lines.push(`kun oxirida: ${formatMoney(row.writtenOffAmount)} so'm`);
+  const loss = lossNowLine(row.lossNow);
+  if (loss) lines.push(loss);
+  return lines;
+}

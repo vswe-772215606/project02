@@ -3,7 +3,8 @@
 **Date:** 2026-09-30 · **Status:** decided by Barkamol on 2026-09-30, D22–D27 on 2026-10-02;
 slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
 P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
-`feat/money-rules-build-p2`
+`feat/money-rules-build-p2`; P6 (D14, D16, D24, D25) built on `feat/money-rules-build`; P4 (D4, D13, D15, D23) built on `feat/money-rules-build`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
+printed-bill layout is not built (no Windows compiler for `receipt.exe`)
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
 (<https://claude.ai/artifact/5fWhB6Fb3tAs6aM1ZwVkYS>) and the finance test report
@@ -92,7 +93,9 @@ Egasiga berildi  = Sanaldi − Ertaga qoladi
 - A correction recomputes that day's Kutilgan, Farq and profit, writes an audit row, and messages
   the owner: what, who, profit before and after.
 - An entry on a closed day can be undone the same way; the same-day-only undo rule
-  (`EXPENSE_REVERSAL_SAME_DAY_ONLY`) is lifted for corrections.
+  (`EXPENSE_REVERSAL_SAME_DAY_ONLY`) is lifted for corrections. Built (P4): the code is gone, an
+  undo for a past day needs `correction: true`, and a closed day is any trading day before today's
+  (it does not wait for the day close of §3.3).
 
 ### 3.5 Write-offs (D14)
 
@@ -138,15 +141,24 @@ As money-model §3. The alert at 50 000 or more carries the reason and who gave 
 | Foyda | Sotuv − Tan narx − Xarajat | 52 000 |
 
 Every screen, Telegram command, PDF and Excel shows these fields from the server's day ledger
-instead of working out its own (test report cause 5).
+instead of working out its own (test report cause 5). Built (P3) as `money` from
+`dayMoney`. Two words were added while building: a per-dish or per-category margin is **Ustama**
+(never Foyda), and the dish table's gross column is **Ovqat jami** (it is before Chegirma, so it is
+not Sotuv). Tan narx is the residual that keeps Foyda equal to the ledger's profit, so on a day
+whose food cost ends in .5 it can sit 1 so'm below the cost the P&L shows.
 
 ### 3.10 ADMIN visibility (D18)
 
 - ADMIN may read profit, tan narx totals and per-dish margins; `/api/finance/daily` needs no
   role-filtered DTO.
-- Waiter apps still receive no tan narx or food cost (`order.repo.ts:10-22, 41-48`).
+- Waiter apps still receive no tan narx or food cost: every order line leaves the server through
+  `toClientLine` (`lib/client-order-line.ts`), for every role. Built (P3).
 
 ### 3.11 The bill (D19)
+
+**Not built.** The slip still prints the 2026-10-20 layout: the item rows (Xizmat haqi included),
+then Jami, Chegirma and Umumiy, with `To'lov:` and `Nasiya: <debtor>` lines for the payment legs
+(`buildBillArgs`, `cpp/receipt.cpp`). The layout below needs `receipt.exe` rebuilt on Windows.
 
 ```
 Osh            2 x 45 000    90 000
@@ -188,12 +200,12 @@ Fixed as below unless Barkamol says otherwise.
 - The bill prints after the transaction commits, so a slow print cannot hold the SQLite write
   lock; a failed print leaves the sale closed and reprintable (PRD 14 G6, decided 2026-09-30).
 - A discount typed after a Karta or Nasiya leg shrinks that leg instead of blocking Tasdiqlash (16) — built (P7).
-- Undoing a Keldi payment takes back its stock and the tan narx it set (19).
-- Keldi payments raise the large-expense alert (23).
+- Undoing a Keldi payment takes back its stock and the tan narx it set (19) — built (P4).
+- Keldi payments raise the large-expense alert (23) — built (P4).
 - A repeat add after a price change is a new line at the new price (35).
 - The waive-Xizmat-haqi switch is removed (38; money-model §9) — built (P7).
 - Line changes on a sent order write an audit row: who, what, how much (24; D8).
-- Undoing an open avans leaves profit alone (30).
+- Undoing an open avans leaves profit alone (30) — built (P4).
 - Waiter apps show the charged total once a bill closes (17).
 - Sets show their price in the admin picker (36). `/omborxona` splits into several messages (37).
   Document dates use Tashkent time whatever the machine clock (34). Money groups with spaces
@@ -210,15 +222,29 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
   Hisobot. `11-extras` `[issue 38]` now asserts the waiver is gone; `10-ticket-unit` `[issue 16]`
   passes; `18-discount-history` pins the preset migration.
 - `04-stock-cost.test.ts`: "selling a dish with no tan narx books its food cost" becomes "the
-  finance screen counts dishes without a tan narx" (money-model §6).
+  finance screen counts dishes without a tan narx" (money-model §6). **Built (P4):** it reads
+  `[issue 4] dishes without a tan narx keep selling, and the finance screen counts them
+  (money-model §6)`; `[issue 4] a food dish cannot be saved without a tan narx (decision D4)` and
+  `[D4] an old COUNTED dish with no tan narx still trades` pin the form rule and the legacy rows.
 - `05-expenses.test.ts`: "an expense cannot be booked into a day that has already closed" becomes:
   a correction to a closed day is explicit, messages the owner, writes an audit row and can be
-  undone (D13).
+  undone (D13). **Built (P4):** `[issue 5] a past day is booked only as an explicit correction
+  (D13)`, `[D13] the past-day entry is undone the same way, and the day comes back`, the "Corrections
+  to a whole day" describe (`[D13]` Gaz entry and owner message, Mahsulot xaridi, a later day
+  refused, `[D23]` undo by the owner), `[issue 19]` ×5 and the `[review]` tests for the Keldi undo,
+  `[issue 30]`, and `19-day-correction.test.ts` for `dayCorrectionService`.
 - `07-day.test.ts`: the "Chiqim" test keeps its rule with the D17 meaning (Chiqim 170 000,
-  Xarajat 40 000). The `/bugun` money-in test uses Kirim and the cash-only Kassa.
+  Xarajat 40 000). The `/bugun` money-in test uses Kirim and the cash-only Kassa. **Built (P3):**
+  the controls assert `ledger.money` (Chiqim 170 000, Xarajat 40 000, Kassa −40 000, Foyda 52 000)
+  on every surface, and `/bugun`'s test reads Kirim and the cash-only Kassa; the new
+  `17-kassa-karta.test.ts` pins Naqd/Karta, the month and the range against the days.
 - `08-staff-access.test.ts`: "ADMIN does not receive profit" is withdrawn (D18). "ADMIN cannot
-  open the owner report" follows §6.
-- `01-bill.test.ts`: the two receipt tests assert the D19 layout.
+  open the owner report" follows §6. **Built (P3):** `[issue 20]` is withdrawn for `[D18] ADMIN
+  receives the same Foyda`, and `[D22] ADMIN opens the whole Hisobot` replaces the control that
+  ADMIN could not open it.
+- `01-bill.test.ts`: the two receipt tests assert the D19 layout. **Not built:** they keep the
+  2026-10-20 rule (Jami = the item rows, Jami − Chegirma = Umumiy; the nasiya slip names its payment);
+  the D19 layout waits for the `receipt.exe` rebuild.
 - Any test that builds a day across midnight uses the 05:00 boundary (D11). No test built a day
   across midnight before P2. `16-trading-day.test.ts` pins the 05:00 boundary through every report,
   the waiter's day, the receipt and the monthly report's trading clock (D11, built 2026-11-28).
@@ -226,6 +252,18 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
   (food 90 000, Chegirma 10 000, Xizmat haqi 15 000, Jami 95 000), not the sum of its lines.
   `11-extras.test.ts`: `[issue 37]` now asserts `/omborxona` arrives in parts, each within 4 096
   characters, every dish once — not one message.
+- `05-expenses.test.ts`: "[issue 18]" (writing off yesterday's avans books the loss today) and
+  "[issue 30]" are met as written (D14, §4).
+- `06-debts.test.ts`: "[D14][D24] a payment on a written-off debt is accepted, keeps it written off
+  until paid in full, and is money in that day" expects WRITTEN_OFF after a part-payment and PAID only
+  when paid in full (D24); both "[issue 31]" tests are met as written. The write-off race test now
+  compares the balance the write-off took through the derived written-off amount, because
+  `Debt.writtenOffAmount` is not a column.
+- `08-staff-access.test.ts`: "[issue 6]" (a payout of Xizmat haqi to a waiter can be recorded) is met
+  as written (D16).
+- New: `20-waiter-pay.test.ts` (D16, D25, D17: payouts, Ishlagan · Berilgan · Qoldiq, `waiter_pay_since`,
+  Chiqim's parts) and `21-write-offs.test.ts` (D14, D24: avans and debt write-offs, their races, and
+  a payment on an older write-off).
 - New, P1 (guards-2): `02-payments` (the losing confirm in Uzbek; a dish added while confirming; a
   dish added as the bill closes; a line removed twice), `04-stock-cost` (`[D26]` ×3, `[D27]`),
   `06-debts` (two full repayments), `08-staff-access` (`[D8]` line audit), `11-extras`

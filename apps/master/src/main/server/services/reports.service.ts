@@ -232,6 +232,8 @@ function buildDebtLedger(debts: ReportDebt[], dayStart: Date, dayEnd: Date) {
         writtenOffAmount: decStr(row.writtenOff),
         // The loss as it stands (what this day's Xarajat counts); sent only when it differs from writtenOffAmount.
         ...(row.lossNow !== null ? { lossNow: decStr(row.lossNow) } : {}),
+        // What the write-off took off at the moment of the write-off (the figure Qarzlar shows); sent only when it differs from writtenOffAmount.
+        ...(row.writtenOffAtWriteOff !== null ? { writtenOffAtWriteOff: decStr(row.writtenOffAtWriteOff) } : {}),
         status: row.status,
         lastRepaymentAt: lastRepaymentAt?.toISOString() ?? null,
         openedToday: isWithinDay(debt.openedAt, dayStart, dayEnd),

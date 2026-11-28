@@ -93,7 +93,7 @@ describe('xarajatSection', () => {
   const exp = (o: Partial<XarajatExpense> & { amount: string; operating: string }): XarajatExpense => ({
     id: `e${++seq}`, occurredAt: '2026-10-01T05:00:00.000Z', reason: 'Sabab', categoryName: 'Operatsion',
     repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE', paymentMethod: 'CASH',
-    isAvans: false, reversedExpenseId: null, ...o,
+    isAvans: false, counted: null, reversedExpenseId: null, ...o,
   });
   const sum = (xs: Array<string | number>) => xs.reduce<number>((a, x) => a + Number(x), 0);
 
@@ -127,7 +127,7 @@ describe('xarajatSection', () => {
   });
 
   it('an avans given and written off the same day: one loss row, the avans row stays in its block and adds nothing to Xarajat', () => {
-    const avans = exp({ id: 'av', reason: 'Oshpazga avans', amount: '200000', operating: '0', repayable: true, repayStatus: 'WRITTEN_OFF', isAvans: true });
+    const avans = exp({ id: 'av', reason: 'Oshpazga avans', amount: '200000', operating: '0', repayable: true, repayStatus: 'WRITTEN_OFF', isAvans: true, counted: '200000' });
     const s = xarajatSection({
       money: { ...day, xarajat: '230000' },
       avansTotal: '200000', // the server's block total, read
@@ -143,8 +143,8 @@ describe('xarajatSection', () => {
   });
 
   it('an avans cancelled the same day is one Bekor qilingan row in the avans block and counts 0 in its total', () => {
-    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
-    const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, reversedExpenseId: 'a' });
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '0' });
+    const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, counted: '0', reversedExpenseId: 'a' });
     const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '0', operatingExpenses: [a, ar], writeOffs: [] });
     expect(s.rows).toEqual([]);
     // C6: the row shows what it counts, 0, like the same-day cancelled expense row; rows add up to the total.
@@ -154,11 +154,25 @@ describe('xarajatSection', () => {
   });
 
   it('an avans undone on a later day still counts in full today (the money did leave), and its row says so', () => {
-    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '90000' });
     const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '90000', operatingExpenses: [a], writeOffs: [] });
     // m4: undone on a later day, so the row is not struck and says Keyin bekor qilingan; the row and the total agree.
     expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '90000', 'UNDONE_LATER']]);
     expect(s.avansTotal).toBe('90000');
+  });
+
+  // The renderer reads each avans row's `counted` and the block total; it holds no copy of the rule. Here the payload's
+  // total (70 000) is deliberately NOT the sum of the rows' amounts the old rule would derive: the rows show what the
+  // server sent. Rows: given 40 000 (counts 40 000), undone the next day 30 000 (counts 30 000), an old undo row (0).
+  it("an old cross-day undo row of an avans counts 0 and says 'Oldingi kun yozuvi bekor qilingan', not struck", () => {
+    const given = exp({ id: 'g', amount: '40000', operating: '0', repayable: true, repayStatus: 'PENDING', isAvans: true, counted: '40000' });
+    const later = exp({ id: 'l', amount: '30000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true, counted: '30000' });
+    const old = exp({ id: 'o', amount: '25000', operating: '0', status: 'REVERSAL', isAvans: true, counted: '0', reversedExpenseId: 'gone' });
+    const s = xarajatSection({ money: { ...day, xarajat: '0' }, avansTotal: '70000', operatingExpenses: [given, later, old], writeOffs: [] });
+    expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([
+      ['g', '40000', 'PENDING'], ['l', '30000', 'UNDONE_LATER'], ['o', '0', 'EARLIER_DAY_UNDO'],
+    ]);
+    expect(sum(s.avansRows.map((r) => r.amount))).toBe(Number(s.avansTotal));
   });
 
   it('a same-day cancelled expense is one struck row contributing 0; the sum still equals Xarajat', () => {

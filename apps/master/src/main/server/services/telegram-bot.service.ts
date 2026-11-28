@@ -632,7 +632,7 @@ export const telegramBotService = {
     }
     // Its own line, not a bullet: the top categories above are not all the parts of Chiqim. A payout is naqd Chiqim, never Xarajat (D16).
     if (Number(L.outflow.waiterPayouts) !== 0) {
-      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(L.outflow.waiterPayouts)}</b> so'm (Chiqim ichida)`);
+      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(L.outflow.waiterPayouts)}</b> so'm (Chiqim tarkibida)`);
     }
     if (Number(L.outflow.pendingRepayable) > 0) {
       lines.push(`  ⏳ Qaytishi kutilayotgan avans: <b>${formatMoney(L.outflow.pendingRepayable)}</b> so'm`);
@@ -727,7 +727,7 @@ export const telegramBotService = {
     lines.push(splitLine('Chiqim', money.chiqim));
     // The month's payload has no category totals, so the payouts are their own line, not a lone bullet of Chiqim.
     if (Number(totals.waiterPayouts) !== 0) {
-      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(totals.waiterPayouts)}</b> so'm (Chiqim ichida)`);
+      lines.push(`  Ofitsiantlarga berildi: <b>${formatMoney(totals.waiterPayouts)}</b> so'm (Chiqim tarkibida)`);
     }
     lines.push('');
 

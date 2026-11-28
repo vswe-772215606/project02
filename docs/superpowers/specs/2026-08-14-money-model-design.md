@@ -1,7 +1,9 @@
 # Money model — design
 
 **Date:** 2026-08-14 · **Status:** slice 1 (WALKOUT removal) implemented 2026-08-14; slices 2-5 outstanding; slice 2 (discount) built on
-`feat/money-rules` 2026-10-02 as P7 of the money rules, with the waive switch of §9
+`feat/money-rules` 2026-10-02 as P7 of the money rules, with the waive switch of §9; slice 4 (cost
+price, §6) built 2026-11-29 as P4 of the money rules on `feat/money-rules-build`; slice 5 (waiter pay, §4)
+built 2026-11-29 as P6 of the money rules on the same branch
 **Branch:** to be cut from `feat/c1-design-system`
 **Scope:** discount, waiter pay, order-line editing, walkout removal, cost discipline. One
 decisions document over the whole money loop; each section below becomes its own
@@ -154,6 +156,18 @@ New surface: `POST /api/finance/waiter-payouts` (ADMIN, OWNER), extension of
 rows. No reversal path in v1 — a mistaken payout is corrected by recording the opposite,
 which is why `amount` is not constrained to positive.
 
+**Built (P6, 2026-11-29), where it differs from the text above.** `WaiterPayout` and
+`waiterPayService` exist; a payout is naqd Chiqim and never Xarajat. Ishlagan, Berilgan and Qoldiq
+are shown **per trading month** (Maoshlar opens on the current one), not for a free date range, and
+Qoldiq is not all-time: earnings and payouts are both counted from the setting `waiter_pay_since`
+(a trading-day key; the migration sets it to the 1st of the month of the upgrade, so earlier months
+count as paid), because counting only one side from a start would leave a false balance. A negative
+amount is cash taken back, zero is refused, and only a WAITER can be paid. Paying works from the
+current month's view only. The cash-drawer change is not `finance.service.dailyForAdmin` alone: the
+payout joins `cashOut` in the day, month and range ledgers, so `money.chiqim.naqd` and Kassa carry it
+everywhere. The route is `POST /api/finance/waiter-payouts` plus `GET /api/finance/waiter-pay`; the
+audit action is `WAITER_PAYOUT_RECORDED`.
+
 ## 5. Order-line editing
 
 **Correctness is already right and must not regress.** Verified across all four paths
@@ -192,6 +206,12 @@ Existing rows with `costPrice = NULL` keep selling and keep booking zero COGS �
 sale over an admin's data-entry gap is the wrong trade on a till. Instead the Ombor page
 gains a "tan narx kiritilmagan" marker and a filter for them, so the list can be cleared by
 hand once. The daily finance screen names the count of such items while any remain.
+
+**Built (P4, 2026-11-29).** `lib/cost-rule.ts`: a dish that still has no tan narx can be sold,
+counted, restocked and switched on or off; any other edit of it, and every new FOOD dish, is
+refused until a tan narx above 0 is entered. The marker is the `Tan narxsiz` chip in Ombor, its
+filter and panel come from `GET /api/stock/missing-cost`, and `missingCostCount` rides
+`/api/finance/daily` into a line on Kunlik moliya that links to the list.
 
 ## 7. WALKOUT removal
 
@@ -271,8 +291,8 @@ Each is independently shippable, in this order. The first two clear surface the 
 2. **Discount simplification.** Deletion plus one column and one validation.
 3. **Order-line editing.** The shared `OrderLineEditor`, plus the audit rows and
    `canceledById`.
-4. **Cost price discipline.** Service validation, Ombor marker and filter.
-5. **Waiter pay.** The only new table and the only new screen behaviour.
+4. **Cost price discipline.** Service validation, Ombor marker and filter. Built 2026-11-29 (P4).
+5. **Waiter pay.** The only new table and the only new screen behaviour. Built 2026-11-29 (P6).
 
 ## 12. Out of scope
 

@@ -79,6 +79,8 @@ export function debtLedgerRow(
   remaining: Prisma.Decimal;
   writtenOff: Prisma.Decimal;
   lossNow: Prisma.Decimal | null;
+  /** What the write-off took off at the moment of the write-off (`writtenOffAmountOf`); null unless it differs from `writtenOff`. */
+  writtenOffAtWriteOff: Prisma.Decimal | null;
   status: DebtLedgerStatus;
 } {
   const repaidToday = total(debt.repayments.filter((row) => row.paidAt >= dayStart && row.paidAt < dayEnd));
@@ -88,17 +90,19 @@ export function debtLedgerRow(
     const writtenOff = writtenOffAsOf(debt, dayEnd);
     const loss = Prisma.Decimal.max(debt.remainingAmount, zero());
     const writtenOffToday = debt.writtenOffAt >= dayStart;
+    const takenAtWriteOff = writtenOffAmountOf(debt) ?? writtenOff;
     return {
       repaidToday,
       totalRepaid,
       remaining: zero(),
       writtenOff,
       lossNow: writtenOffToday && !loss.eq(writtenOff) ? loss : null,
+      writtenOffAtWriteOff: takenAtWriteOff.eq(writtenOff) ? null : takenAtWriteOff,
       status: 'WRITTEN_OFF',
     };
   }
 
   const remaining = debt.originalAmount.minus(totalRepaid);
   const status: DebtLedgerStatus = remaining.lte(0) ? 'PAID' : totalRepaid.gt(0) ? 'PARTIAL' : 'OPEN';
-  return { repaidToday, totalRepaid, remaining, writtenOff: zero(), lossNow: null, status };
+  return { repaidToday, totalRepaid, remaining, writtenOff: zero(), lossNow: null, writtenOffAtWriteOff: null, status };
 }
