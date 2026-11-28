@@ -95,6 +95,82 @@ describe('Day corrections', () => {
     }).toEqual({ expenses, audits, messages: 0, profit: '10000' });
   });
 
+  it('[D13] a successful correction leaves exactly one DAY_CORRECTED row holding both before and after', async () => {
+    const rowsFor = async (what: string) =>
+      (await env.prisma.auditLog.findMany({ where: { action: 'DAY_CORRECTED' } })).filter((a) => (a.metadata as any).what === what);
+    await svc.apply({ tradingDay: D1, actorUserId: 'seed-admin', what: 'one-row', entityType: 'Expense', write: gas(1000) });
+    const rows = await rowsFor('one-row');
+    expect({ count: rows.length, before: (rows[0]?.metadata as any)?.before, after: (rows[0]?.metadata as any)?.after }).toEqual({
+      count: 1,
+      before: { profit: '10000' },
+      after: { profit: '9000' },
+    });
+  });
+
+  it('[D13] when the "after" read fails the change stays saved, the call resolves, the row awaits its figure and the owner is told', async () => {
+    const expenses = await env.prisma.expense.count();
+    const orig = env.svc.reports.dailyLedger.bind(env.svc.reports);
+    let n = 0;
+    const spy2 = vi.spyOn(env.svc.reports, 'dailyLedger').mockImplementation(async (d: any) => {
+      n += 1;
+      if (n >= 2) throw new Error('ledger down');
+      return orig(d);
+    });
+    let outcome: any;
+    let messages: string[] = [];
+    try {
+      messages = await messagesDuring(async () => {
+        outcome = await svc.apply({ tradingDay: D1, actorUserId: 'seed-admin', what: 'after-fails', entityType: 'Expense', write: gas(2000) });
+      });
+    } finally {
+      spy2.mockRestore();
+    }
+    const rows = (await env.prisma.auditLog.findMany({ where: { action: 'DAY_CORRECTED' } })).filter((a) => (a.metadata as any).what === 'after-fails');
+    expect({
+      resolved: !!outcome,
+      expenses: (await env.prisma.expense.count()) - expenses,
+      rows: rows.length,
+      before: (rows[0]?.metadata as any)?.before,
+      after: (rows[0]?.metadata as any)?.after,
+      messages: messages.map((m) => m.split('\n').pop()),
+    }).toEqual({
+      resolved: true,
+      expenses: 1,
+      rows: 1,
+      before: { profit: '9000' },
+      after: null,
+      messages: ["Foyda: 9 000 → noma'lum"],
+    });
+  });
+
+  it('[D13] a past-day change that does not move the profit (avans: Chiqim, not Xarajat) still writes the row and tells the owner', async () => {
+    const before = (await env.svc.reports.dailyLedger(D1)).pnl.profit;
+    let r: any;
+    const messages = await messagesDuring(async () => {
+      r = await svc.apply({
+        tradingDay: D1, actorUserId: 'seed-admin', what: 'avans', entityType: 'Expense',
+        write: (tx: any) => tx.expense.create({ data: { categoryId: 'seed-cat-operational', repayable: true, amount: 3000, reason: 'Avans', occurredAt: at(`${D1}T13:00`), createdById: 'seed-admin' } }),
+      });
+    });
+    const rows = (await env.prisma.auditLog.findMany({ where: { action: 'DAY_CORRECTED' } })).filter((a) => (a.metadata as any).what === 'avans');
+    expect({ moved: r.before.profit !== r.after.profit, rows: rows.length, after: (rows[0]?.metadata as any)?.after, messages: messages.length, before }).toEqual({
+      moved: false, rows: 1, after: { profit: before }, messages: 1, before,
+    });
+  });
+
+  it('[D13] a correction for today or a later trading day is refused and writes nothing', async () => {
+    const expenses = await env.prisma.expense.count();
+    const audits = await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } });
+    const attempt = (tradingDay: string) =>
+      svc.apply({ tradingDay, actorUserId: 'seed-admin', what: 'today', entityType: 'Expense', write: gas(500) }).then(() => 'resolved', (e: any) => e.code);
+    const outcomes = [await attempt(D2), await attempt('2026-10-05')];
+    expect({
+      outcomes,
+      expenses: (await env.prisma.expense.count()) - expenses,
+      audits: (await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } })) - audits,
+    }).toEqual({ outcomes: ['VALIDATION', 'VALIDATION'], expenses: 0, audits: 0 });
+  });
+
   it('every trading day before today is closed (05:00 boundary)', async () => {
     setClock(at(`${D2}T11:00`));
     const at1100 = [await svc.isClosedDay(D1), await svc.isClosedDay(D2)];

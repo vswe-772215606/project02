@@ -178,12 +178,12 @@ export const alertService = {
     );
   },
 
-  /** A sale drove an item's counted stock to zero. Gated by alert_low_stock_enabled. */
   /** A past trading day was corrected (money rules D13). Always sent; the caller awaits it. */
   async dayCorrected(m: DayCorrectionInput): Promise<void> {
     await send(formatDayCorrection(m));
   },
 
+  /** A sale drove an item's counted stock to zero. Gated by alert_low_stock_enabled. */
   async itemStockOut(p: { itemName: string }): Promise<void> {
     if (!boolSetting('alert_low_stock_enabled', true)) return;
     await send(

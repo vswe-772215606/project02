@@ -14,21 +14,24 @@ export function formatDayCorrection(m: {
   what: string;
   actorName: string;
   before: DaySnapshot;
-  after: DaySnapshot;
+  /** null: the figure after the change could not be read (the change itself is saved). */
+  after: DaySnapshot | null;
 }): string {
   const change = (label: string, a: string, b: string) => `${label}: ${formatUZS(a)} → ${formatUZS(b)} so'm`;
+  const after = m.after;
   const lines = [
     "<b>O'tgan kun tuzatildi</b>",
     `Kun: ${formatDayKeyUZ(m.tradingDay)}`,
     `Nima: ${escapeHtml(m.what)}`,
     `Kim: ${escapeHtml(m.actorName)}`,
-    change('Foyda', m.before.profit, m.after.profit),
+    after === null ? `Foyda: ${formatUZS(m.before.profit)} → noma'lum` : change('Foyda', m.before.profit, after.profit),
   ];
-  if (m.before.expected !== undefined && m.after.expected !== undefined) {
-    lines.push(change('Kutilgan', m.before.expected, m.after.expected));
+  if (after === null) return lines.join('\n');
+  if (m.before.expected !== undefined && after.expected !== undefined) {
+    lines.push(change('Kutilgan', m.before.expected, after.expected));
   }
-  if (m.before.difference !== undefined && m.after.difference !== undefined) {
-    lines.push(change('Farq', m.before.difference, m.after.difference));
+  if (m.before.difference !== undefined && after.difference !== undefined) {
+    lines.push(change('Farq', m.before.difference, after.difference));
   }
   return lines.join('\n');
 }

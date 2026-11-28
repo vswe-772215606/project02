@@ -11,6 +11,10 @@ export const auditRepo = {
     return (tx ?? getPrisma()).auditLog.create({ data });
   },
 
+  async updateMetadata(id: string, metadata: Prisma.InputJsonValue, tx?: Tx) {
+    return (tx ?? getPrisma()).auditLog.update({ where: { id }, data: { metadata } });
+  },
+
   async list(
     params: {
       action?: Prisma.EnumAuditActionFilter<'AuditLog'>['equals'];
