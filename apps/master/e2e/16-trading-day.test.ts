@@ -150,7 +150,7 @@ describe('The trading day ends at 05:00 (D11)', () => {
     const anchor = env.svc.time.tradingDayStart(EVE);
     const msg: string = env.svc.telegram.formatReportMessage(anchor, await env.svc.reports.daily(anchor));
     expect({
-      title: msg.includes('29.09.2026 — kunlik moliyaviy hisobot'),
+      title: msg.includes('29.09.2026 — kunlik hisobot'),
       bills: msg.match(/Yopilgan buyurtmalar: <b>(\d+)<\/b>/)?.[1],
     }).toEqual({ title: true, bills: '3' });
   });

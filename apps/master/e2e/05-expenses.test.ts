@@ -50,11 +50,10 @@ describe('Day 1', () => {
     }).toEqual({ operating: 0, cashOut: 80000 });
   });
 
-  it('[issue 8] Telegram /xarajatlar "Foyda hisobida" equals the expense counted in profit (as /bugun shows it)', async () => {
+  it('[issue 8] Telegram /xarajatlar "Xarajat" equals the expense counted in profit (as /bugun shows it)', async () => {
     const l = await ledger(D1);
-    const summary = await env.svc.expenses.listByDate(env.svc.time.tradingDayStart(D1));
-    const msg: string = env.svc.telegram.formatExpensesMessage(env.svc.time.tradingDayStart(D1), summary);
-    const shown = Number((msg.match(/Foyda hisobida: <b>([^<]+)<\/b>/)?.[1] ?? '').replace(/\D/g, ''));
+    const msg: string = await env.svc.telegram.buildExpensesMessage(D1);
+    const shown = Number((msg.match(/Xarajat: <b>([^<]+)<\/b>/)?.[1] ?? '').replace(/\D/g, ''));
     expect(shown, `/xarajatlar shows ${shown}; /bugun and the P&L use ${l.pnl.operatingExpense}`).toBe(n(l.pnl.operatingExpense));
   });
 

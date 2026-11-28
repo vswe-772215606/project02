@@ -8,6 +8,11 @@ let env: Env;
 let w: World;
 const D = '2026-10-01';
 let ledger: any;
+const money = (s: string) => Number(String(s).replace(/[^\d-]/g, ''));
+const pick = (msg: string, label: string) => {
+  const m = msg.match(new RegExp(`${label}: <b>([^<]+)</b>`));
+  return m ? money(m[1]!) : NaN;
+};
 let made: { cash: any; card: any; refused: { status: number; body: any } };
 
 // Hand-computed truth for the day below, worked out line by line:
@@ -77,6 +82,19 @@ describe('An expense is Naqd or Karta (D10)', () => {
 });
 
 describe('Telegram (D9, §4 33)', () => {
+  it('[D9] /bugun: Kirim 110 000 with its Karta lines, Kassa 30 000, and the nasiya sale outside Kirim', async () => {
+    const msg: string = env.svc.telegram.formatReportMessage(env.svc.time.tradingDayStart(D), await env.svc.reports.daily(env.svc.time.tradingDayStart(D)));
+    const kirimBlock = msg.split('📥 <b>Kirim</b>')[1]!.split('\n  Kirim:')[0]!;
+    expect({
+      kirim: pick(msg, 'Kirim'),
+      kassa: pick(msg, 'Kassa'),
+      kartaSotuv: pick(msg, 'Karta sotuv'),
+      kartaNasiya: pick(msg, "Nasiya to'lovi \\(karta\\)"),
+      nasiyaInKirim: kirimBlock.includes('Nasiyaga sotildi'),
+      nasiyaSold: pick(msg, 'Nasiyaga sotildi'),
+    }).toEqual({ kirim: 110000, kassa: 30000, kartaSotuv: 40000, kartaNasiya: 10000, nasiyaInKirim: false, nasiyaSold: 24000 });
+  });
+
   it('[issue 33] /bugun groups money with spaces and never with commas', async () => {
     const anchor = at(`${D}T12:00`);
     const report = await env.svc.reports.daily(anchor);

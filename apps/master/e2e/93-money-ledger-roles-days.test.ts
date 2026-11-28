@@ -562,19 +562,23 @@ describe(`Every surface reports the same day ${D}`, () => {
       sent.mockRestore();
     }
     const L = await ledger(D);
+    // The message speaks the ledger's words (money rules D17): every figure is read from L.money or the ledger core.
+    // Kassa is the cash alone (D9): 175 000 here, not the 270 000 drawer movement that had card money inside.
     expect({
-      closed: pick(msg, 'Yopilgan buyurtmalar'), canceled: pick(msg, 'Bekor qilinganlar'), gross: pick(msg, 'Yalpi sotuv'), discount: pick(msg, 'Chegirmalar'),
-      netSales: pick(msg, 'Sof sotuv'), service: pick(msg, '✨ Xizmat haqi (ofitsiantlarga)'), cash: pick(msg, 'Naqd (sotuvdan)'), card: pick(msg, 'Karta (sotuvdan)'),
-      debtSales: pick(msg, 'Qarzga sotildi'), repaid: pick(msg, 'Qaytgan qarz'), moneyIn: pick(msg, '📥 Jami kelgan'), expenseGross: pick(msg, 'Kiritilgan'),
-      sameDayReversal: pick(msg, 'Bekor qilingan'), operating: pick(msg, 'Foyda hisobida'), profit: pick(msg, 'Sof foyda'), drawer: pick(msg, "Kassa o'zgarishi"),
-      outstanding: pick(msg, "Qarz qoldig'i"),
+      closed: pick(msg, 'Yopilgan buyurtmalar'), canceled: pick(msg, 'Bekor qilinganlar'), gross: pick(msg, 'Ovqat jami'), discount: pick(msg, 'Chegirma'),
+      sotuv: pick(msg, 'Sotuv'), service: pick(msg, '✨ Xizmat haqi'), cash: pick(msg, 'Naqd sotuv'), card: pick(msg, 'Karta sotuv'),
+      debtSales: pick(msg, 'Nasiyaga sotildi'), repaid: (pick(msg, "Nasiya to'lovi (naqd)") || 0) + (pick(msg, "Nasiya to'lovi (karta)") || 0),
+      kirim: pick(msg, 'Kirim'), chiqim: pick(msg, 'Chiqim'), tanNarx: pick(msg, 'Tan narx'), xarajat: pick(msg, 'Xarajat'),
+      foyda: pick(msg, 'Foyda'), kassa: pick(msg, 'Kassa'), outstanding: pick(msg, "Qarz qoldig'i"),
     }, `message:\n${msg}`).toEqual({
       closed: L.sales.closedCount, canceled: L.sales.canceledCount, gross: n(L.sales.gross), discount: n(L.sales.discount),
-      netSales: n(L.sales.netSales), service: n(L.sales.serviceCharge), cash: n(L.cashflow.orderCash), card: n(L.cashflow.orderCard),
-      debtSales: n(L.sales.debtSales), repaid: n(L.cashflow.debtRepaidCash) + n(L.cashflow.debtRepaidCard), moneyIn: n(L.cashflow.realCashIn), expenseGross: n(L.outflow.expenseGross),
-      sameDayReversal: n(L.outflow.expenseSameDayReversal), operating: n(L.outflow.operatingExpense), profit: n(L.pnl.profit), drawer: n(L.cashflow.drawerMovement),
-      outstanding: n(L.debt.outstandingAsOfEod),
+      sotuv: n(L.money.sotuv), service: n(L.money.xizmatHaqi), cash: n(L.cashflow.orderCash), card: n(L.cashflow.orderCard),
+      debtSales: n(L.sales.debtSales), repaid: n(L.cashflow.debtRepaidCash) + n(L.cashflow.debtRepaidCard),
+      kirim: n(L.money.kirim.jami), chiqim: n(L.money.chiqim.jami), tanNarx: n(L.money.tanNarx), xarajat: n(L.money.xarajat),
+      foyda: n(L.pnl.profit), kassa: n(L.money.kassa), outstanding: n(L.debt.outstandingAsOfEod),
     });
+    // Hand-worked: Kirim 340 000 = realCashIn; Chiqim 70 000 = 90 000 - 20 000; Kassa = 225 000 + 20 000 - 70 000 = 175 000.
+    expect({ kirim: n(L.money.kirim.jami), chiqim: n(L.money.chiqim.jami), kassa: n(L.money.kassa) }).toEqual({ kirim: 340000, chiqim: 70000, kassa: 175000 });
   });
 });
 

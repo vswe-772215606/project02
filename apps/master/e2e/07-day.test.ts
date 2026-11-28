@@ -147,24 +147,37 @@ describe('Reports on the till (area 6)', () => {
 });
 
 describe("Owner's Telegram (area 7)", () => {
-  it('[issue 13] /bugun "Kassaga kelgan pul" lines add up to "Jami kelgan"', async () => {
-    const report = await env.svc.reports.daily(env.svc.time.tradingDayStart(D));
-    const msg: string = env.svc.telegram.formatReportMessage(env.svc.time.tradingDayStart(D), report);
-    const block = msg.split('Kassaga kelgan pul')[1]!.split('Jami kelgan')[0]!;
+  const day = () => env.svc.time.tradingDayStart(D);
+
+  it('[issue 13] /bugun: the Kirim lines add up to Kirim, and Kassa is the cash alone (D9)', async () => {
+    const msg: string = env.svc.telegram.formatReportMessage(day(), await env.svc.reports.daily(day()));
+    const block = msg.split('📥 <b>Kirim</b>')[1]!.split('\n  Kirim:')[0]!;
     const listed = [...block.matchAll(/<b>([^<]+)<\/b> so'm/g)].map((m) => money(m[1]!));
-    const total = pick(msg, '📥 Jami kelgan');
-    expect(listed.reduce((s, v) => s + v, 0), `lines listed: ${listed.join(' + ')} (includes Qarzga sotildi, misses the avans return); Jami kelgan ${total}`).toBe(total);
+    expect({ listed: listed.reduce((s, v) => s + v, 0), kirim: pick(msg, 'Kirim'), kassa: pick(msg, 'Kassa') })
+      .toEqual({ listed: 180000, kirim: 180000, kassa: -40000 });
   });
 
-  it('[issue 9] /hafta "Sotuv" is the same Sof sotuv as /bugun', async () => {
-    const report = await env.svc.reports.daily(env.svc.time.tradingDayStart(D));
-    const msg: string = env.svc.telegram.formatWeekSummary([{ date: env.svc.time.tradingDayStart(D), report }]);
-    expect(pick(msg, 'Sotuv'), `/hafta Sotuv vs Sof sotuv ${TRUTH.netSales} (Xizmat haqi ${TRUTH.service})`).toBe(TRUTH.netSales);
+  it('[issue 9] /hafta "Sotuv" is the same Sotuv as /bugun', async () => {
+    const msg: string = env.svc.telegram.formatWeekSummary([{ date: day(), report: await env.svc.reports.daily(day()) }]);
+    expect(pick(msg, 'Sotuv'), `/hafta Sotuv vs Sotuv ${TRUTH.netSales} (Xizmat haqi ${TRUTH.service})`).toBe(TRUTH.netSales);
   });
 
-  it('[issue 12] /oylik shows the terms of "Sof foyda" so the owner can check it', async () => {
-    const month = await env.svc.reports.monthly(env.svc.time.tradingDayStart(D));
-    const msg: string = env.svc.telegram.formatMonthlyMessage(month);
-    expect(msg).toMatch(/Tan narxi/);
+  it('[issue 12] /oylik shows the terms of Foyda so the owner can check it: Sotuv − Tan narx − Xarajat', async () => {
+    const msg: string = env.svc.telegram.formatMonthlyMessage(await env.svc.reports.monthly(day()));
+    expect({ sotuv: pick(msg, 'Sotuv'), tanNarx: pick(msg, 'Tan narx'), xarajat: pick(msg, 'Xarajat'), foyda: pick(msg, 'Foyda'), kassa: pick(msg, 'Kassa') })
+      .toEqual({ sotuv: 165000, tanNarx: 73000, xarajat: 40000, foyda: 52000, kassa: -40000 });
+  });
+
+  it('[D17] /xarajatlar: Chiqim is the 170 000 paid out; Xarajat is the 40 000 that reduces profit', async () => {
+    const msg: string = await env.svc.telegram.buildExpensesMessage(D);
+    expect({ chiqim: pick(msg, 'Chiqim'), xarajat: pick(msg, 'Xarajat') }).toEqual({ chiqim: 170000, xarajat: 40000 });
+  });
+
+  it("[D17] /umumiy uses the ledger's words", async () => {
+    const msg: string = env.svc.telegram.formatSummaryMessage(await env.svc.reports.summary({ from: day(), to: day() }));
+    expect({
+      sotuv: pick(msg, 'Sotuv'), tanNarx: pick(msg, 'Tan narx'), xarajat: pick(msg, 'Xarajat'), foyda: pick(msg, 'Foyda'),
+      kirim: pick(msg, 'Kirim'), chiqim: pick(msg, 'Chiqim'), kassa: pick(msg, 'Kassa'),
+    }).toEqual({ sotuv: 165000, tanNarx: 73000, xarajat: 40000, foyda: 52000, kirim: 180000, chiqim: 170000, kassa: -40000 });
   });
 });
