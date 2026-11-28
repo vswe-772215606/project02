@@ -24,7 +24,6 @@ export const settingsService = {
 
       return ![
         'daily_report_telegram_enabled',
-        'daily_report_telegram_time',
         'monthly_report_telegram_enabled',
         'monthly_report_telegram_time',
         'telegram_bot_token',
@@ -42,7 +41,6 @@ export const settingsService = {
   canEdit(key: string, role: 'OWNER' | 'ADMIN'): boolean {
     if ([
       'daily_report_telegram_enabled',
-      'daily_report_telegram_time',
       'monthly_report_telegram_enabled',
       'monthly_report_telegram_time',
       'telegram_bot_token',

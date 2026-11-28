@@ -31,6 +31,15 @@ const setTelegram = async () => {
 const closeDay = (body: Record<string, unknown>) => w.admin.call('POST', '/api/day-close', body);
 
 describe("The owner's day report (D21)", () => {
+  const run = async (local: string) => {
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    setClock(at(local));
+    await env.svc.financeReport.runOwnerDayReports();
+    const msgs = spy.mock.calls.map((c) => String(c[0]));
+    spy.mockRestore();
+    return msgs;
+  };
+
   it('[D21] on by default once Telegram is configured, with nothing seeded', async () => {
     expect(env.svc.financeReport.ownerDayReportEnabled(), 'no token yet').toBe(false);
     await setTelegram();
@@ -53,6 +62,14 @@ describe("The owner's day report (D21)", () => {
       .toEqual({ status: 201, report: 'BOT_OFF', reportSentAt: null, sent: 0 });
   });
 
+  it('[D21] a close whose report Telegram refused is sent after 05:00, once', async () => {
+    const first = await run(`${B}T05:01`); // day A ended at 05:00 on B
+    const again = await run(`${B}T05:02`);
+    const row = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: A } });
+    expect({ first: first.length, again: again.length, hasCount: first[0]?.includes("Kutilgan: <b>145 000</b> so'm"), sentAt: !!row.reportSentAt })
+      .toEqual({ first: 1, again: 0, hasCount: true, sentAt: true });
+  });
+
   it('[D21] closing the day sends the owner the report with the count', async () => {
     setClock(at(`${B}T12:00`));
     await w.relogin();
@@ -70,7 +87,58 @@ describe("The owner's day report (D21)", () => {
     }
     const row = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: B } });
     expect(row.reportSentAt?.toISOString()).toBe(at(`${B}T23:00`).toISOString());
-    const audit = await env.prisma.auditLog.findMany({ where: { action: 'REPORT_SENT' } });
-    expect(audit.map((a) => a.metadata)).toEqual([expect.objectContaining({ date: B, kind: 'closed' })]);
+    // A's report went out at 05:01 on B (the test above); B's close adds exactly one more.
+    const audit = await env.prisma.auditLog.findMany({ where: { action: 'REPORT_SENT' }, orderBy: { createdAt: 'asc' } });
+    expect(audit.map((a) => a.metadata)).toEqual([
+      expect.objectContaining({ date: A, kind: 'closed' }),
+      expect.objectContaining({ date: B, kind: 'closed' }),
+    ]);
+  });
+
+  it('[D21] a closed day already reported sends nothing more at 05:00', async () => {
+    expect(await run('2026-09-29T05:01')).toEqual([]);
+  });
+
+  it('[D21] a day not closed by 05:00 is sent at 05:00, marked "kun yopilmadi"', async () => {
+    setClock(at('2026-09-29T13:00'));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 2]], { payments: [{ method: 'CASH', amount: 90000 }] });
+    const msgs = await run('2026-09-30T05:01');
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]!.startsWith('<b>Kun yopilmadi</b> — kassa sanalmadi')).toBe(true);
+    expect(msgs[0]).toContain('29.09.2026');
+  });
+
+  it('[D21] with the till off at 05:00, the report goes at the next start', async () => {
+    setClock(at('2026-09-30T12:00'));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.somsa, 1]], { payments: [{ method: 'CASH', amount: 8000 }] });
+    // No run at 05:00 on 01.10 — the till was off. It starts at 09:00.
+    const msgs = await run('2026-10-01T09:00');
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toContain('30.09.2026');
+  });
+
+  it("[issue 22] a bill closed after the day's count reaches the owner at 05:00", async () => {
+    setClock(at('2026-10-01T20:00'));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'CASH', amount: 45000 }] });
+    // The window runs from B's count (28.09 23:00): 90 000 + 8 000 + 45 000 = 143 000 in; Ertalab kassada 48 000.
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage').mockResolvedValue('SENT');
+    setClock(at('2026-10-01T23:00'));
+    const r = await closeDay({ counted: 191000, carryOver: 91000, expectedSeen: 191000 });
+    spy.mockRestore();
+    expect(r.body.report).toBe('SENT');
+    setClock(at('2026-10-01T23:30'));
+    await sale(w, w.w2, [[w.items.somsa, 1]], { payments: [{ method: 'CASH', amount: 8000 }] });
+    const msgs = await run('2026-10-02T05:01');
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]!.startsWith("<b>Kun yopilgandan keyin o'zgardi</b>")).toBe(true);
+    expect(msgs[0]).toContain("Kutilgan: <b>191 000</b> so'm"); // the count's window is unchanged
+  });
+
+  it('[D21] a day with no bill and no money gets no report', async () => {
+    expect(await run('2026-10-03T05:01')).toEqual([]);
+    expect(env.svc.settings.get('daily_report_last_sent_date')).toBe('2026-10-02');
   });
 });

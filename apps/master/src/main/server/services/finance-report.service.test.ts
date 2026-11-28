@@ -178,3 +178,83 @@ describe('sendMonthlyTelegramSummary: the month is marked sent only when Telegra
     expect(m.audit.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ action: 'REPORT_SEND_FAILED', metadata: { period: '2026-09', kind: 'monthly', reason } })]);
   });
 });
+
+describe('runOwnerDayReports: the marker moves only when a day duty is done (D21)', () => {
+  // Each test owns its days: the retry window is module state, like the master process.
+  const marker = () => m.upsert.mock.calls.filter((c) => c[0] === 'daily_report_last_sent_date').map((c) => c[1]);
+  const busyDay = { sales: { closedCount: 1 }, money: { kirim: { jami: '45000' }, chiqim: { jami: '0' } } };
+  const quietDay = { sales: { closedCount: 0 }, money: { kirim: { jami: '0' }, chiqim: { jami: '0' } } };
+  afterEach(() => {
+    vi.useRealTimers();
+    m.ledger = quietDay;
+  });
+
+  it('SENT: an unclosed day with a bill is sent marked kun yopilmadi and the marker moves', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-01');
+    m.ledger = busyDay;
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-03T00:01:00Z')); // 05:01 on 03.11
+    expect(m.sendMessage.mock.calls[0]![0].startsWith('<b>Kun yopilmadi</b> — kassa sanalmadi\n\nDAY REPORT')).toBe(true);
+    expect(marker()).toEqual(['2026-11-02']);
+    expect(metadata()).toEqual([{ date: '2026-11-02', kind: 'unclosed', channel: 'telegram' }]);
+  });
+
+  it('NONE: a quiet day sends nothing and its duty is done', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-04');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-06T00:01:00Z'));
+    expect(m.sendMessage).not.toHaveBeenCalled();
+    expect(marker()).toEqual(['2026-11-05']);
+  });
+
+  it('BOT_OFF: no audit row, no marker; the next minute tries again', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-07');
+    m.ledger = busyDay;
+    m.sendMessage.mockResolvedValue('BOT_OFF');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:01:00Z'));
+    expect({ audit: m.audit.mock.calls.length, marker: marker() }).toEqual({ audit: 0, marker: [] });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:02:00Z'));
+    expect(marker()).toEqual(['2026-11-08']);
+  });
+
+  it('FAILED: logged, no marker, and the day waits 10 minutes before the next try', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    m.settings.set('daily_report_last_sent_date', '2026-11-10');
+    m.ledger = busyDay;
+    m.sendMessage.mockResolvedValue('FAILED');
+    const t0 = new Date('2026-11-12T00:01:00Z');
+    vi.setSystemTime(t0);
+    await financeReportService.runOwnerDayReports(t0);
+    expect(actions()).toEqual(['REPORT_SEND_FAILED']);
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date(t0.getTime() + 9 * 60 * 1000));
+    expect({ sends: m.sendMessage.mock.calls.length, marker: marker() }).toEqual({ sends: 1, marker: [] });
+    await financeReportService.runOwnerDayReports(new Date(t0.getTime() + 10 * 60 * 1000 + 1));
+    expect({ sends: m.sendMessage.mock.calls.length, marker: marker() }).toEqual({ sends: 2, marker: ['2026-11-11'] });
+  });
+
+  it('a close not yet reported is sent as the close report and stamped', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-13');
+    m.findByDay.mockResolvedValue(close({ day: '2026-11-14' }));
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-15T00:01:00Z'));
+    expect(m.markReportSent).toHaveBeenCalledTimes(1);
+    expect(metadata()).toEqual([{ date: '2026-11-14', kind: 'closed', channel: 'telegram' }]);
+    expect(marker()).toEqual(['2026-11-14']);
+  });
+
+  it('a close already reported sends the late update only when money moved after the count', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-16');
+    m.findByDay.mockResolvedValue(close({ day: '2026-11-17', reportSentAt: new Date() }));
+    await financeReportService.runOwnerDayReports(new Date('2026-11-18T00:01:00Z'));
+    expect(m.sendMessage).not.toHaveBeenCalled();
+    m.settings.set('daily_report_last_sent_date', '2026-11-18');
+    m.findByDay.mockResolvedValue(close({ day: '2026-11-19', reportSentAt: new Date() }));
+    m.ledger = busyDay;
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-20T00:01:00Z'));
+    expect(m.sendMessage.mock.calls[0]![0].startsWith("<b>Kun yopilgandan keyin o'zgardi</b>")).toBe(true);
+    expect(m.markReportSent).not.toHaveBeenCalled();
+    expect(metadata()).toEqual([{ date: '2026-11-19', kind: 'late', channel: 'telegram' }]);
+  });
+});

@@ -558,9 +558,10 @@ describe(`Every surface reports the same day ${D}`, () => {
     await env.svc.settings.loadAll();
     // Captured inside the mock: vitest's mockRestore() also clears mock.calls.
     let msg = '';
-    const sent = vi.spyOn(env.svc.telegram, 'sendMessage').mockImplementation(async (text: string) => { msg = text; });
+    const sent = vi.spyOn(env.svc.telegram, 'sendMessage').mockImplementation(async (text: string) => { msg = text; return 'SENT'; });
     try {
-      await env.svc.financeReport.sendDailyTelegramSummary(at(`${D}T23:31`));
+      // D21: D is not closed, so its report goes once the day has ended (05:00 on D1), marked "kun yopilmadi".
+      await env.svc.financeReport.runOwnerDayReports(at(`${D1}T05:01`));
     } finally {
       sent.mockRestore();
     }
