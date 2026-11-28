@@ -3,6 +3,8 @@
 // booked (money rules D14, D24). The ledger figures themselves are pinned by 05, 06, 92 and 93.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { alertService } from '../src/main/server/services/alert.service';
+import { debtRepo } from '../src/main/server/repositories/debt.repo';
+import { expenseRepo } from '../src/main/server/repositories/expense.repo';
 import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
@@ -17,6 +19,28 @@ const answer = (r: { status: number; body: any }) => [r.status, r.body?.error?.c
 const nameOf = async (username: string) => (await env.prisma.user.findFirstOrThrow({ where: { username } })).fullName;
 const avansOf = async (reason: string) => (await env.prisma.expense.findFirstOrThrow({ where: { reason } })).id;
 const debtOf = async (name: string) => env.prisma.debt.findFirstOrThrow({ where: { debtorName: name } });
+
+// Holds the first request at its read of the row (made outside any transaction: one SQLite
+// connection) until the second has made the same read, so both pass the pre-check before either
+// writes. Only the transaction's own claim can then refuse the second.
+const collide = async <T>(repo: { findById: (id: string, tx?: any) => Promise<T> }, id: string, run: () => Promise<Array<{ status: number; body: any }>>) => {
+  const original = repo.findById.bind(repo);
+  let readers = 0;
+  let open!: () => void;
+  const bothRead = new Promise<void>((resolve) => { open = resolve; });
+  const spy = vi.spyOn(repo, 'findById').mockImplementation(async (rowId: string, tx?: any) => {
+    const row = await original(rowId, tx);
+    if (!tx && rowId === id && readers < 2) { readers += 1; if (readers === 2) open(); await bothRead; }
+    return row;
+  });
+  try {
+    const answers = await run();
+    expect(readers, 'both requests made the pre-check read').toBe(2);
+    return answers;
+  } finally {
+    spy.mockRestore();
+  }
+};
 
 const avansAlert = vi.spyOn(alertService, 'avansWriteOff').mockImplementation(async () => {});
 const debtAlert = vi.spyOn(alertService, 'debtWriteOff').mockImplementation(async () => {});
@@ -55,13 +79,13 @@ describe('Avans write-off', () => {
     expect(await expenseOf(W)).toBe(before + 50000);
   });
 
-  it('[D14] two write-offs of one avans at the same moment: one lands, one alert, one loss', async () => {
+  it('[D14] two write-offs of one avans, both past the pre-check: one lands, one alert, one loss', async () => {
     avansAlert.mockClear();
     const id = await avansOf('Bozorchiga avans');
     const before = await expenseOf(W);
-    const both = await Promise.all([1, 2].map(() => w.admin.call('POST', `/api/expenses/${id}/write-off`, { reason: 'Topilmadi' })));
-    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(both.find((r) => r.status === 409)!.body.error.code).toBe('EXPENSE_ALREADY_WRITTEN_OFF');
+    const both = await collide(expenseRepo, id, () => Promise.all([1, 2].map(() => w.admin.call('POST', `/api/expenses/${id}/write-off`, { reason: 'Topilmadi' }))));
+    expect(both.map(answer).sort()).toEqual([[200, null], [409, 'EXPENSE_ALREADY_WRITTEN_OFF']]);
+    expect((await env.prisma.expense.findUniqueOrThrow({ where: { id } })).writtenOffReason).toBe('Topilmadi');
     expect(await env.prisma.auditLog.count({ where: { action: 'EXPENSE_WRITTEN_OFF', entityId: id } })).toBe(1);
     expect(avansAlert).toHaveBeenCalledTimes(1);
     expect(await expenseOf(W)).toBe(before + 30000);
@@ -79,13 +103,13 @@ describe('Debt write-off', () => {
     expect(debtAlert.mock.calls[0]![0]).toEqual({ debtorName: 'Salim aka', amount: '60000', reason: 'Shahardan ketgan', actorName: await nameOf('owner') });
   });
 
-  it('[D14] two write-offs of one debt at the same moment: one lands, one alert, one loss', async () => {
+  it('[D14] two write-offs of one debt, both past the pre-check: one lands, one alert, one loss', async () => {
     debtAlert.mockClear();
     const juft = await debtOf('Juft');
     const before = await expenseOf(W);
-    const both = await Promise.all([1, 2].map(() => w.admin.call('POST', `/api/debts/${juft.id}/write-off`, { reason: 'Shahardan ketgan' })));
-    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(both.find((r) => r.status === 409)!.body.error.code).toBe('DEBT_ALREADY_WRITTEN_OFF');
+    const both = await collide(debtRepo, juft.id, () => Promise.all([1, 2].map(() => w.admin.call('POST', `/api/debts/${juft.id}/write-off`, { reason: 'Shahardan ketgan' }))));
+    expect(both.map(answer).sort()).toEqual([[200, null], [409, 'DEBT_ALREADY_WRITTEN_OFF']]);
+    expect((await debtOf('Juft')).status).toBe('WRITTEN_OFF');
     expect(await env.prisma.auditLog.count({ where: { action: 'DEBT_WRITTEN_OFF', entityId: juft.id } })).toBe(1);
     expect(debtAlert).toHaveBeenCalledTimes(1);
     expect(await expenseOf(W)).toBe(before + 45000);
