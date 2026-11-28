@@ -113,6 +113,14 @@ export const AUDIT_GROUPS: Array<{ label: string; values: string[] }> = [
   },
 ];
 
+/** The label of an audit row: a day correction of today's counted window says so (`sameDay` in its metadata). */
+export function auditLabel(action: string, metadata: unknown): string {
+  if (action === 'DAY_CORRECTED' && typeof metadata === 'object' && metadata !== null && (metadata as { sameDay?: unknown }).sameDay === true) {
+    return 'Bugungi sanoq tuzatildi';
+  }
+  return AUDIT_LABELS[action] ?? action;
+}
+
 /**
  * Color tone for a given action, for badges on the audit page.
  */

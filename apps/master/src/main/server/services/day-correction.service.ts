@@ -84,6 +84,7 @@ export const dayCorrectionService = {
     if (!(await dayCorrectionService.isCounted(input.tradingDay, input.at))) {
       throw Errors.Validation("Tuzatish faqat o'tgan kun uchun");
     }
+    const sameDay = input.tradingDay === tradingDayOf(new Date());
     const done = await serial(async () => {
       // The profit "before" and "after" are read outside the transaction: the master has one SQLite
       // connection, and a ledger read inside the callback would wait for the transaction holding it.
@@ -97,6 +98,8 @@ export const dayCorrectionService = {
           sourceEntityType: input.entityType,
           sourceEntityId: input.entityIdOf ? input.entityIdOf(result) : null,
           before,
+          // Only for today's counted window, so a past day's record keeps its shape.
+          ...(sameDay ? { sameDay: true } : {}),
         };
         const row = await auditRepo.create(
           {
@@ -128,6 +131,7 @@ export const dayCorrectionService = {
       const actor = await userRepo.findNameById(input.actorUserId);
       await alertService.dayCorrected({
         tradingDay: input.tradingDay,
+        isToday: sameDay,
         what: input.what,
         actorName: actor?.fullName ?? '-',
         before: done.before,

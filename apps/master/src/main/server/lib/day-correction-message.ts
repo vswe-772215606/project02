@@ -7,6 +7,8 @@ export type DaySnapshot = { profit: string; expected?: string; difference?: stri
 /** The owner's message for a corrected past day: what changed, who did it, the figures either side. */
 export function formatDayCorrection(m: {
   tradingDay: string;
+  /** The corrected day is the current trading day (a pre-count entry): the caller decides, the clock is not read here. */
+  isToday: boolean;
   what: string;
   actorName: string;
   before: DaySnapshot;
@@ -16,7 +18,7 @@ export function formatDayCorrection(m: {
   const change = (label: string, a: string, b: string) => `${label}: ${formatUZS(a)} → ${formatUZS(b)} so'm`;
   const after = m.after;
   const lines = [
-    "<b>O'tgan kun tuzatildi</b>",
+    m.isToday ? '<b>Bugungi sanoq tuzatildi</b>' : "<b>O'tgan kun tuzatildi</b>",
     `Kun: ${formatDayKeyUZ(m.tradingDay)}`,
     `Nima: ${escapeHtml(m.what)}`,
     `Kim: ${escapeHtml(m.actorName)}`,

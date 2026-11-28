@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDayCorrection } from './day-correction-message';
 
-const base = { tradingDay: '2026-09-30', what: "Chiqim qo'shildi: Gaz — 30 000 so'm", actorName: 'Admin' };
+const base = { tradingDay: '2026-09-30', what: "Chiqim qo'shildi: Gaz — 30 000 so'm", actorName: 'Admin', isToday: false };
 
 describe('formatDayCorrection', () => {
   it('names the day, what, who, and profit before and after', () => {
@@ -35,5 +35,15 @@ describe('formatDayCorrection', () => {
     });
     expect(text.split('\n').slice(-2)).toEqual(["Kutilgan: 500 000 → 470 000 so'm", "Farq: -20 000 → 10 000 so'm"]);
     expect(formatDayCorrection({ ...base, before: { profit: '1' }, after: { profit: '1', expected: '5' } })).not.toContain('Kutilgan');
+  });
+
+  it("names today's count when the corrected day is today", () => {
+    const text = formatDayCorrection({ ...base, tradingDay: '2026-10-01', isToday: true, before: { profit: '30000' }, after: { profit: '0' } });
+    expect(text.split('\n')[0]).toBe('<b>Bugungi sanoq tuzatildi</b>');
+    expect(text).toContain('Kun: 01.10.2026');
+    expect(text).not.toContain("O'tgan kun");
+  });
+  it("keeps O'tgan kun for a past day", () => {
+    expect(formatDayCorrection({ ...base, before: { profit: '1' }, after: { profit: '1' } }).split('\n')[0]).toBe("<b>O'tgan kun tuzatildi</b>");
   });
 });
