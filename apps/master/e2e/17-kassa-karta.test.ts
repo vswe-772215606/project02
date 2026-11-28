@@ -67,3 +67,12 @@ describe('An expense is Naqd or Karta (D10)', () => {
       .toEqual({ cashOut: TRUTH.chiqim.jami, naqd: TRUTH.chiqim.naqd, karta: TRUTH.chiqim.karta });
   });
 });
+
+describe('Telegram (D9, §4 33)', () => {
+  it('[issue 33] /bugun groups money with spaces and never with commas', async () => {
+    const anchor = at(`${D}T12:00`);
+    const report = await env.svc.reports.daily(anchor);
+    const msg: string = env.svc.telegram.formatReportMessage(anchor, report);
+    expect({ commas: /\d,\d{3}/.test(msg), nbsp: /\d\u00a0\d{3}/.test(msg), spaced: /\d \d{3}/.test(msg) }, msg).toEqual({ commas: false, nbsp: false, spaced: true });
+  });
+});

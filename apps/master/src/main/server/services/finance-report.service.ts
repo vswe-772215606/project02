@@ -27,12 +27,6 @@ function previousMonthBounds(now: Date): { start: Date; key: string } {
   return { start, key };
 }
 
-function formatMoney(value: string) {
-  return new Intl.NumberFormat('uz-UZ', {
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
-
 function formatDateLabel(date: Date) {
   // Render in Tashkent so the label matches the data the report buckets by.
   const key = localDayKey(date); // YYYY-MM-DD

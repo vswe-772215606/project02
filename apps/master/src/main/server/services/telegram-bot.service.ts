@@ -14,11 +14,8 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 
-function formatMoney(value: string | number) {
-  return new Intl.NumberFormat('uz-UZ', {
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
+// Explicit ASCII-space grouping: `uz-UZ` groups with commas or NBSP depending on the ICU data (money rules §4, 33).
+const formatMoney = formatUZS;
 
 /**
  * Render "DD.MM.YYYY" in Tashkent. The previous implementation used
