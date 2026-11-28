@@ -69,8 +69,8 @@ function chiqimBullets(report: DailyReport): RowSpec[] {
 /** The Kirim lines shared by Kirim va chiqim and the Yakuniy hisobot. */
 function kirimLines(report: DailyReport): RowSpec[] {
   return [
-    { label: 'Naqd sotuv', value: report.cashflow.orderCash },
-    { label: 'Karta sotuv', value: report.cashflow.orderCard },
+    { label: "Naqd to'lov", value: report.cashflow.orderCash },
+    { label: "Karta to'lov", value: report.cashflow.orderCard },
     { label: "Nasiya to'lovi (naqd)", value: report.cashflow.debtRepaymentsCash, tone: 'good' },
     { label: "Nasiya to'lovi (karta)", value: report.cashflow.debtRepaymentsCard, tone: 'good' },
     { label: 'Qaytgan avans', value: report.cashflow.expenseReturns, tone: 'good' },

@@ -48,8 +48,8 @@ describe('rangeFoydaRows', () => {
 
 describe('rangeCashView', () => {
   const v = rangeCashView(summary);
-  it('Kirim: Naqd sotuv + Karta sotuv + Nasiya to\'lovi + Qaytgan avans = Kirim', () => {
-    expect(v.kirim.map((r) => r.label)).toEqual(['Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi", 'Qaytgan avans', 'Kirim']);
+  it('Kirim: Naqd to\'lov + Karta to\'lov + Nasiya to\'lovi + Qaytgan avans = Kirim', () => {
+    expect(v.kirim.map((r) => r.label)).toEqual(["Naqd to'lov", "Karta to'lov", "Nasiya to'lovi", 'Qaytgan avans', 'Kirim']);
     expect(v.kirim.slice(0, -1).reduce((s, r) => s + n(r.value), 0)).toBe(n(v.kirim.at(-1)!.value));
   });
   // C7: one list adds up. The categories are the parts of Chiqim (they sum to it); Naqd and Karta are not

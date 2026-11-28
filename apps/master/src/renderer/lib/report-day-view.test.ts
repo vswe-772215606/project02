@@ -55,7 +55,7 @@ describe('cashflowView', () => {
   const v = cashflowView(report);
   it('Kirim lines add up to Kirim and Chiqim Naqd + Karta to Chiqim', () => {
     expect(v.kirim.map((r) => r.label)).toEqual([
-      'Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim',
+      "Naqd to'lov", "Karta to'lov", "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim',
     ]);
     const lines = v.kirim.slice(0, -1).reduce((s, r) => s + n(r.value), 0);
     expect(lines).toBe(n(v.kirim.at(-1)!.value));

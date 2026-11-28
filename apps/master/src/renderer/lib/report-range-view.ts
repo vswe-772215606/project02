@@ -80,14 +80,14 @@ export type RangeCashView = {
   kassa: { label: string; value: string; tone: 'good' | 'danger' | 'neutral' };
 };
 
-/** Kirim va chiqim for a range. Kassa is the cash alone; the card figures are Karta sotuv and Shundan karta. */
+/** Kirim va chiqim for a range. Kassa is the cash alone; the card figures are Karta to'lov and Shundan karta. */
 export function rangeCashView(report: SummaryReport): RangeCashView {
   const m = report.money;
   const kassa = Number(m.kassa);
   return {
     kirim: [
-      { label: 'Naqd sotuv', value: report.incomes.salesByPaymentMethod.cash },
-      { label: 'Karta sotuv', value: report.incomes.salesByPaymentMethod.card },
+      { label: "Naqd to'lov", value: report.incomes.salesByPaymentMethod.cash },
+      { label: "Karta to'lov", value: report.incomes.salesByPaymentMethod.card },
       { label: "Nasiya to'lovi", value: report.cash.debtRepaid },
       { label: 'Qaytgan avans', value: report.cash.expenseReturns },
       { label: 'Kirim', value: m.kirim.jami, emphasis: 'bold' },

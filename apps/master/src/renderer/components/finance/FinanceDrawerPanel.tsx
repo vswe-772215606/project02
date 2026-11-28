@@ -61,7 +61,7 @@ export function FinanceDrawerPanel({
       <div className="min-h-0 flex-1 overflow-auto">
         <Seam className="content-start">
           <Row columns={ROW_COLUMNS}>
-            <span>Naqd sotuv</span>
+            <span>Naqd to&apos;lov</span>
             <RowMoney>{formatMoney(data.cashflow.cashIn)}</RowMoney>
           </Row>
           <Row columns={ROW_COLUMNS}>
