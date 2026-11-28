@@ -62,6 +62,7 @@ export function ExpenseCreateDialog({
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
       onCreated?.();
       onOpenChange(false);
     },

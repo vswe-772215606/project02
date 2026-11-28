@@ -274,3 +274,22 @@ describe('waiter_pay_since that cannot be read', () => {
     expect(n(sep.by.Aziz.owed)).toBe(-7000); // earned 35 000 - paid (35 000 + 7 000)
   });
 });
+
+describe("Chiqimlar' Chiqim (D17)", () => {
+  it("[D17] on a payout day Chiqimlar's Chiqim is the ledger's Chiqim", async () => {
+    // 2026-11-02: an ordinary 12 000 naqd expense and a 5 000 payout to Aziz. Chiqim = 12 000 + 5 000 = 17 000.
+    await clock('2026-11-02T12:00');
+    expect((await w.admin.call('POST', '/api/expenses', { amount: 12000, reason: 'Gaz', occurredAt: at('2026-11-02T11:00').toISOString() })).status).toBe(201);
+    expect((await pay({ waiterId: w.waiterIds.w1, amount: 5000 })).status).toBe(201);
+    const day = '2026-11-02';
+    const admin = await w.admin.get(`/api/finance/daily?date=${day}`);
+    const owner = await w.owner.get(`/api/reports/daily?date=${day}`);
+    expect(admin.ledger.money.chiqim.jami).toBe('17000'); // what the Chiqimlar tile now reads
+    expect(owner.ledger.money.chiqim.jami).toBe(admin.ledger.money.chiqim.jami);
+    // The expense totals stay expense-only: the payout is not counted twice.
+    const list = await w.admin.get(`/api/expenses?date=${day}`);
+    expect(list.totals.cashOut).toBe('12000');
+    expect(admin.ledger.lines.waiterPayouts).toHaveLength(1);
+    expect(admin.ledger.lines.waiterPayouts[0]).toMatchObject({ waiterName: 'Aziz', amount: '5000' });
+  });
+});

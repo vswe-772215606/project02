@@ -45,6 +45,7 @@ export function ExpenseReturnDialog({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
       onSuccess?.();
       onClose();
     },
