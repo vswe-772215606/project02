@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { OrderStatus, Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 
 type Tx = Prisma.TransactionClient;
@@ -31,6 +31,21 @@ export const orderLineRepo = {
       where: { id },
       data: { quantity },
     });
+  },
+
+  /**
+   * A Sanoq counted what was on the shelf, so every portion an open order held
+   * is already out of that count (D26). Returns how many portions that was.
+   */
+  async settleOpenLinesForCount(menuItemId: string, tx: Tx): Promise<number> {
+    const open = await tx.orderLine.findMany({
+      where: { menuItemId, isCanceled: false, order: { status: { in: [OrderStatus.DRAFT, OrderStatus.SENT] } } },
+      select: { id: true, quantity: true },
+    });
+    for (const line of open) {
+      await tx.orderLine.update({ where: { id: line.id }, data: { countedQty: line.quantity } });
+    }
+    return open.reduce((sum, line) => sum + line.quantity, 0);
   },
 
   /** Marks a live line cancelled, as one conditional statement. False when it already was. */

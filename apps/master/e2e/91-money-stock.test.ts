@@ -725,7 +725,7 @@ describe('7. Sanoq (count correction) — Osh, on D3; writes no money', () => {
     const audit = await env.prisma.auditLog.findFirst({ where: { action: 'STOCK_COUNT_SET', entityId: w.items.osh }, orderBy: { createdAt: 'desc' } });
     expect.soft({ userId: audit?.userId, metadata: audit?.metadata }, 'the audit row').toEqual({
       userId: 'seed-admin',
-      metadata: { itemName: 'Osh', countBefore: base, countAfter: 10, note: 'Kechki sanoq' },
+      metadata: { itemName: 'Osh', countBefore: base, countAfter: 10, note: 'Kechki sanoq', heldByOpenOrders: 0 },
     });
     const listed = await w.admin.get('/api/audit?action=STOCK_COUNT_SET&pageSize=5');
     expect.soft(listed.items?.[0]?.entityId, 'GET /api/audit shows it first').toBe(w.items.osh);

@@ -204,3 +204,45 @@ describe('Stock and food cost', () => {
     });
   });
 });
+
+describe('A Sanoq, then a cancel (D26)', () => {
+  beforeAll(async () => {
+    await w.relogin(); // earlier tests moved the clock 26 hours
+  });
+  const somsa = () => itemState(env, w.items.somsa).then((s) => s.stock!);
+  const count = (countedQty: number) => w.admin.post(`/api/stock/${w.items.somsa}/count`, { countedQty });
+  const lineOf = (orderId: string) => env.prisma.orderLine.findFirstOrThrow({ where: { orderId, isCanceled: false } });
+
+  it('[D26] a line added before the Sanoq returns nothing when removed by hand', async () => {
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.somsa, 5]]);
+    await count(90);
+    await w.w1.post(`/api/orders/${id}/lines/${(await lineOf(id)).id}/cancel`, {});
+    expect(await somsa()).toBe(90); // was 95
+  });
+
+  it('[D26] the 12-hour cleanup after a Sanoq returns nothing', async () => {
+    const id = await openOrder(w.w2, w.nextTable(), [[w.items.somsa, 5]]);
+    await count(90);
+    setClock(new Date(Date.now() + 13 * 60 * 60 * 1000));
+    await w.relogin();
+    await env.svc.scheduler.runDraftCleanup();
+    const draft = await env.prisma.order.findUniqueOrThrow({ where: { id } });
+    expect({ status: draft.status, stock: await somsa() }).toEqual({ status: 'CANCELED', stock: 90 }); // was 95
+  });
+
+  it('[D26] portions added after the Sanoq still come back; the counted ones do not', async () => {
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.somsa, 5]]);
+    await count(90);
+    await w.w1.post(`/api/orders/${id}/items`, { menuItemId: w.items.somsa, quantity: 2 }); // merges: 7 on the line
+    const line = await lineOf(id);
+    const afterAdd = await somsa();
+    await w.w1.patch(`/api/orders/${id}/lines/${line.id}/quantity`, { quantity: 4 });
+    const decreased = await env.prisma.orderLine.findUniqueOrThrow({ where: { id: line.id } });
+    const afterDecrease = await somsa();
+    await w.w1.post(`/api/orders/${id}/lines/${line.id}/cancel`, {});
+    expect({
+      quantityAfterAdd: line.quantity, afterAdd, afterDecrease,
+      cogsAfterDecrease: Number(decreased.cogsSnapshot), afterCancel: await somsa(),
+    }).toEqual({ quantityAfterAdd: 7, afterAdd: 88, afterDecrease: 90, cogsAfterDecrease: 16000, afterCancel: 90 }); // was 91, then 95
+  });
+});

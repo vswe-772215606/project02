@@ -4,7 +4,9 @@ import { deferAfterCommit, deferEmit, flushDeferredEmits, withEmitContext } from
 import { getPrisma } from '../lib/prisma';
 import { alertService } from './alert.service';
 import { auditService } from './audit.service';
+import { restoreSplit } from '../lib/stock-restore';
 import { menuRepo } from '../repositories/menu.repo';
+import { orderLineRepo } from '../repositories/orderLine.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { expenseRepo } from '../repositories/expense.repo';
 
@@ -109,30 +111,38 @@ export const stockService = {
     if (!item) throw Errors.NotFound('Menu item');
     if (item.kind === MenuItemKind.SERVICE) return;
 
-    if (item.counted) {
+    const fresh = await tx.orderLine.findUnique({
+      where: { id: line.id },
+      select: { quantity: true, countedQty: true, cogsSnapshot: true, isCanceled: true },
+    });
+    if (!fresh) return;
+    // D26: portions the latest Sanoq already counted do not come back.
+    const { toStock, countedQtyAfter } = restoreSplit(fresh, portions);
+
+    if (item.counted && toStock > 0) {
       const before = await tx.menuItem.findUnique({
         where: { id: item.id },
         select: { stockCount: true },
       });
-      await menuRepo.incrementStockCounted(item.id, portions, tx);
+      await menuRepo.incrementStockCounted(item.id, toStock, tx);
       deferEmit('admin', 'stock:changed', { menuItemId: item.id });
       if ((before?.stockCount ?? 0) <= 0) {
         deferEmit('all', 'menu:itemAvailability', { menuItemId: item.id, isAvailable: true });
       }
     }
 
-    const fresh = await tx.orderLine.findUnique({
-      where: { id: line.id },
-      select: { quantity: true, cogsSnapshot: true, isCanceled: true },
-    });
-    if (!fresh || fresh.isCanceled) return;
+    // A cancelled line keeps its snapshot (reports filter it). A decrease keeps the
+    // line: countedQty follows the quantity down, and cogs shrinks in proportion
+    // whether or not portions came back (D5: a shortfall has no money effect).
+    if (fresh.isCanceled) return;
     const cogs = fresh.cogsSnapshot ?? new Prisma.Decimal(0);
-    if (cogs.eq(0) || fresh.quantity <= 0) return;
     const remainingQty = Math.max(fresh.quantity - portions, 0);
-    const newCogs = cogs.mul(remainingQty).div(fresh.quantity);
     await tx.orderLine.update({
       where: { id: line.id },
-      data: { cogsSnapshot: newCogs },
+      data: {
+        countedQty: countedQtyAfter,
+        ...(cogs.eq(0) || fresh.quantity <= 0 ? {} : { cogsSnapshot: cogs.mul(remainingQty).div(fresh.quantity) }),
+      },
     });
   },
 
@@ -248,6 +258,7 @@ export const stockService = {
         });
         const before = fresh.stockCount;
         await menuRepo.setStock(item.id, input.countedQty, tx);
+        const heldByOpenOrders = await orderLineRepo.settleOpenLinesForCount(item.id, tx);
 
         const created = await stockEntryRepo.create({
           menuItem: { connect: { id: item.id } },
@@ -270,6 +281,7 @@ export const stockService = {
             countBefore: before,
             countAfter: input.countedQty,
             note: input.note?.trim() || null,
+            heldByOpenOrders,
           },
         }, tx);
 

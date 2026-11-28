@@ -370,6 +370,9 @@ model OrderLine {
 
   cogsSnapshot          Decimal?
   consumptionSnapshot   Json?
+  // Portions of this line the item's latest Sanoq already counted out of stock
+  // (money rules D26). A restore returns only the portions above it.
+  countedQty            Int       @default(0)
 
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
