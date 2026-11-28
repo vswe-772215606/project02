@@ -3,6 +3,7 @@ import { Errors } from '../lib/errors';
 import { expenseContribution } from '../lib/expense-contribution';
 import { getPrisma } from '../lib/prisma';
 import { expenseRepo } from '../repositories/expense.repo';
+import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { userRepo } from '../repositories/user.repo';
 import { auditService } from './audit.service';
 import { alertService } from './alert.service';
@@ -45,7 +46,12 @@ function repayStatus(item: NonNullable<Awaited<ReturnType<typeof expenseRepo.fin
   return 'PENDING';
 }
 
-function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
+/** The ids among `ids` that are a Keldi payment: one query for the whole page. */
+function keldiIdsOf(ids: string[]) {
+  return stockEntryRepo.expenseIdsWithEntry(ids);
+}
+
+function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>, keldiIds: Set<string>) {
   if (!item) {
     return null;
   }
@@ -92,7 +98,15 @@ function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
     tradingDay: tradingDayOf(item.occurredAt),
     isCorrection: tradingDayOf(item.occurredAt) < tradingDayOf(item.createdAt),
     isFoodPurchase: item.categoryId === FOOD_PURCHASE_CATEGORY_ID,
+    // A real Keldi payment: the expense a stock entry points at (what undoing it takes back).
+    isKeldi: keldiIds.has(item.id),
   };
+}
+
+/** One expense with its Keldi flag (a single extra lookup). */
+async function mapOne(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
+  if (!item) return null;
+  return mapExpense(item, await keldiIdsOf([item.id]));
 }
 
 export const expenseService = {
@@ -206,12 +220,13 @@ export const expenseService = {
     const writeOffLoss = writeOffs.reduce((sum, loss) => sum.plus(loss.amount), new Prisma.Decimal(0));
     operating = operating.plus(writeOffLoss);
 
+    const keldiIds = await keldiIdsOf(items.map((item) => item.id));
     return {
       date: tradingDayOf(date),
       items: items.map((item) => mapExpense({
         ...item,
         reversals: [],
-      } as any)!),
+      } as any, keldiIds)!),
       totals: {
         gross: decimalToString(gross),
         reversal: decimalToString(reversal),
@@ -257,7 +272,8 @@ export const expenseService = {
     limit?: number;
   }) {
     const items = await expenseRepo.search(filters);
-    let mapped = items.map((item) => mapExpense({ ...item, reversals: [] } as any)!);
+    const keldiIds = await keldiIdsOf(items.map((item) => item.id));
+    let mapped = items.map((item) => mapExpense({ ...item, reversals: [] } as any, keldiIds)!);
 
     // openRepayable also implies "not fully returned" — SQL filter covers
     // `repayable && !writtenOffAt`; drop fully-RETURNED here.
@@ -374,7 +390,7 @@ export const expenseService = {
         entityIdOf: (row) => row.id,
       });
       // No "Katta chiqim" alert as well: the correction message already carries the amount.
-      return mapExpense(await expenseRepo.findById(result.id));
+      return mapOne(await expenseRepo.findById(result.id));
     }
 
     const expense = await getPrisma().$transaction(write);
@@ -388,7 +404,7 @@ export const expenseService = {
       categoryName: category.name,
     });
 
-    return mapExpense(await expenseRepo.findById(expense.id));
+    return mapOne(await expenseRepo.findById(expense.id));
   },
 
   async recordReturn(input: {
@@ -449,7 +465,7 @@ export const expenseService = {
       }, tx);
     });
 
-    return mapExpense(await expenseRepo.findById(original.id));
+    return mapOne(await expenseRepo.findById(original.id));
   },
 
   async writeOff(input: {
@@ -529,7 +545,7 @@ export const expenseService = {
       actorName: actor?.fullName ?? null,
     });
 
-    return mapExpense(await expenseRepo.findById(original.id));
+    return mapOne(await expenseRepo.findById(original.id));
   },
 
   async reverse(input: {
@@ -614,9 +630,12 @@ export const expenseService = {
         : await getPrisma().$transaction(write);
 
       await flushDeferredEmits();
+      const keldiIds = await keldiIdsOf([result.originalId, result.reversalId]);
+      const undone = await expenseRepo.findById(result.originalId);
+      const reversalRow = await expenseRepo.findById(result.reversalId);
       return {
-        original: await expenseRepo.findById(result.originalId),
-        reversal: await expenseRepo.findById(result.reversalId),
+        original: undone && { ...undone, isKeldi: keldiIds.has(undone.id) },
+        reversal: reversalRow && { ...reversalRow, isKeldi: keldiIds.has(reversalRow.id) },
       };
     });
   },

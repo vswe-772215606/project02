@@ -134,9 +134,12 @@ describe('undoChoice', () => {
 });
 
 describe('isKeldiPayment', () => {
-  it('is a Mahsulot xaridi whose reason the Keldi flow wrote', () => {
-    expect(isKeldiPayment({ isFoodPurchase: true, reason: 'Keldi: Osh' })).toBe(true);
-    expect(isKeldiPayment({ isFoodPurchase: true, reason: "Go'sht" })).toBe(false);
-    expect(isKeldiPayment({ isFoodPurchase: false, reason: 'Keldi: Osh' })).toBe(false);
+  it('follows the stock-entry flag the server sets, never the reason text', () => {
+    expect(isKeldiPayment({ isKeldi: true })).toBe(true);
+    expect(isKeldiPayment({ isKeldi: false })).toBe(false);
+  });
+  it('a Mahsulot xaridi typed "Keldi: Somsa" is not a Keldi unless the server says so', () => {
+    expect(isKeldiPayment({ isKeldi: false, isFoodPurchase: true, reason: 'Keldi: Somsa' } as { isKeldi: boolean })).toBe(false);
+    expect(isKeldiPayment({ isKeldi: true, isFoodPurchase: true, reason: 'Somsa (nom o\'zgargan)' } as { isKeldi: boolean })).toBe(true);
   });
 });

@@ -462,3 +462,38 @@ describe('Corrections to a whole day (D11, D13, D23)', () => {
     });
   });
 });
+
+describe('Keldi flag and the kind/category pair (review fixes)', () => {
+  const DAY = '2026-10-01';
+  const rowOf = async (id: string) => (await w.admin.get(`/api/expenses?date=${DAY}`)).items.find((e: any) => e.id === id);
+
+  it('[I1] a paid Keldi expense row is isKeldi; a form entry typed "Keldi: Somsa" is not; the flag rides list, search and create', async () => {
+    setClock(at(`${DAY}T10:00`));
+    const entry = await w.admin.post(`/api/stock/${w.items.somsa}/restock`, { qty: 2, paidUzs: 4000 });
+    const typed = await w.admin.post('/api/expenses', { amount: 5000, reason: 'Keldi: Somsa', kind: 'FOOD_PURCHASE' });
+    const plain = await w.admin.post('/api/expenses', { amount: 6000, reason: 'Un xaridi', kind: 'OPERATING' });
+    const search = (await w.admin.get('/api/expenses/search?q=Keldi&limit=500')).items as any[];
+    expect({
+      keldiRow: (await rowOf(entry.expenseId))?.isKeldi,
+      typedRow: (await rowOf(typed.id))?.isKeldi,
+      typedCreate: typed.isKeldi,
+      plainCreate: plain.isKeldi,
+      searchFlags: Object.fromEntries(search.filter((e) => [entry.expenseId, typed.id].includes(e.id)).map((e) => [e.id, e.isKeldi])),
+    }).toEqual({
+      keldiRow: true,
+      typedRow: false,
+      typedCreate: false,
+      plainCreate: false,
+      searchFlags: { [entry.expenseId]: true, [typed.id]: false },
+    });
+  });
+
+  it('[I1] undoing the Keldi gives the reversal pair: original isKeldi, the reversal row is not', async () => {
+    setClock(at(`${DAY}T10:30`));
+    const entry = await w.admin.post(`/api/stock/${w.items.somsa}/restock`, { qty: 1, paidUzs: 2000 });
+    const r = await w.admin.post(`/api/expenses/${entry.expenseId}/reverse`, { note: "Noto'g'ri kiritildi" });
+    const rows = (await w.admin.get(`/api/expenses?date=${DAY}`)).items as any[];
+    expect({ original: r.original.isKeldi, reversal: r.reversal.isKeldi, listReversal: rows.find((e) => e.id === r.reversal.id)?.isKeldi })
+      .toEqual({ original: true, reversal: false, listReversal: false });
+  });
+});

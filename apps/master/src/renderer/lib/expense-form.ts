@@ -92,7 +92,7 @@ export function undoChoice(item: UndoItem, today: string): { allowed: false } | 
   return { allowed: true, correctionDay: item.tradingDay < today ? item.tradingDay : null };
 }
 
-/** A Keldi payment is the Mahsulot xaridi the Keldi flow wrote ("Keldi: <dish>"). */
-export function isKeldiPayment(item: { isFoodPurchase: boolean; reason: string }): boolean {
-  return item.isFoodPurchase && item.reason.startsWith('Keldi: ');
+/** A Keldi payment is the expense a stock entry points at: the server says so (`isKeldi`), the reason text does not count. */
+export function isKeldiPayment(item: { isKeldi: boolean }): boolean {
+  return item.isKeldi;
 }

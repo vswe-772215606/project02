@@ -19,6 +19,19 @@ export const stockEntryRepo = {
   },
 
   /**
+   * Which of these expense ids are a Keldi payment, i.e. linked from a stock entry (the same link
+   * `findByExpenseId` follows). One query for a whole page of expenses.
+   */
+  async expenseIdsWithEntry(expenseIds: string[], tx?: Tx): Promise<Set<string>> {
+    if (expenseIds.length === 0) return new Set();
+    const rows = await (tx ?? getPrisma()).stockEntry.findMany({
+      where: { expenseId: { in: expenseIds } },
+      select: { expenseId: true },
+    });
+    return new Set(rows.flatMap((r) => (r.expenseId ? [r.expenseId] : [])));
+  },
+
+  /**
    * A Sanoq of this dish taken after the given entry. By `occurredAt` (the JS clock the
    * controllers stamp), with `createdAt` breaking a tie inside one millisecond.
    */

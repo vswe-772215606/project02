@@ -55,6 +55,8 @@ export type ExpenseItem = {
   /** Entered or undone on a later trading day than the one it belongs to (a day correction). */
   isCorrection: boolean;
   isFoodPurchase: boolean;
+  /** The expense a Keldi (stock entry) paid: undoing it takes portions and tan narx back. */
+  isKeldi: boolean;
 };
 
 export const expensesApi = {
