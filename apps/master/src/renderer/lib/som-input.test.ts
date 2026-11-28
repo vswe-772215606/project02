@@ -26,4 +26,19 @@ describe('parseSom', () => {
     expect([parseSom('', any), parseSom('abc', any)])
       .toEqual([{ ok: false, message: 'Summani kiriting' }, { ok: false, message: "Summa raqam bo'lishi kerak" }]);
   });
+  it('reads a figure grouped with a real no-break space', () => {
+    expect(parseSom('45\u00a0000', any)).toEqual({ ok: true, value: 45000 });
+  });
+  it('accepts 15 digits, the most the server takes, and refuses 16', () => {
+    const tooBig = { ok: false, message: 'Summa juda katta' };
+    expect([
+      parseSom('999999999999999', positive),
+      parseSom('1234567890123456', any),
+      parseSom('9007199254740993', any),
+      parseSom('99999999999999999999', positive),
+    ]).toEqual([{ ok: true, value: 999_999_999_999_999 }, tooBig, tooBig, tooBig]);
+  });
+  it('does not count leading zeros as digits', () => {
+    expect(parseSom('0000000000000045', any)).toEqual({ ok: true, value: 45 });
+  });
 });
