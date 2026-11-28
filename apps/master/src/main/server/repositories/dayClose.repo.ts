@@ -10,6 +10,16 @@ export const dayCloseRepo = {
     return (tx ?? getPrisma()).dayClose.findFirst({ orderBy: { closedAt: 'desc' }, include });
   },
 
+  /** The closedAt of every count made after `since`, oldest first. */
+  async closedAtsAfter(since: Date, tx?: Tx): Promise<Date[]> {
+    const rows = await (tx ?? getPrisma()).dayClose.findMany({
+      where: { closedAt: { gt: since } },
+      orderBy: { closedAt: 'asc' },
+      select: { closedAt: true },
+    });
+    return rows.map((r) => r.closedAt);
+  },
+
   async findByDay(day: string, tx?: Tx) {
     return (tx ?? getPrisma()).dayClose.findUnique({ where: { day }, include });
   },

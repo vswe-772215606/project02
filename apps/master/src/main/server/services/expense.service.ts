@@ -10,7 +10,8 @@ import { alertService } from './alert.service';
 import { writeOffService } from './write-off.service';
 import { stockService } from './stock.service';
 import { flushDeferredEmits, withEmitContext } from '../lib/socket-events';
-import { expenseDayRule } from '../lib/expense-day';
+import { expenseDayRule, isCorrectionRow, isCountedMoment } from '../lib/expense-day';
+import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { formatUZS } from '../lib/format';
 import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
 import { dayCorrectionService } from './day-correction.service';
@@ -51,7 +52,15 @@ function keldiIdsOf(ids: string[]) {
   return stockEntryRepo.expenseIdsWithEntry(ids);
 }
 
-function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>, keldiIds: Set<string>) {
+/** What the list needs to say whether a row is a correction and whether undoing it now needs the flag. */
+type CorrectionContext = { today: string; closedAts: Date[] };
+
+/** Counts made after `since`: every row of the page was written after its own moment, so none is missed. */
+async function correctionContext(since: Date): Promise<CorrectionContext> {
+  return { today: tradingDayOf(new Date()), closedAts: await dayCloseRepo.closedAtsAfter(since) };
+}
+
+function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>, keldiIds: Set<string>, ctx: CorrectionContext) {
   if (!item) {
     return null;
   }
@@ -96,7 +105,15 @@ function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>, keld
     createdByName: item.createdBy.fullName,
     createdAt: item.createdAt.toISOString(),
     tradingDay: tradingDayOf(item.occurredAt),
-    isCorrection: tradingDayOf(item.occurredAt) < tradingDayOf(item.createdAt),
+    isCorrection: isCorrectionRow({ occurredAt: item.occurredAt, createdAt: item.createdAt, closedAts: ctx.closedAts }),
+    // The same pure helper the create/undo guard uses: a past day, or a moment before the latest count.
+    needsCorrection: isCountedMoment({
+      day: tradingDayOf(item.occurredAt),
+      today: ctx.today,
+      pastDayClosed: tradingDayOf(item.occurredAt) < ctx.today,
+      at: item.occurredAt,
+      latestCloseAt: ctx.closedAts.length > 0 ? (ctx.closedAts[ctx.closedAts.length - 1] ?? null) : null,
+    }),
     isFoodPurchase: item.categoryId === FOOD_PURCHASE_CATEGORY_ID,
     // A real Keldi payment: the expense a stock entry points at (what undoing it takes back).
     isKeldi: keldiIds.has(item.id),
@@ -106,7 +123,7 @@ function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>, keld
 /** One expense with its Keldi flag (a single extra lookup). */
 async function mapOne(item: Awaited<ReturnType<typeof expenseRepo.findById>>) {
   if (!item) return null;
-  return mapExpense(item, await keldiIdsOf([item.id]));
+  return mapExpense(item, await keldiIdsOf([item.id]), await correctionContext(item.occurredAt));
 }
 
 export type ExpenseRowKind = 'ACTIVE' | 'CANCELLED_SAME_DAY' | 'UNDONE_LATER' | 'EARLIER_DAY_UNDO';
@@ -260,12 +277,19 @@ export const expenseService = {
     operating = operating.plus(writeOffLoss);
 
     const keldiIds = await keldiIdsOf(items.map((item) => item.id));
+    // Rows of this window were all booked inside it, so counts after its start are all that matter.
+    const ctx = await correctionContext(new Date(start.getTime() - 1));
+    const inWindow = ctx.closedAts.filter((d) => d.getTime() >= start.getTime() && d.getTime() < end.getTime());
     return {
       date: tradingDayOf(start),
+      // The latest count's closedAt when it falls inside the viewed trading day: the form can say "sanoqdan keyin".
+      countedUntil: inWindow.length > 0 && inWindow[inWindow.length - 1]!.getTime() === ctx.closedAts[ctx.closedAts.length - 1]!.getTime()
+        ? inWindow[inWindow.length - 1]!.toISOString()
+        : null,
       items: items.map((item) => mapExpense({
         ...item,
         reversals: [],
-      } as any, keldiIds)!),
+      } as any, keldiIds, ctx)!),
       totals: {
         gross: decimalToString(gross),
         reversal: decimalToString(reversal),
@@ -318,7 +342,9 @@ export const expenseService = {
   }) {
     const items = await expenseRepo.search(filters);
     const keldiIds = await keldiIdsOf(items.map((item) => item.id));
-    let mapped = items.map((item) => mapExpense({ ...item, reversals: [] } as any, keldiIds)!);
+    const earliest = items.reduce((m, i) => (i.occurredAt < m ? i.occurredAt : m), new Date());
+    const ctx = await correctionContext(earliest);
+    let mapped = items.map((item) => mapExpense({ ...item, reversals: [] } as any, keldiIds, ctx)!);
 
     // openRepayable also implies "not fully returned" — SQL filter covers
     // `repayable && !writtenOffAt`; drop fully-RETURNED here.

@@ -1,3 +1,5 @@
+import { tradingDayOf } from './time';
+
 export type ExpenseDayDecision =
   | { ok: true; isCorrection: boolean }
   | { ok: false; error: 'FUTURE_DAY' | 'PAST_DAY_NEEDS_CORRECTION' };
@@ -39,4 +41,16 @@ export function expenseDayRule(p: {
   if (p.closed && !p.correction) return { ok: false, error: 'PAST_DAY_NEEDS_CORRECTION' };
   if (p.closed) return { ok: true, isCorrection: true };
   return { ok: true, isCorrection: false };
+}
+
+/**
+ * Whether a stored entry is a correction (the list's `isCorrection`): written on a later trading
+ * day than the one it belongs to, or written after a count that already held its moment
+ * (`occurredAt < closedAt <= createdAt`). An entry made before the count is ordinary.
+ */
+export function isCorrectionRow(p: { occurredAt: Date; createdAt: Date; closedAts: Date[] }): boolean {
+  if (tradingDayOf(p.occurredAt) < tradingDayOf(p.createdAt)) return true;
+  const o = p.occurredAt.getTime();
+  const c = p.createdAt.getTime();
+  return p.closedAts.some((d) => o < d.getTime() && d.getTime() <= c);
 }

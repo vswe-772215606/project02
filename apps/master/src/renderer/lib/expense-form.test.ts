@@ -8,7 +8,9 @@ import {
   isKeldiPayment,
   latestCorrectableDay,
   pickedDay,
+  afterUndoRefusal,
   undoChoice,
+  undoWording,
 } from './expense-form';
 import { tradingDayKey } from './trading-day';
 
@@ -116,12 +118,29 @@ describe('what is asked and shown', () => {
 });
 
 describe('undoChoice', () => {
-  const item = { status: 'ACTIVE' as const, repayable: false, tradingDay: '2026-10-01' };
-  it("today's entry is undone plainly", () => {
-    expect(undoChoice(item, '2026-10-01')).toEqual({ allowed: true, correctionDay: null });
+  const item = { status: 'ACTIVE' as const, repayable: false, tradingDay: '2026-10-01', needsCorrection: false };
+  it("today's entry, no count since, is undone plainly", () => {
+    expect(undoChoice(item, '2026-10-01')).toEqual({ allowed: true, correction: null });
   });
-  it("a past day's entry is undone as a correction of that day", () => {
-    expect(undoChoice({ ...item, tradingDay: '2026-09-28' }, '2026-10-01')).toEqual({ allowed: true, correctionDay: '2026-09-28' });
+  it("the server's needsCorrection decides: a past day's entry corrects that day", () => {
+    expect(undoChoice({ ...item, tradingDay: '2026-09-28', needsCorrection: true }, '2026-10-01')).toEqual({
+      allowed: true,
+      correction: { kind: 'past', day: '2026-09-28' },
+    });
+  });
+  it("an entry of today made before today's count corrects today's count", () => {
+    expect(undoChoice({ ...item, needsCorrection: true }, '2026-10-01')).toEqual({
+      allowed: true,
+      correction: { kind: 'counted', day: '2026-10-01' },
+    });
+  });
+  it('the server field wins over the dates: false stays a plain undo even for an earlier day', () => {
+    expect(undoChoice({ ...item, tradingDay: '2026-09-28', needsCorrection: false }, '2026-10-01')).toEqual({ allowed: true, correction: null });
+  });
+  it('only when the field is absent does an earlier day fall back to a past-day correction', () => {
+    const { needsCorrection: _omit, ...bare } = item;
+    expect(undoChoice({ ...bare, tradingDay: '2026-09-28' }, '2026-10-01')).toEqual({ allowed: true, correction: { kind: 'past', day: '2026-09-28' } });
+    expect(undoChoice(bare, '2026-10-01')).toEqual({ allowed: true, correction: null });
   });
   it('an avans is not undone here', () => {
     expect(undoChoice({ ...item, repayable: true }, '2026-10-01')).toEqual({ allowed: false });
@@ -130,10 +149,47 @@ describe('undoChoice', () => {
     expect(undoChoice({ ...item, status: 'REVERSED' }, '2026-10-01')).toEqual({ allowed: false });
     expect(undoChoice({ ...item, status: 'REVERSAL' }, '2026-10-01')).toEqual({ allowed: false });
   });
-  it('the day turns at 05:00, not at midnight', () => {
-    const e = { ...item, tradingDay: '2026-09-30' };
-    expect(undoChoice(e, tradingDayKey(new Date('2026-10-01T04:59:00+05:00')))).toEqual({ allowed: true, correctionDay: null });
-    expect(undoChoice(e, tradingDayKey(new Date('2026-10-01T05:00:00+05:00')))).toEqual({ allowed: true, correctionDay: '2026-09-30' });
+});
+
+describe('undoWording', () => {
+  it('a plain undo has no notice and sends no flag', () => {
+    expect(undoWording(null)).toEqual({ notice: null, button: 'Bekor qilish', flag: false });
+  });
+  it('a past day names the day', () => {
+    expect(undoWording({ kind: 'past', day: '2026-09-30' })).toEqual({
+      notice: "Bu 30.09.2026 kunini tuzatadi: o'sha kunning foydasi qayta hisoblanadi va egasiga xabar boradi.",
+      button: 'Tuzatib bekor qilish',
+      flag: true,
+    });
+  });
+  it("an entry before today's count says so", () => {
+    expect(undoWording({ kind: 'counted', day: '2026-10-01' })).toEqual({
+      notice: "Bu yozuv bugungi kassa sanog'idan oldin kiritilgan. Bekor qilish tuzatish sifatida yoziladi va egasiga xabar boradi.",
+      button: 'Tuzatib bekor qilish',
+      flag: true,
+    });
+  });
+});
+
+describe('afterUndoRefusal', () => {
+  const err = (code: string, message = 'x') => Object.assign(new Error(message), { code });
+  it("a PAST_DAY_NEEDS_CORRECTION refusal of a plain undo (the count happened meanwhile) turns it into a correction to confirm again", () => {
+    expect(afterUndoRefusal(null, '2026-10-01', err('PAST_DAY_NEEDS_CORRECTION'))).toEqual({
+      correction: { kind: 'counted', day: '2026-10-01' },
+      message: null,
+    });
+  });
+  it('the same refusal of a flagged undo is shown as it is', () => {
+    expect(afterUndoRefusal({ kind: 'past', day: '2026-09-30' }, '2026-09-30', err('PAST_DAY_NEEDS_CORRECTION', 'boom'))).toEqual({
+      correction: { kind: 'past', day: '2026-09-30' },
+      message: 'boom',
+    });
+  });
+  it('any other error keeps the state and shows its message', () => {
+    expect(afterUndoRefusal(null, '2026-10-01', err('EXPENSE_ALREADY_REVERSED', 'Allaqachon'))).toEqual({ correction: null, message: 'Allaqachon' });
+  });
+  it('an empty message falls back to the generic one', () => {
+    expect(afterUndoRefusal(null, '2026-10-01', err('X', ''))).toEqual({ correction: null, message: "Chiqimni bekor qilib bo'lmadi" });
   });
 });
 

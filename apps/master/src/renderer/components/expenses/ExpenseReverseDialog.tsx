@@ -16,14 +16,16 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { MoneyCell } from '@/components/data/MoneyCell';
 import { Field } from '@/components/blocks';
-import { formatDayKey } from '@/lib/expense-form';
+import { afterUndoRefusal, undoWording, type UndoCorrection } from '@/lib/expense-form';
 
 export type ReversalTarget = {
   id: string;
   reason: string;
   amount: string;
-  /** The past trading day this undo corrects, or null for an entry of today. */
-  correctionDay: string | null;
+  /** The trading day the row belongs to (the server's `tradingDay`). */
+  tradingDay: string;
+  /** What this undo corrects (past day, or today's counted window), or null for a plain undo. */
+  correction: UndoCorrection;
   /** A Keldi payment: its portions and tan narx are taken back too. */
   keldi: boolean;
 };
@@ -35,28 +37,37 @@ export function ExpenseReverseDialog({
 }: {
   target: ReversalTarget | null;
   onClose: () => void;
-  /** `correctionDay` is the past day that was corrected, or null for an undo of today's entry. */
-  onSuccess?: (correctionDay: string | null) => void;
+  /** `corrected` is true when the undo was written as a correction (the owner was told). */
+  onSuccess?: (corrected: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Starts as the row's own answer; a refusal ("the count happened meanwhile") can turn it into a correction.
+  const [correction, setCorrection] = useState<UndoCorrection>(null);
 
   useEffect(() => {
     setNote('');
     setError(null);
-  }, [target?.id]);
+    setCorrection(target?.correction ?? null);
+  }, [target?.id, target?.correction]);
+
+  const wording = undoWording(correction);
 
   const mutation = useMutation({
     // Everything the request and its toast need travels in the variables: closing the dialog
     // mid-request must not turn a correction into a plain undo.
-    mutationFn: (args: { id: string; note: string; correctionDay: string | null }) =>
-      expensesApi.reverse(args.id, args.note, args.correctionDay !== null),
+    mutationFn: (args: { id: string; note: string; flag: boolean }) =>
+      expensesApi.reverse(args.id, args.note, args.flag),
     onSuccess: (_done, args) => {
-      onSuccess?.(args.correctionDay);
+      onSuccess?.(args.flag);
       onClose();
     },
-    onError: (err: Error) => setError(err.message || "Chiqimni bekor qilib bo'lmadi"),
+    onError: (err: Error & { code?: string }, args) => {
+      const next = afterUndoRefusal(args.flag ? correction : null, target?.tradingDay ?? '', err);
+      setCorrection(next.correction);
+      setError(next.message);
+    },
     // After a refusal too: the list on screen may be out of date.
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
@@ -74,7 +85,7 @@ export function ExpenseReverseDialog({
     }
     if (!target) return;
     setError(null);
-    mutation.mutate({ id: target.id, note: trimmed, correctionDay: target.correctionDay });
+    mutation.mutate({ id: target.id, note: trimmed, flag: wording.flag });
   };
 
   return (
@@ -98,9 +109,9 @@ export function ExpenseReverseDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {target?.correctionDay ? (
+        {wording.notice ? (
           <Field tone="owed" className="text-[13px]" role="note">
-            Bu {formatDayKey(target.correctionDay)} kunini tuzatadi: o&apos;sha kunning foydasi qayta hisoblanadi va egasiga xabar boradi.
+            {wording.notice}
           </Field>
         ) : null}
         {target?.keldi ? (
@@ -133,7 +144,7 @@ export function ExpenseReverseDialog({
             Yopish
           </Button>
           <Button variant="destructive" onClick={handleSubmit} disabled={mutation.isPending}>
-            {mutation.isPending ? 'Bekor qilinmoqda...' : target?.correctionDay ? 'Tuzatib bekor qilish' : 'Bekor qilish'}
+            {mutation.isPending ? 'Bekor qilinmoqda...' : wording.button}
           </Button>
         </DialogFooter>
       </DialogContent>

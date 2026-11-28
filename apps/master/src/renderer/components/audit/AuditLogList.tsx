@@ -1,5 +1,5 @@
 import { Chip, Row, RowHeader, RowSub, Seam, type ChipTone } from '@/components/blocks';
-import { AUDIT_LABELS, auditActionTone } from '@/lib/audit-labels';
+import { auditActionTone, auditLabel } from '@/lib/audit-labels';
 import { formatDateTime } from '@/lib/format';
 import type { AuditLogItem } from '@/api/audit';
 
@@ -46,7 +46,7 @@ export function AuditLogList({
             <RowSub>{ROLE_LABEL[item.user.role] ?? item.user.role}</RowSub>
           </span>
           <span>
-            <Chip tone={TONE_MAP[auditActionTone(item.action)]}>{AUDIT_LABELS[item.action] ?? item.action}</Chip>
+            <Chip tone={TONE_MAP[auditActionTone(item.action)]}>{auditLabel(item.action, item.metadata)}</Chip>
           </span>
           <span className="min-w-0 truncate text-[13px] text-muted-foreground">
             {item.entityType}

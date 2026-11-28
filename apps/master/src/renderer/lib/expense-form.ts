@@ -85,11 +85,52 @@ export function buildExpenseBody(f: {
   return { ok: true, body, correctionDay: day };
 }
 
-type UndoItem = { status: 'ACTIVE' | 'REVERSED' | 'REVERSAL'; repayable: boolean; tradingDay: string };
+type UndoItem = {
+  status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+  repayable: boolean;
+  tradingDay: string;
+  /** The server's answer: undoing this row now needs the correction flag. Optional only for an old server. */
+  needsCorrection?: boolean;
+};
 
-export function undoChoice(item: UndoItem, today: string): { allowed: false } | { allowed: true; correctionDay: string | null } {
+/** What an undo corrects: a past day, today's counted window, or nothing (a plain undo). */
+export type UndoCorrection = { kind: 'past' | 'counted'; day: string } | null;
+
+/**
+ * The server decides whether the undo is a correction (`needsCorrection`, one rule on the server).
+ * The date comparison below runs ONLY when that field is absent (an older server); it never
+ * overrides the field.
+ */
+export function undoChoice(item: UndoItem, today: string): { allowed: false } | { allowed: true; correction: UndoCorrection } {
   if (item.status !== 'ACTIVE' || item.repayable) return { allowed: false };
-  return { allowed: true, correctionDay: item.tradingDay < today ? item.tradingDay : null };
+  const needs = item.needsCorrection ?? item.tradingDay < today;
+  if (!needs) return { allowed: true, correction: null };
+  return { allowed: true, correction: { kind: item.tradingDay < today ? 'past' : 'counted', day: item.tradingDay } };
+}
+
+/** The words of the undo dialog and whether its request carries `correction: true`. */
+export function undoWording(c: UndoCorrection): { notice: string | null; button: string; flag: boolean } {
+  if (!c) return { notice: null, button: 'Bekor qilish', flag: false };
+  const notice = c.kind === 'past'
+    ? `Bu ${formatDayKey(c.day)} kunini tuzatadi: o'sha kunning foydasi qayta hisoblanadi va egasiga xabar boradi.`
+    : "Bu yozuv bugungi kassa sanog'idan oldin kiritilgan. Bekor qilish tuzatish sifatida yoziladi va egasiga xabar boradi.";
+  return { notice, button: 'Tuzatib bekor qilish', flag: true };
+}
+
+/**
+ * The dialog's state after an undo was refused. A plain undo answered `PAST_DAY_NEEDS_CORRECTION`
+ * (a count happened while the dialog was open) becomes a correction the admin confirms again;
+ * anything else keeps the state and shows the message.
+ */
+export function afterUndoRefusal(
+  current: UndoCorrection,
+  tradingDay: string,
+  err: { code?: string; message?: string },
+): { correction: UndoCorrection; message: string | null } {
+  if (err.code === 'PAST_DAY_NEEDS_CORRECTION' && current === null) {
+    return { correction: { kind: 'counted', day: tradingDay }, message: null };
+  }
+  return { correction: current, message: err.message || "Chiqimni bekor qilib bo'lmadi" };
 }
 
 /** A Keldi payment is the expense a stock entry points at: the server says so (`isKeldi`), the reason text does not count. */

@@ -1,6 +1,6 @@
 import { Panel } from '@/components/layout/Screen';
 import { Chip, Row, RowSub, Seam, type ChipTone } from '@/components/blocks';
-import { AUDIT_LABELS, auditActionTone } from '@/lib/audit-labels';
+import { auditActionTone, auditLabel } from '@/lib/audit-labels';
 import { formatDateTime } from '@/lib/format';
 import type { AuditLogItem } from '@/api/audit';
 
@@ -33,7 +33,7 @@ function metadataEntries(metadata: unknown): Array<[string, string]> {
  */
 export function AuditEntryPanel({ entry }: { entry: AuditLogItem }) {
   const tone = TONE_MAP[auditActionTone(entry.action)];
-  const label = AUDIT_LABELS[entry.action] ?? entry.action;
+  const label = auditLabel(entry.action, entry.metadata);
   const fields = metadataEntries(entry.metadata);
 
   return (

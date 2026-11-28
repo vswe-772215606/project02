@@ -85,8 +85,25 @@ describe('countChangeLines', () => {
       { counted: 150000, diff: -1000, carryOver: 50000, handedOver: 100000 },
     )).toEqual([
       "Sanaldi: <b>151 000</b> → <b>150 000</b> so'm",
-      "Farq: <b>0</b> → <b>-1 000</b> so'm",
+      "Farq: <b>0</b> → <b>-1 000</b> so'm (Kam)",
       "Ertaga qoladi: <b>51 000</b> → <b>50 000</b> so'm",
+    ]);
+  });
+
+  it('the Farq verdict is the screen\'s word for the figure AFTER: Kam, Ortiqcha, To\'g\'ri', () => {
+    const f = { counted: 100, diff: 0, carryOver: 0, handedOver: 100 };
+    expect(countChangeLines(f, { ...f, diff: 10 })).toEqual(["Farq: <b>0</b> → <b>10</b> so'm (Ortiqcha)"]);
+    expect(countChangeLines({ ...f, diff: -5 }, f)).toEqual(["Farq: <b>-5</b> → <b>0</b> so'm (To'g'ri)"]);
+  });
+
+  it('a changed Ertalab kassada is shown with the Kutilgan it moved, so the owner sees why Farq moved', () => {
+    expect(countChangeLines(
+      { opening: 200000, expected: 270000, counted: 250000, diff: -20000, carryOver: 100000, handedOver: 150000 },
+      { opening: 210000, expected: 280000, counted: 250000, diff: -30000, carryOver: 100000, handedOver: 150000 },
+    )).toEqual([
+      "Ertalab kassada: <b>200 000</b> → <b>210 000</b> so'm",
+      "Kutilgan: <b>270 000</b> → <b>280 000</b> so'm",
+      "Farq: <b>-20 000</b> → <b>-30 000</b> so'm (Kam)",
     ]);
   });
 });
