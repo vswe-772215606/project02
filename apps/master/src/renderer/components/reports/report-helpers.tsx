@@ -18,11 +18,6 @@ export function toneClass(tone: Tone | undefined): string {
   return TONE_TEXT[tone ?? 'neutral'];
 }
 
-/** Sum a list of money strings as BigInt and return as string. */
-export function sumMoney(values: string[]): string {
-  return values.reduce((sum, value) => sum + BigInt(value || '0'), 0n).toString();
-}
-
 /** Top stat tile used in the SalesSummary / ResultsSection. */
 export function StatTile({
   label,
