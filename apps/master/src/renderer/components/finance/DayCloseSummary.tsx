@@ -36,7 +36,7 @@ export function DayCloseSummary({
               {closedByLine(close.closedAt, close.closedBy.fullName, formatDateTime)}
             </div>
           </div>
-          {close.corrected ? <Chip tone="live">Tuzatildi</Chip> : null}
+          {close.corrected || close.countCorrected ? <Chip tone="live">Tuzatildi</Chip> : null}
         </div>
       }
       foot={

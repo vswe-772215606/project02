@@ -39,7 +39,7 @@ let unpaid: UnpaidWaiterRow[] = [
 ];
 let cashOut = Number(moneyOfDay(TODAY).chiqim.naqd);
 
-type Stored = Omit<DayCloseDto, 'isLatest' | 'diff' | 'handedOver' | 'expected' | 'corrected'> & { firstClose: boolean };
+type Stored = Omit<DayCloseDto, 'isLatest' | 'diff' | 'handedOver' | 'expected' | 'corrected' | 'countCorrected'> & { firstClose: boolean; countCorrected?: boolean };
 
 const figures = (c: Stored) => {
   const expected = Number(c.opening) + Number(c.cashIn) - Number(c.cashOut);
@@ -86,8 +86,8 @@ const closes = new Map<string, Stored>(
 
 const latestDay = () => [...closes.keys()].sort().at(-1) ?? null;
 const toDto = (c: Stored): DayCloseDto => {
-  const { firstClose: _firstClose, ...rest } = c;
-  return { ...rest, ...figures(c), isLatest: c.day === latestDay() };
+  const { firstClose: _firstClose, countCorrected, ...rest } = c;
+  return { ...rest, ...figures(c), countCorrected: countCorrected ?? false, isLatest: c.day === latestDay() };
 };
 
 const unpaidTotal = () => unpaid.reduce((t, r) => t + Number(r.owed), 0);
@@ -185,6 +185,7 @@ export const dayCloseRoutes: RouteHandler = (path, method, body) => {
       counted: String(counted),
       carryOver: String(carryOver),
       opening: found.firstClose && body.opening !== undefined ? String(Number(body.opening)) : found.opening,
+      countCorrected: true,
     };
     closes.set(found.day, next);
     return json({ close: toDto(next) });

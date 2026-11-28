@@ -6,7 +6,7 @@ import type { ReportOutcome } from '@/lib/day-close-view';
  * string of whole so'm. The renderer shows these and does no arithmetic on a saved close.
  *
  * Errors come back as `Error` with `.code`: `DAY_ALREADY_CLOSED` (409), `DAY_CLOSE_STALE` (409, the
- * message already names the new Kutilgan), `DAY_CLOSE_NOT_LATEST` (409), `VALIDATION_ERROR` (400).
+ * message names the new Kutilgan where the server knows it), `DAY_CLOSE_NOT_LATEST` (409), `VALIDATION_ERROR` (400).
  */
 
 export type UnpaidWaiterRow = { waiterId: string; waiterName: string; owed: string };
@@ -51,6 +51,8 @@ export type DayCloseDto = {
   expectedAtClose: string;
   /** Kutilgan is no longer what it was when the count was saved. */
   corrected: boolean;
+  /** Sanaldi, Ertaga qoladi or Ertalab kassada was retyped (Sanoqni tuzatish). */
+  countCorrected: boolean;
   unpaidServiceAtClose: string;
   reportSentAt: string | null;
   /** Only the latest close can be corrected. */

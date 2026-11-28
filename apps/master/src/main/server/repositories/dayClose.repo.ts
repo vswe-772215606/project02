@@ -72,6 +72,11 @@ export const dayCloseRepo = {
     return { total: rows.length, notDelivered: failed.length };
   },
 
+  /** A DAY_CLOSE_CORRECTED audit row exists for the close: what was typed at the count was retyped. */
+  async hasCountCorrection(id: string, tx?: Tx): Promise<boolean> {
+    return (await (tx ?? getPrisma()).auditLog.count({ where: { action: 'DAY_CLOSE_CORRECTED', entityId: id } })) > 0;
+  },
+
   async create(data: Prisma.DayCloseUncheckedCreateInput, tx: Tx) {
     return tx.dayClose.create({ data, include });
   },

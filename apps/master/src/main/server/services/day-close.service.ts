@@ -43,7 +43,10 @@ export type DayCloseDto = {
   carryOver: string;
   handedOver: string;
   expectedAtClose: string;
+  /** Kutilgan moved since the count (money entered or undone inside its window). */
   corrected: boolean;
+  /** What was typed (Sanaldi, Ertaga qoladi, Ertalab kassada) was corrected: a DAY_CLOSE_CORRECTED row exists. */
+  countCorrected: boolean;
   unpaidServiceAtClose: string;
   reportSentAt: string | null;
   isLatest: boolean;
@@ -134,20 +137,26 @@ export const dayCloseService = {
         // makes this one stale (or a second close of the same day).
         const latestNow = await dayCloseRepo.latest(tx);
         if ((latestNow?.id ?? null) !== (previous?.id ?? null)) {
-          throw latestNow?.day === day ? Errors.DayAlreadyClosed() : Errors.DayCloseStale(fig.expected);
+          // Another close was saved: this window is no longer the next one, its Kutilgan is not known here.
+          throw latestNow?.day === day ? Errors.DayAlreadyClosed() : Errors.DayCloseStale();
         }
         // A correction of the previous close (Task 7) may have changed its
         // Ertaga qoladi since it was read above.
         if (previous) {
           const fresh = await dayCloseRepo.findById(previous.id, tx);
-          if (!fresh || Number(fresh.carryOver) !== opening) throw Errors.DayCloseStale(fig.expected);
+          if (!fresh) throw Errors.DayCloseStale();
+          // The new Kutilgan is known: the corrected Ertaga qoladi plus this window's cash.
+          if (Number(fresh.carryOver) !== opening) {
+            throw Errors.DayCloseStale(closeFigures({ opening: Number(fresh.carryOver), cashIn, cashOut, counted: input.counted, carryOver: input.carryOver }).expected);
+          }
         }
         // Money back-dated into this window and committed after the count's stamp (an undo or an
         // entry dated before the count, from a screen that saw no close yet) is not in the ledger
         // read above. Refuse: the admin tries again and sees the new Kutilgan. A writer that was
         // already in flight at the stamp was waited for by the ledger read; its own `createdAt`,
         // set inside its transaction, can at worst give a false alarm, never a missed row.
-        if ((await expenseRepo.countBackDated({ windowStart, closedAt }, tx)) > 0) throw Errors.DayCloseStale(fig.expected);
+        // The row is not in the ledger read above, so the new Kutilgan is not known here.
+        if ((await expenseRepo.countBackDated({ windowStart, closedAt }, tx)) > 0) throw Errors.DayCloseStale();
         // The constraints back the check: a second close that read the same
         // `previous` fails on the unique previousCloseId; two first closes fail on the unique day.
         const row = await dayCloseRepo.create({
@@ -199,7 +208,7 @@ export const dayCloseService = {
     const figuresOf = (r: { opening: number; counted: number; carryOver: number }) =>
       ({ opening: r.opening, ...closeFigures({ opening: r.opening, cashIn, cashOut, counted: r.counted, carryOver: r.carryOver }), counted: r.counted, carryOver: r.carryOver });
     let before!: ReturnType<typeof figuresOf>;
-    let changed = false;
+    let after = null as ReturnType<typeof figuresOf> | null; // set inside the transaction
     let auditId = '';
     await getPrisma().$transaction(async (tx) => {
       if (await dayCloseRepo.hasNext(c.id, tx)) throw Errors.DayCloseNotLatest();
@@ -208,22 +217,23 @@ export const dayCloseService = {
       before = figuresOf({ opening: Number(cur.opening), counted: Number(cur.counted), carryOver: Number(cur.carryOver) });
       // Nothing to change: no write, no audit row, no message.
       if (before.opening === opening && before.counted === input.counted && before.carryOver === input.carryOver) return;
-      changed = true;
-      const after = figuresOf({ opening, counted: input.counted, carryOver: input.carryOver });
+      const next = figuresOf({ opening, counted: input.counted, carryOver: input.carryOver });
+      after = next;
       await dayCloseRepo.update(c.id, { counted: input.counted, carryOver: input.carryOver, opening }, tx);
       const pick = (f: typeof before) => ({ opening: f.opening, counted: f.counted, carryOver: f.carryOver, diff: f.diff, handedOver: f.handedOver });
       auditId = (await auditRepo.create({
         user: { connect: { id: input.actorUserId } },
         action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
         createdAt: new Date(), // the JS clock: the day report counts the day's corrections by it
-        metadata: { day: c.day, before: pick(before), after: pick(after) },
+        metadata: { day: c.day, before: pick(before), after: pick(next) },
       }, tx)).id;
     });
     // Committed. The owner's message is bounded and never fatal.
     const fresh = await dayCloseRepo.findById(c.id);
     if (!fresh) throw Errors.NotFound('DayClose');
-    if (changed) {
-      const after = figuresOf({ opening: Number(fresh.opening), counted: Number(fresh.counted), carryOver: Number(fresh.carryOver) });
+    // The message carries the figures captured inside this correction's own transaction: a second
+    // correction committed since must not lend it its "after".
+    if (after) {
       try {
         await alertService.dayCloseCorrected({ day: c.day, who: input.actorName, before, after }, { auditId, userId: input.actorUserId });
       } catch (error) {
@@ -266,6 +276,7 @@ export const dayCloseService = {
       handedOver: String(f.handedOver),
       expectedAtClose: String(Number(c.expectedAtClose)),
       corrected: f.corrected,
+      countCorrected: await dayCloseRepo.hasCountCorrection(c.id),
       unpaidServiceAtClose: String(Number(c.unpaidServiceAtClose)),
       reportSentAt: c.reportSentAt ? c.reportSentAt.toISOString() : null,
       isLatest: !(await dayCloseRepo.hasNext(c.id)),
