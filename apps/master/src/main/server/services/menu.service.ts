@@ -1,4 +1,5 @@
 import { MenuItemKind, Prisma, StockEntryKind } from '@prisma/client';
+import { comboPrice } from '../lib/combo-price';
 import { Errors } from '../lib/errors';
 import { deferEmit, flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { getPrisma } from '../lib/prisma';
@@ -55,6 +56,7 @@ export const menuService = {
       id: combo.id,
       name: combo.name,
       isActive: combo.isActive,
+      price: comboPrice(combo.components),
       components: combo.components.map((component) => ({
         id: component.id,
         menuItemId: component.menuItemId,

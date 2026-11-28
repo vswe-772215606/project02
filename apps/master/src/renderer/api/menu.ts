@@ -37,7 +37,7 @@ export interface ComboComponent {
 export interface Combo {
   id: string;
   name: string;
-  price: number | null;
+  price: number;
   isActive: boolean;
   components: ComboComponent[];
 }

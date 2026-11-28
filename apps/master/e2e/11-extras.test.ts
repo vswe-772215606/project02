@@ -46,6 +46,18 @@ describe('Large-expense alert (C46)', () => {
 });
 
 describe('Billing edge cases', () => {
+  it('[issue 36] a set shows its price, the sum of its dishes, and the bill charges the same', async () => {
+    const combo = await w.admin.post('/api/menu/combos', {
+      name: 'Tushlik',
+      components: [{ menuItemId: w.items.osh, quantity: 1 }, { menuItemId: w.items.choy, quantity: 2 }],
+    });
+    const listed = (await w.admin.get('/api/menu/combos')).find((c: any) => c.id === combo.id);
+    const id = await openOrder(w.w1, w.nextTable(), []);
+    await w.w1.post(`/api/orders/${id}/combos`, { comboId: combo.id });
+    const o = await w.w1.get(`/api/orders/${id}`);
+    expect({ listed: listed?.price, billed: o.totalAmount }).toEqual({ listed: 55000, billed: 55000 });
+  });
+
   it('[issue 35] after a price change, a repeat add of the same dish is billed at the new price', async () => {
     setClock(at(`${D1}T10:00`));
     const id = await openOrder(w.w1, w.nextTable(), [[w.items.somsa, 1]]); // at 8 000

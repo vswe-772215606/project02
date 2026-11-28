@@ -149,7 +149,7 @@ export function ItemPicker({ orderId, onAdded }: { orderId: string; onAdded: () 
                   {pendingId === combo.id ? (
                     <Loader2 className="ml-auto animate-spin" />
                   ) : (
-                    formatMoney(combo.price ?? 0)
+                    formatMoney(combo.price)
                   )}
                 </RowMoney>
               </Row>

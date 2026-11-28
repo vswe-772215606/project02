@@ -77,42 +77,33 @@ function resolveComponents(comboId: string, input: Array<{ menuItemId: string; q
   }));
 }
 
+function sumOf(components: ComboComponent[]): number {
+  return components.reduce((sum, c) => sum + (c.menuItem?.price ?? 0) * c.quantity, 0);
+}
+
+function makeCombo(id: string, name: string, isActive: boolean, input: Array<{ menuItemId: string; quantity: number }>): Combo {
+  const components = resolveComponents(id, input);
+  return { id, name, price: sumOf(components), isActive, components };
+}
+
 export let combos: Combo[] = [
-  {
-    id: 'combo-lunch',
-    name: 'Tushlik to\'plami',
-    price: 55000,
-    isActive: true,
-    components: resolveComponents('combo-lunch', [
-      { menuItemId: 'mi-mastava', quantity: 1 },
-      { menuItemId: 'mi-tovuqkabob', quantity: 1 },
-      { menuItemId: 'mi-qorachoy', quantity: 1 },
-    ]),
-  },
-  {
-    id: 'combo-family',
-    name: 'Oilaviy dasturxon',
-    price: 120000,
-    isActive: true,
-    components: resolveComponents('combo-family', [
-      { menuItemId: 'mi-osh', quantity: 2 },
-      { menuItemId: 'mi-achichuk', quantity: 2 },
-      { menuItemId: 'mi-oddiynon', quantity: 2 },
-      { menuItemId: 'mi-qorachoy', quantity: 2 },
-    ]),
-  },
+  makeCombo('combo-lunch', "Tushlik to'plami", true, [
+    { menuItemId: 'mi-mastava', quantity: 1 },
+    { menuItemId: 'mi-tovuqkabob', quantity: 1 },
+    { menuItemId: 'mi-qorachoy', quantity: 1 },
+  ]),
+  makeCombo('combo-family', 'Oilaviy dasturxon', true, [
+    { menuItemId: 'mi-osh', quantity: 2 },
+    { menuItemId: 'mi-achichuk', quantity: 2 },
+    { menuItemId: 'mi-oddiynon', quantity: 2 },
+    { menuItemId: 'mi-qorachoy', quantity: 2 },
+  ]),
   // Awkward case: a seasonal combo nobody sells anymore.
-  {
-    id: 'combo-summer',
-    name: "Yozgi to'plam",
-    price: null,
-    isActive: false,
-    components: resolveComponents('combo-summer', [
-      { menuItemId: 'mi-suv', quantity: 1 },
-      { menuItemId: 'mi-kompot', quantity: 1 },
-      { menuItemId: 'mi-koksalat', quantity: 1 },
-    ]),
-  },
+  makeCombo('combo-summer', "Yozgi to'plam", false, [
+    { menuItemId: 'mi-suv', quantity: 1 },
+    { menuItemId: 'mi-kompot', quantity: 1 },
+    { menuItemId: 'mi-koksalat', quantity: 1 },
+  ]),
 ];
 
 export function getItemById(id: string): MenuItem | undefined {
@@ -237,12 +228,13 @@ export const menuRoutes: RouteHandler = (path, method, body) => {
   if (method === 'POST' && base === '/api/menu/combos') {
     const id = uid('combo');
     const rawComponents = Array.isArray(body.components) ? (body.components as Array<{ menuItemId: string; quantity: number }>) : [];
+    const components = resolveComponents(id, rawComponents);
     const created: Combo = {
       id,
       name: typeof body.name === 'string' && body.name ? body.name : 'Yangi kombo',
-      price: null,
+      price: sumOf(components),
       isActive: true,
-      components: resolveComponents(id, rawComponents),
+      components,
     };
     combos = [...combos, created];
     return json(created, 201);
@@ -256,7 +248,6 @@ export const menuRoutes: RouteHandler = (path, method, body) => {
       const next = { ...c };
       if (typeof body.name === 'string') next.name = body.name;
       if (typeof body.isActive === 'boolean') next.isActive = body.isActive;
-      if (typeof body.price === 'number' || body.price === null) next.price = body.price;
       return next;
     });
     return json(combos.find((c) => c.id === id));
