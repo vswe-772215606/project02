@@ -207,3 +207,64 @@ describe('"Today" at 02:45 is the evening before (D11)', () => {
       .toEqual({ undo: true, cashOut: 15000, operating: 15000 });
   });
 });
+
+describe("The owner's monthly report runs on the trading clock (D11)", () => {
+  async function setSetting(key: string, value: string) {
+    await env.prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    await env.svc.settings.loadAll();
+  }
+
+  it("[D11] the monthly report waits for the configured time on trading day 1's clock", async () => {
+    await setSetting('monthly_report_telegram_enabled', 'true');
+    await setSetting('monthly_report_telegram_time', '03:00');
+    expect({
+      oct1At0400: env.svc.financeReport.shouldSendMonthlyTelegram(at(`${OCT1}T04:00`)),
+      oct1At0600: env.svc.financeReport.shouldSendMonthlyTelegram(at(`${OCT1}T06:00`)),
+      oct2At0300: env.svc.financeReport.shouldSendMonthlyTelegram(at('2026-10-02T03:00')),
+    }).toEqual({ oct1At0400: false, oct1At0600: false, oct2At0300: true });
+  });
+});
+
+describe('Amallar tarixi filters by trading day (D11)', () => {
+  // USER_DEACTIVATED is not raised anywhere else in this file's world, so the
+  // action filter isolates the three rows planted here.
+  const rowAt = (local: string) =>
+    env.prisma.auditLog.create({
+      data: { userId: w.waiterIds.w1, action: 'USER_DEACTIVATED', entityType: 'User', metadata: {}, createdAt: at(local) },
+    });
+  const listed = async (query: string) =>
+    (await w.admin.get(`/api/audit?action=USER_DEACTIVATED&pageSize=100&${query}`)).items.map((r: any) => r.id).sort();
+  const row: Record<'late' | 'edge' | 'next', string> = { late: '', edge: '', next: '' };
+
+  beforeAll(async () => {
+    row.late = (await rowAt(`${NEXT}T02:00`)).id; // trading day EVE
+    row.edge = (await rowAt(`${NEXT}T05:00`)).id; // exactly the start of trading day NEXT
+    row.next = (await rowAt(`${NEXT}T09:00`)).id; // trading day NEXT
+  });
+
+  it('[D11] a row at 02:00 belongs to the evening before, whole days at both ends', async () => {
+    expect({
+      eve: await listed(`from=${EVE}&to=${EVE}`),
+      next: await listed(`from=${NEXT}&to=${NEXT}`),
+    }).toEqual({ eve: [row.late], next: [row.edge, row.next].sort() });
+  });
+
+  it('[D11] a row at exactly 05:00:00.000 is listed under one day only', async () => {
+    const days = [EVE, NEXT];
+    const owners = await Promise.all(days.map(async (d) => ((await listed(`from=${d}&to=${d}`)) as string[]).includes(row.edge)));
+    expect(owners).toEqual([false, true]);
+  });
+
+  it('[D11] a filter with one bound keeps working', async () => {
+    expect({
+      fromOnly: await listed(`from=${NEXT}`),
+      toOnly: await listed(`to=${EVE}`),
+    }).toEqual({ fromOnly: [row.edge, row.next].sort(), toOnly: [row.late] });
+  });
+
+  it('[D11] a malformed or impossible day is a 400 VALIDATION, not a 500', async () => {
+    const res = await Promise.all(['from=garbage', 'to=garbage', 'from=2026-02-30', 'to=2026-13-45'].map((q) =>
+      w.admin.call('GET', `/api/audit?${q}`)));
+    expect(res.map((r) => [r.status, r.body?.error?.code])).toEqual(Array(4).fill([400, 'VALIDATION']));
+  });
+});

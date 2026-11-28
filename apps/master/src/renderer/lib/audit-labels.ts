@@ -30,6 +30,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   // Xarajatlar (chiqim)
   EXPENSE_CREATED: 'Chiqim qo‘shildi',
   EXPENSE_REVERSED: 'Chiqim bekor qilindi',
+  DAY_CORRECTED: 'O‘tgan kun tuzatildi',
   EXPENSE_RETURN_RECEIVED: 'Chiqim qaytarildi (qisman/to‘liq)',
   EXPENSE_WRITTEN_OFF: 'Chiqim hisobdan chiqarildi',
 
@@ -93,6 +94,7 @@ export const AUDIT_GROUPS: Array<{ label: string; values: string[] }> = [
     label: 'Chiqim va qarz',
     values: [
       'EXPENSE_CREATED', 'EXPENSE_REVERSED', 'EXPENSE_RETURN_RECEIVED', 'EXPENSE_WRITTEN_OFF',
+      'DAY_CORRECTED',
       'DEBT_CREATED', 'DEBT_PAYMENT_RECORDED', 'DEBT_CLOSED', 'DEBT_WRITTEN_OFF',
     ],
   },
@@ -119,7 +121,7 @@ export function auditActionTone(action: string): 'neutral' | 'success' | 'warnin
   ) return 'danger';
 
   if (
-    ['DISCOUNT_APPLIED', 'STOCKTAKE_VARIANCE_CATEGORIZED', 'SERVICE_CHARGE_WAIVED', 'ORDER_LINE_REMOVED'].includes(action)
+    ['DISCOUNT_APPLIED', 'STOCKTAKE_VARIANCE_CATEGORIZED', 'SERVICE_CHARGE_WAIVED', 'ORDER_LINE_REMOVED', 'DAY_CORRECTED'].includes(action)
   ) return 'warning';
 
   if (

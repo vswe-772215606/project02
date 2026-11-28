@@ -16,11 +16,7 @@ import { ExpenseReturnDialog, type ReturnTarget } from '@/components/expenses/Ex
 import { ExpenseWriteOffDialog, type WriteOffTarget } from '@/components/expenses/ExpenseWriteOffDialog';
 import { formatMoney } from '@/lib/format';
 import { chiqimTile } from '@/lib/expense-tile';
-
-function localDateString() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
+import { tradingDayKey } from '@/lib/trading-day';
 
 /**
  * Chiqimlar — the day's expenses and the repayable-avans lifecycle.
@@ -33,7 +29,7 @@ function localDateString() {
 export function ExpensesPage() {
   usePageTitle('Chiqimlar');
 
-  const [date, setDate] = useState(localDateString);
+  const [date, setDate] = useState(() => tradingDayKey());
   const [searchQuery, setSearchQuery] = useState('');
   const [openRepayableOnly, setOpenRepayableOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);

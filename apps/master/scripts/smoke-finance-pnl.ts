@@ -21,6 +21,7 @@
 // Prereq: dev:master running.
 
 import { PrismaClient } from '@prisma/client';
+import { tradingDayOf } from '../src/main/server/lib/time';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:4000';
 const ADMIN_USER = { username: 'admin', password: 'admin123' };
@@ -87,8 +88,7 @@ function todayISO() {
   return new Date().toISOString();
 }
 function localDateKey() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return tradingDayOf();
 }
 
 async function main() {

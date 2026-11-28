@@ -4,6 +4,8 @@ import { Panel } from '@/components/layout/Screen';
 import { Field, FieldLabel, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { costPriceError } from '@/lib/menu-form';
+import { parseSom } from '@/lib/som-input';
 import { PickerStrip } from './PickerStrip';
 import type { Category, CreateItemPayload } from '@/api/menu';
 
@@ -45,20 +47,24 @@ export function NewItemPanel({
     const trimmedName = name.trim();
     if (!trimmedName) return setFormError('Nomini kiriting');
     if (!categoryId) return setFormError('Kategoriyani tanlang');
-    const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) return setFormError('Sotuv narxi noto\'g\'ri');
+    const parsed = parseSom(price, { allowZero: true });
+    if (!parsed.ok) return setFormError(parsed.message);
 
-    const base = { categoryId, name: trimmedName, price: priceNum };
+    const base = { categoryId, name: trimmedName, price: parsed.value };
 
     if (mode === 'SERVICE') {
       onSave({ ...base, mode: 'SERVICE' });
       return;
     }
 
+    const costError = costPriceError('FOOD', costPrice);
+    if (costError) return setFormError(costError);
+
     onSave({
       ...base,
       mode,
-      costPrice: costPrice.trim() ? Number(costPrice) : null,
+      // text, not a number: the server takes a fractional tan narx only as text
+      costPrice: String(Number(costPrice.replace(/[\s\u00a0]/g, ''))),
       initialCount: mode === 'COUNTED' && initialCount.trim() ? Number(initialCount) : null,
     });
   };
@@ -120,7 +126,7 @@ export function NewItemPanel({
             </Field>
             {mode !== 'SERVICE' ? (
               <Field>
-                <FieldLabel>Tan narx (ixtiyoriy)</FieldLabel>
+                <FieldLabel>Tan narx</FieldLabel>
                 <Input
                   type="number"
                   numeric

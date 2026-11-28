@@ -1,7 +1,9 @@
 # Money rules — design
 
 **Date:** 2026-09-30 · **Status:** decided by Barkamol on 2026-09-30, D22–D27 on 2026-10-02;
-slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`
+slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
+P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
+`feat/money-rules-build-p2`
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
 (<https://claude.ai/artifact/5fWhB6Fb3tAs6aM1ZwVkYS>) and the finance test report
@@ -60,11 +62,11 @@ drawer on its own, never through a note that explains a gap.
 ### 3.2 The trading day (D11)
 
 - One helper decides the trading day, and every day-range query uses it: `server/lib/time.ts`
-  (`localDayRangeFor` and its callers), the waiter "today" stats in `me.controller.ts`, Telegram,
+  (`tradingDayRange` and its callers), the waiter "today" stats in `me.controller.ts`, Telegram,
   the PDF, Excel.
 - Receipts and document timestamps keep the real Tashkent date and time.
 - Past data regroups once: bills between 00:00 and 05:00 move to the evening before in every
-  report.
+  report. Built as a computation, not a migration: nothing stored changes.
 
 ### 3.3 Closing the day (D12)
 
@@ -217,7 +219,20 @@ In `../project02-finance-e2e/apps/master/e2e/`, untracked until STATE item 2 ver
 - `08-staff-access.test.ts`: "ADMIN does not receive profit" is withdrawn (D18). "ADMIN cannot
   open the owner report" follows §6.
 - `01-bill.test.ts`: the two receipt tests assert the D19 layout.
-- Any test that builds a day across midnight uses the 05:00 boundary (D11).
+- Any test that builds a day across midnight uses the 05:00 boundary (D11). No test built a day
+  across midnight before P2. `16-trading-day.test.ts` pins the 05:00 boundary through every report,
+  the waiter's day, the receipt and the monthly report's trading clock (D11, built 2026-11-28).
+- `01-bill.test.ts`: `[issue 17]` now asserts both waiter apps' `billSummary` of the closed bill
+  (food 90 000, Chegirma 10 000, Xizmat haqi 15 000, Jami 95 000), not the sum of its lines.
+  `11-extras.test.ts`: `[issue 37]` now asserts `/omborxona` arrives in parts, each within 4 096
+  characters, every dish once — not one message.
+- New, P1 (guards-2): `02-payments` (the losing confirm in Uzbek; a dish added while confirming; a
+  dish added as the bill closes; a line removed twice), `04-stock-cost` (`[D26]` ×3, `[D27]`),
+  `06-debts` (two full repayments), `08-staff-access` (`[D8]` line audit), `11-extras`
+  (`[issue 36]`).
+- The `[D26]` tests count absolute stock after a Sanoq; P2's 05:00 day does not touch them. The
+  `[D27]` test reads the day through `env.svc.time.tradingDayOf()` (renamed by P2 from
+  `localDayKey()`).
 
 ## 6. Answered 2026-10-02
 
@@ -234,7 +249,7 @@ Each gets its own design and plan. Suggested order:
 1. **Server guards** (§4) — no decision needed; the highest risk of real loss.
 2. **One vocabulary and a cash-only Kassa** (D9, D17, D18, D19).
 3. **The expense form** (D10, D15, D13): Naqd/Karta, Mahsulot xaridi, explicit corrections.
-4. **The trading day** (D11).
+4. **The trading day** (D11) — built on `feat/money-rules-build-p2` (P2).
 5. **Closing the day** (D12, D21): the count, the handover, the report at close.
 6. **Waiter payouts** (D16) and **write-offs** (D14).
 7. **Discount** (D3) and **Qaytim** (D20).

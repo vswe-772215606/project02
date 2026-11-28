@@ -1,0 +1,112 @@
+import { Prisma } from '@prisma/client';
+import { getPrisma } from '../lib/prisma';
+import { tradingDayOf } from '../lib/time';
+import { Errors } from '../lib/errors';
+import { createSerialRunner } from '../lib/serial-runner';
+import type { DaySnapshot } from '../lib/day-correction-message';
+import { userRepo } from '../repositories/user.repo';
+import { auditRepo } from '../repositories/audit.repo';
+import { alertService } from './alert.service';
+
+type Tx = Prisma.TransactionClient;
+const serial = createSerialRunner();
+
+/** The day's figures a correction reports: the ledger's Foyda for the trading-day key. P5 adds expected and difference. */
+async function snapshot(tradingDay: string): Promise<DaySnapshot> {
+  // Lazy: reports.service imports expense.service, which imports this file.
+  const { reportsService } = await import('./reports.service');
+  const ledger = await reportsService.dailyLedger(tradingDay);
+  return { profit: ledger.pnl.profit };
+}
+
+export const dayCorrectionService = {
+  snapshot,
+
+  /** Every trading day before today's, before and after P5. */
+  async isClosedDay(tradingDay: string): Promise<boolean> {
+    return tradingDay < tradingDayOf(new Date());
+  },
+
+  /**
+   * Runs `write` in one transaction as a correction of `tradingDay`: profit before, write, the
+   * DAY_CORRECTED audit row (in the same transaction, so the record is saved with the change or not
+   * at all), profit after, one owner message. Serialized with every other correction. Never call
+   * it from inside a transaction.
+   *
+   * What callers rely on: corrections are serialized with each other only, not with ordinary
+   * writes. The before and after figures are exact only because every write to a past trading day
+   * goes through this method; a write that bypasses it can land between the two readings and be
+   * counted into this correction's figures.
+   *
+   * The audit row first carries `after: null`; once the change is committed the figure is read and
+   * written into that row. If that read or update fails, the change is still saved: the error is
+   * logged, the row keeps `after: null`, the owner is told "noma'lum", and `after` in the returned
+   * value falls back to `before` (the figure could not be read).
+   */
+  async apply<T>(input: {
+    tradingDay: string;
+    actorUserId: string;
+    what: string;
+    entityType: string;
+    write: (tx: Tx) => Promise<T>;
+    entityIdOf?: (result: T) => string;
+  }): Promise<{ result: T; before: DaySnapshot; after: DaySnapshot }> {
+    // A correction is for a closed day. Today's (or a later) day takes ordinary writes.
+    if (!(await dayCorrectionService.isClosedDay(input.tradingDay))) {
+      throw Errors.Validation("Tuzatish faqat o'tgan kun uchun");
+    }
+    const done = await serial(async () => {
+      // The profit "before" and "after" are read outside the transaction: the master has one SQLite
+      // connection, and a ledger read inside the callback would wait for the transaction holding it.
+      const before = await snapshot(input.tradingDay);
+      let record: Record<string, unknown> = {};
+      const { result, auditId } = await getPrisma().$transaction(async (tx) => {
+        const result = await input.write(tx);
+        record = {
+          tradingDay: input.tradingDay,
+          what: input.what,
+          sourceEntityType: input.entityType,
+          sourceEntityId: input.entityIdOf ? input.entityIdOf(result) : null,
+          before,
+        };
+        const row = await auditRepo.create(
+          {
+            user: { connect: { id: input.actorUserId } },
+            action: 'DAY_CORRECTED',
+            entityType: 'TradingDay',
+            entityId: input.tradingDay,
+            metadata: { ...record, after: null } as Prisma.InputJsonValue,
+          },
+          tx,
+        );
+        return { result, auditId: row.id };
+      });
+      // The change and its record are committed. Nothing below may make the caller think they are not.
+      let after: DaySnapshot | null = null;
+      try {
+        const read = await snapshot(input.tradingDay);
+        await auditRepo.updateMetadata(auditId, { ...record, after: read } as Prisma.InputJsonValue);
+        after = read;
+      } catch (error) {
+        console.error('[day-correction] the figure after the change was not recorded:', error);
+      }
+      return { result, before, after };
+    });
+    // After the commit and outside the serial section, so a slow Telegram never holds up the next
+    // correction. alertService bounds the wait to 5 s and never throws; the catch is a second guard,
+    // because the correction is already committed and must not be reported as failed.
+    try {
+      const actor = await userRepo.findNameById(input.actorUserId);
+      await alertService.dayCorrected({
+        tradingDay: input.tradingDay,
+        what: input.what,
+        actorName: actor?.fullName ?? '-',
+        before: done.before,
+        after: done.after,
+      });
+    } catch (error) {
+      console.error('[day-correction] owner message failed:', error);
+    }
+    return { result: done.result, before: done.before, after: done.after ?? done.before };
+  },
+};

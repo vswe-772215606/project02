@@ -16,6 +16,7 @@ import { join, resolve } from 'path';
 import { PrismaClient } from '@prisma/client';
 
 // ─── SQL helpers: Prisma stores DateTime as integer ms; Tashkent is UTC+5 ──
+// Groups by CALENDAR day on purpose: it measures bills that landed on the wrong day on the old app, so it must not use the trading day.
 
 const sec = (c: string) =>
   `(CASE typeof(${c}) WHEN 'integer' THEN ${c}/1000 WHEN 'real' THEN CAST(${c}/1000 AS INTEGER) ELSE CAST(strftime('%s', ${c}) AS INTEGER) END)`;
@@ -201,7 +202,9 @@ export async function runForensics(dbPath: string, opts: { days?: number } = {})
     });
 
     const keldiUndone = await q(`SELECT mi.name, s.qty, s.paidUzs, ${tday('s.occurredAt')} day FROM StockEntry s JOIN Expense e ON e.id = s.expenseId
-      JOIN MenuItem mi ON mi.id = s.menuItemId WHERE e.status = 'REVERSED'`);
+      JOIN MenuItem mi ON mi.id = s.menuItemId WHERE e.status = 'REVERSED'
+      AND NOT EXISTS (SELECT 1 FROM AuditLog a WHERE a.entityId = e.id AND a.action = 'EXPENSE_REVERSED'
+                      AND json_extract(a.metadata, '$.keldi') IS NOT NULL)`);
     add({
       id: 'keldi-undone', area: 'Stock', issue: '19', title: 'Keldi payments undone while the stock stayed (all time)',
       count: keldiUndone.length, amount: keldiUndone.reduce((s, r) => s + num(r.paidUzs), 0),

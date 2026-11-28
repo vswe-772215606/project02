@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { menuApi } from '@/api/menu';
 
-import { stockApi, type StockItem } from '@/api/stock';
+import { stockApi, type MissingCostItem, type StockItem } from '@/api/stock';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
 import { StockList } from '@/components/stock/StockList';
+import { MissingCostList } from '@/components/stock/MissingCostList';
+import { MissingCostPanel } from '@/components/stock/MissingCostPanel';
 import { StockPanel, type StockVerb } from '@/components/stock/StockPanel';
 
-type Filter = 'uncounted' | 'all';
+type Filter = 'uncounted' | 'all' | 'nocost';
 
 const isUncounted = (item: StockItem) => item.stockCount === null;
 
@@ -24,13 +28,34 @@ const isUncounted = (item: StockItem) => item.stockCount === null;
 export function OmborPage() {
   usePageTitle('Ombor');
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<Filter>('uncounted');
+  const [searchParams] = useSearchParams();
+  const [filter, setFilter] = useState<Filter>(searchParams.get('filter') === 'tannarx' ? 'nocost' : 'uncounted');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [verb, setVerb] = useState<StockVerb>('count');
 
   const { data: items = [] } = useQuery({
     queryKey: ['stock'],
     queryFn: stockApi.list,
+  });
+
+  const { data: missingCost = [] } = useQuery({
+    queryKey: ['stock', 'missing-cost'],
+    queryFn: stockApi.missingCost,
+  });
+  const [costSelectedId, setCostSelectedId] = useState<string | null>(null);
+  const costSelected: MissingCostItem | null = missingCost.find((item) => item.id === costSelectedId) ?? null;
+  const nextMissingCost = missingCost.find((item) => item.id !== costSelectedId) ?? null;
+
+  const costMutation = useMutation({
+    mutationFn: (costPrice: string) => menuApi.updateItem(costSelectedId as string, { costPrice }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stock'] });
+      queryClient.invalidateQueries({ queryKey: ['menu'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
+      toast.success('Tan narx saqlandi');
+      setCostSelectedId(nextMissingCost?.id ?? null);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const uncounted = useMemo(() => items.filter(isUncounted), [items]);
@@ -89,10 +114,36 @@ export function OmborPage() {
           >
             Hammasi {items.length}
           </Button>
+          {missingCost.length > 0 ? (
+            <Button
+              size="sm"
+              variant={filter === 'nocost' ? 'default' : 'secondary'}
+              onClick={() => setFilter('nocost')}
+            >
+              Tan narxsiz {missingCost.length}
+            </Button>
+          ) : null}
         </>
       }
       panel={
-        selected ? (
+        filter === 'nocost' ? (
+          costSelected ? (
+            <MissingCostPanel
+              key={costSelected.id}
+              item={costSelected}
+              hasNext={!!nextMissingCost}
+              submitting={costMutation.isPending}
+              error={costMutation.error instanceof Error ? costMutation.error.message : null}
+              onSave={(costPrice) => costMutation.mutate(costPrice)}
+            />
+          ) : (
+            <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">
+              {missingCost.length > 0
+                ? `${missingCost.length} ta taomning tan narxi yo'q — birini tanlang`
+                : 'Hamma taomning tan narxi kiritilgan'}
+            </div>
+          )
+        ) : selected ? (
           <StockPanel
             key={selected.id}
             item={selected}
@@ -120,7 +171,18 @@ export function OmborPage() {
         )
       }
     >
-      <StockList items={visible} selectedId={selectedId} onSelect={(item) => setSelectedId(item.id)} />
+      {filter === 'nocost' ? (
+        <MissingCostList
+          items={missingCost}
+          selectedId={costSelectedId}
+          onSelect={(item) => {
+            costMutation.reset();
+            setCostSelectedId(item.id);
+          }}
+        />
+      ) : (
+        <StockList items={visible} selectedId={selectedId} onSelect={(item) => setSelectedId(item.id)} />
+      )}
     </Screen>
   );
 }

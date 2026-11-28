@@ -11,6 +11,10 @@ export const auditRepo = {
     return (tx ?? getPrisma()).auditLog.create({ data });
   },
 
+  async updateMetadata(id: string, metadata: Prisma.InputJsonValue, tx?: Tx) {
+    return (tx ?? getPrisma()).auditLog.update({ where: { id }, data: { metadata } });
+  },
+
   async list(
     params: {
       action?: Prisma.EnumAuditActionFilter<'AuditLog'>['equals'];
@@ -29,7 +33,7 @@ export const auditRepo = {
         params.from || params.to
           ? {
               gte: params.from,
-              lte: params.to,
+              lt: params.to, // exclusive: the instant the next trading day starts
             }
           : undefined,
     };

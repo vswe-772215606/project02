@@ -52,7 +52,7 @@ export type CreateItemPayload = {
   description?: string;
   displayOrder?: number;
   mode: 'SERVICE' | 'COUNTED' | 'UNCOUNTED';
-  costPrice?: number | null;
+  costPrice?: string | number | null;
   initialCount?: number | null;
 };
 

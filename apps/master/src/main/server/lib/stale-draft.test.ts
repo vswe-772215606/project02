@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAutoCanceled, STALE_DRAFT_REASON, staleDraftCutoff } from './stale-draft';
+import { hasAutoCancelPrefix, isAutoCanceled, STALE_DRAFT_REASON, staleDraftCutoff } from './stale-draft';
 
 describe('stale drafts', () => {
   it('names the 12 hours in the reason the cleanup writes', () => {
@@ -15,5 +15,17 @@ describe('stale drafts', () => {
   });
   it('does not mistake a person\'s cancel, or none, for it', () => {
     expect(['Mehmon ketdi', '', null, undefined].map(isAutoCanceled)).toEqual([false, false, false, false]);
+  });
+
+  it('reads the prefix in any letter case, which is how the SQL filter reads it', () => {
+    expect([
+      'avtomatik bekor qilindi: x',
+      'AVTOMATIK BEKOR QILINDI',
+      'Avtomatik Bekor Qilindi: 12 soat',
+    ].map(isAutoCanceled)).toEqual([true, true, true]);
+  });
+
+  it('does not trim for isAutoCanceled, but hasAutoCancelPrefix is the raw check the caller trims for', () => {
+    expect([hasAutoCancelPrefix('Avtomatik bekor qilindi'), hasAutoCancelPrefix('  Avtomatik bekor qilindi')]).toEqual([true, false]);
   });
 });

@@ -130,6 +130,7 @@ enum AuditAction {
   STOCK_RESTOCKED
   STOCK_COUNT_SET
   ITEM_COST_CHANGED
+  DAY_CORRECTED
   ORDER_LINE_ADDED
   ORDER_LINE_CHANGED
   ORDER_LINE_REMOVED
@@ -831,6 +832,8 @@ model StockEntry {
   countAfter  Int
   paidUzs     Decimal?
   unitCost    Decimal?
+  costPriceBefore Decimal?       // the tan narx a paid Keldi replaced (money rules §4 (19))
+  costPriceSet    Boolean        @default(false)
   expenseId   String?        @unique
   note        String?
   actorUserId String

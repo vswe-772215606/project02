@@ -7,6 +7,8 @@ import { userRepo } from '../repositories/user.repo';
 import { auditService } from './audit.service';
 import { alertService } from './alert.service';
 import { writeOffService } from './write-off.service';
+import { stockService } from './stock.service';
+import { flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { isSameTradingDay, tradingDayOf, tradingDayRangeAt } from '../lib/time';
 
 type Tx = Prisma.TransactionClient;
@@ -318,9 +320,9 @@ export const expenseService = {
       return created;
     });
 
-    // Owner alert (post-commit, fire-and-forget). Only manual expenses go
-    // through here; ingredient purchases create their expense via
-    // purchaseService and are intentionally excluded from this alert.
+    // Owner alert (post-commit, fire-and-forget) for a manual expense. A paid Keldi
+    // raises the same alert from stock.service.ts; purchaseService expenses are not
+    // alerted here.
     void alertService.largeExpense({
       reason: input.reason.trim(),
       amount: amount.toNumber(),
@@ -472,57 +474,69 @@ export const expenseService = {
     note: string;
     actorUserId: string;
   }) {
-    const original = await expenseRepo.findById(input.expenseId);
-    if (!original) {
-      throw Errors.NotFound('Expense');
-    }
-    if (original.status !== ExpenseStatus.ACTIVE) {
-      if (original.status === ExpenseStatus.REVERSED) {
+    return withEmitContext(async () => {
+      const original = await expenseRepo.findById(input.expenseId);
+      if (!original) {
+        throw Errors.NotFound('Expense');
+      }
+      if (original.status !== ExpenseStatus.ACTIVE) {
+        if (original.status === ExpenseStatus.REVERSED) {
+          throw Errors.ExpenseAlreadyReversed();
+        }
+        throw Errors.ExpenseReversalInvalid();
+      }
+      if (!isSameTradingDay(original.occurredAt, new Date())) {
+        throw Errors.ExpenseReversalSameDayOnly();
+      }
+      if (original.reversals.length > 0) {
         throw Errors.ExpenseAlreadyReversed();
       }
-      throw Errors.ExpenseReversalInvalid();
-    }
-    if (!isSameTradingDay(original.occurredAt, new Date())) {
-      throw Errors.ExpenseReversalSameDayOnly();
-    }
-    if (original.reversals.length > 0) {
-      throw Errors.ExpenseAlreadyReversed();
-    }
 
-    const result = await getPrisma().$transaction(async (tx) => {
-      await expenseRepo.updateStatus(original.id, ExpenseStatus.REVERSED, tx);
+      const result = await getPrisma().$transaction(async (tx) => {
+        // Claim the expense first: the checks above ran outside the transaction, so another
+        // undo may have got here before us. Only one of two simultaneous undos changes the row.
+        if (!(await expenseRepo.markReversedIfActive(original.id, tx))) {
+          throw Errors.ExpenseAlreadyReversed();
+        }
 
-      const reversal = await expenseRepo.create({
-        category: { connect: { id: original.categoryId } },
-        amount: original.amount,
-        reason: `REVERSAL: ${original.reason}`,
-        note: input.note.trim(),
-        occurredAt: new Date(),
-        status: ExpenseStatus.REVERSAL,
-        paymentMethod: original.paymentMethod,
-        reversedExpense: { connect: { id: original.id } },
-        createdBy: { connect: { id: input.actorUserId } },
-      }, tx);
-
-      await auditService.log({
-        userId: input.actorUserId,
-        action: 'EXPENSE_REVERSED',
-        entityType: 'Expense',
-        entityId: original.id,
-        metadata: {
-          originalExpenseId: original.id,
-          reversalExpenseId: reversal.id,
-          amount: original.amount.toFixed(0),
+        const reversal = await expenseRepo.create({
+          category: { connect: { id: original.categoryId } },
+          amount: original.amount,
+          reason: `REVERSAL: ${original.reason}`,
           note: input.note.trim(),
-        },
-      }, tx);
+          occurredAt: new Date(),
+          status: ExpenseStatus.REVERSAL,
+          // The undo takes back the same money the expense took: Naqd or Karta, as the original.
+          paymentMethod: original.paymentMethod,
+          reversedExpense: { connect: { id: original.id } },
+          createdBy: { connect: { id: input.actorUserId } },
+        }, tx);
 
-      return { originalId: original.id, reversalId: reversal.id };
+        // A Keldi payment takes its portions and tan narx back with it (money rules §4 (19)).
+        const keldi = await stockService.undoKeldiPayment(original.id, tx);
+
+        await auditService.log({
+          userId: input.actorUserId,
+          action: 'EXPENSE_REVERSED',
+          entityType: 'Expense',
+          entityId: original.id,
+          metadata: {
+            originalExpenseId: original.id,
+            reversalExpenseId: reversal.id,
+            amount: original.amount.toFixed(0),
+            note: input.note.trim(),
+            keldi,
+          },
+        }, tx);
+
+        return { originalId: original.id, reversalId: reversal.id };
+      });
+
+      await flushDeferredEmits();
+      return {
+        original: await expenseRepo.findById(result.originalId),
+        reversal: await expenseRepo.findById(result.reversalId),
+      };
     });
-
-    return {
-      original: await expenseRepo.findById(result.originalId),
-      reversal: await expenseRepo.findById(result.reversalId),
-    };
   },
 };

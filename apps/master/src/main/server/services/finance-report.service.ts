@@ -6,7 +6,8 @@ import { reportsService } from './reports.service';
 import { settingsService } from './settings.service';
 import { telegramBotService } from './telegram-bot.service';
 import {
-  localClockMinutes,
+  clockToTradingMinutes,
+  tradingMinutes,
   tradingDayOf,
   tradingDayStart,
   tradingMonthOf,
@@ -44,12 +45,13 @@ export const financeReportService = {
       return false;
     }
 
-    // Compare against Tashkent wall clock — owner configures "23:30" meaning
-    // Tashkent local 23:30, regardless of the server's clock TZ.
-    const nowMinutes = localClockMinutes(now);
-    const targetMinutes = hh * 60 + mm;
-
-    return nowMinutes >= targetMinutes;
+    // 23:30 on the trading day (money rules D11), for that trading day. No
+    // catch-up after midnight: a report the till missed at 23:30 is not sent
+    // between 00:00 and 05:00. P5 replaces this trigger (D21).
+    const nowMinutes = tradingMinutes(now);
+    const targetMinutes = clockToTradingMinutes(hh, mm);
+    const midnight = clockToTradingMinutes(0, 0);
+    return nowMinutes >= targetMinutes && (targetMinutes >= midnight || nowMinutes < midnight);
   },
 
   async sendDailyTelegramSummary(date = new Date()) {
@@ -144,9 +146,8 @@ export const financeReportService = {
     if (hh === undefined || mm === undefined || !Number.isFinite(hh) || !Number.isFinite(mm)) {
       return false;
     }
-    const nowMinutes = localClockMinutes(now);
-    const targetMinutes = hh * 60 + mm;
-    return nowMinutes >= targetMinutes;
+    // On the trading clock (D11): trading day 1 runs 05:00 on the 1st to 05:00 on the 2nd.
+    return tradingMinutes(now) >= clockToTradingMinutes(hh, mm);
   },
 
   async sendMonthlyTelegramSummary(now = new Date()) {

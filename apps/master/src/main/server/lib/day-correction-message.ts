@@ -1,0 +1,37 @@
+import { formatDayKeyUZ, formatUZS } from './format';
+
+/** The day's figures a correction reports. Kutilgan and Farq come with day close (P5). */
+export type DaySnapshot = { profit: string; expected?: string; difference?: string };
+
+/** The message is sent as HTML, so typed text must not be read as markup. */
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** The owner's message for a corrected past day: what changed, who did it, the figures either side. */
+export function formatDayCorrection(m: {
+  tradingDay: string;
+  what: string;
+  actorName: string;
+  before: DaySnapshot;
+  /** null: the figure after the change could not be read (the change itself is saved). */
+  after: DaySnapshot | null;
+}): string {
+  const change = (label: string, a: string, b: string) => `${label}: ${formatUZS(a)} → ${formatUZS(b)} so'm`;
+  const after = m.after;
+  const lines = [
+    "<b>O'tgan kun tuzatildi</b>",
+    `Kun: ${formatDayKeyUZ(m.tradingDay)}`,
+    `Nima: ${escapeHtml(m.what)}`,
+    `Kim: ${escapeHtml(m.actorName)}`,
+    after === null ? `Foyda: ${formatUZS(m.before.profit)} → noma'lum` : change('Foyda', m.before.profit, after.profit),
+  ];
+  if (after === null) return lines.join('\n');
+  if (m.before.expected !== undefined && after.expected !== undefined) {
+    lines.push(change('Kutilgan', m.before.expected, after.expected));
+  }
+  if (m.before.difference !== undefined && after.difference !== undefined) {
+    lines.push(change('Farq', m.before.difference, after.difference));
+  }
+  return lines.join('\n');
+}

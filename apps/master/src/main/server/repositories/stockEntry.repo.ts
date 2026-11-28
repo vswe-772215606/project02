@@ -14,6 +14,44 @@ export const stockEntryRepo = {
     return (tx ?? getPrisma()).stockEntry.create({ data, include: entryInclude });
   },
 
+  async findByExpenseId(expenseId: string, tx: Tx) {
+    return tx.stockEntry.findUnique({ where: { expenseId }, include: entryInclude });
+  },
+
+  /**
+   * A Sanoq of this dish taken after the given entry. By `occurredAt` (the JS clock the
+   * controllers stamp), with `createdAt` breaking a tie inside one millisecond.
+   */
+  async hasCountAfter(menuItemId: string, entry: { occurredAt: Date; createdAt: Date }, tx: Tx): Promise<boolean> {
+    const n = await tx.stockEntry.count({
+      where: {
+        menuItemId,
+        kind: 'COUNT',
+        OR: [
+          { occurredAt: { gt: entry.occurredAt } },
+          { occurredAt: entry.occurredAt, createdAt: { gt: entry.createdAt } },
+        ],
+      },
+    });
+    return n > 0;
+  },
+
+  /** A later Keldi of this dish that set the tan narx (same ordering as hasCountAfter). */
+  async hasCostSetAfter(menuItemId: string, entry: { occurredAt: Date; createdAt: Date }, tx: Tx): Promise<boolean> {
+    const n = await tx.stockEntry.count({
+      where: {
+        menuItemId,
+        kind: 'RESTOCK',
+        costPriceSet: true,
+        OR: [
+          { occurredAt: { gt: entry.occurredAt } },
+          { occurredAt: entry.occurredAt, createdAt: { gt: entry.createdAt } },
+        ],
+      },
+    });
+    return n > 0;
+  },
+
   async listForItem(menuItemId: string, limit = 50, tx?: Tx) {
     return (tx ?? getPrisma()).stockEntry.findMany({
       where: { menuItemId },

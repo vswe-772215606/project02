@@ -3,6 +3,7 @@ import { comboPrice } from '../lib/combo-price';
 import { Errors } from '../lib/errors';
 import { deferEmit, flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { getPrisma } from '../lib/prisma';
+import { missingRequiredCost } from '../lib/cost-rule';
 import { menuRepo } from '../repositories/menu.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { auditService } from './audit.service';
@@ -148,6 +149,9 @@ export const menuService = {
       if (costPrice && costPrice.lte(0)) {
         throw Errors.Validation("Tan narx 0 dan katta bo'lishi kerak");
       }
+      if (missingRequiredCost({ kind, costPrice: costPrice?.toString() ?? null, changed: ['create'] })) {
+        throw Errors.Validation('Taomning tan narxini kiriting');
+      }
       const initialCount = counted && data.initialCount !== undefined && data.initialCount !== null
         ? data.initialCount
         : null;
@@ -214,7 +218,8 @@ export const menuService = {
       // SERVICE items never carry cost or a count — mirror createItem's
       // forced null/false, so a PATCH can't sneak either onto a xizmat haqi
       // line. Silently ignored (treated as not provided), not rejected.
-      const isService = existing.kind === MenuItemKind.SERVICE;
+      const resultKind = data.kind ?? existing.kind;
+      const isService = resultKind === MenuItemKind.SERVICE;
 
       let costChanged = false;
       if (!isService && data.costPrice !== undefined) {
@@ -226,6 +231,13 @@ export const menuService = {
           ? existing.costPrice !== null
           : existing.costPrice === null || !next.eq(existing.costPrice);
         if (costChanged) patch.costPrice = next;
+      }
+
+      // The tan narx the dish will have after this save (money rules D4).
+      const resultCost = 'costPrice' in patch ? (patch.costPrice as Prisma.Decimal | null) : existing.costPrice;
+      const changedKeys = Object.keys(data).filter((key) => (data as Record<string, unknown>)[key] !== undefined);
+      if (missingRequiredCost({ kind: resultKind, costPrice: resultCost?.toString() ?? null, changed: changedKeys })) {
+        throw Errors.Validation('Taomning tan narxini kiriting');
       }
 
       const countedChanged = !isService && data.counted !== undefined && data.counted !== existing.counted;

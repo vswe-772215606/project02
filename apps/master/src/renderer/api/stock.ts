@@ -26,10 +26,20 @@ export type StockEntry = {
   occurredAt: string;
   actorName: string;
   expenseId: string | null;
+  undone: boolean;
+};
+
+export type MissingCostItem = {
+  id: string;
+  name: string;
+  categoryName: string;
+  counted: boolean;
+  stockCount: number | null;
 };
 
 export const stockApi = {
   list: () => api.get<StockItem[]>('/api/stock'),
+  missingCost: () => api.get<MissingCostItem[]>('/api/stock/missing-cost'),
   entries: (menuItemId: string) => api.get<StockEntry[]>(`/api/stock/${menuItemId}/entries`),
   restock: (menuItemId: string, body: { qty: number; paidUzs?: number | null; setCostFromPaid?: boolean; note?: string }) =>
     api.post<StockEntry>(`/api/stock/${menuItemId}/restock`, body),

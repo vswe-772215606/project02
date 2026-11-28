@@ -5,6 +5,7 @@ import { getPrisma } from '../lib/prisma';
 import { alertService } from './alert.service';
 import { auditService } from './audit.service';
 import { restoreSplit } from '../lib/stock-restore';
+import { keldiUndoPlan } from '../lib/keldi-undo';
 import { menuRepo } from '../repositories/menu.repo';
 import { orderLineRepo } from '../repositories/orderLine.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
@@ -49,6 +50,7 @@ function mapEntry(e: EntryRow) {
     occurredAt: e.occurredAt.toISOString(),
     actorName: e.actor.fullName,
     expenseId: e.expense?.id ?? null,
+    undone: e.expense?.status === 'REVERSED',
   };
 }
 
@@ -172,7 +174,7 @@ export const stockService = {
       const entry = await getPrisma().$transaction(async (tx) => {
         const fresh = await tx.menuItem.findUniqueOrThrow({
           where: { id: item.id },
-          select: { stockCount: true },
+          select: { stockCount: true, costPrice: true },
         });
         const before = fresh.stockCount;
         const after = (before ?? 0) + input.qty;
@@ -202,6 +204,8 @@ export const stockService = {
           countAfter: after,
           paidUzs: paid,
           unitCost,
+          costPriceBefore: fresh.costPrice,
+          costPriceSet: Boolean(paid && unitCost && input.setCostFromPaid),
           expense: expenseId ? { connect: { id: expenseId } } : undefined,
           note: input.note?.trim() || null,
           actor: { connect: { id: input.actorUserId } },
@@ -233,8 +237,60 @@ export const stockService = {
       });
 
       await flushDeferredEmits();
+      if (paid) {
+        // A paid Keldi is cash out of the till like any Chiqim (money rules §4 (23)).
+        void alertService.largeExpense({ reason: `Keldi: ${item.name}`, amount: paid.toFixed(0), categoryName: 'Mahsulot xaridi' });
+      }
       return mapEntry(entry);
     });
+  },
+
+  /**
+   * Undoing a Keldi payment (inside the caller's transaction): takes the delivered
+   * portions back off the count and puts back the tan narx the Keldi replaced,
+   * under the rules in keldiUndoPlan. Returns null when the expense is no Keldi.
+   * Old entries (before costPriceSet existed) have costPriceSet false, so their
+   * tan narx is left alone; their portions are taken back like any other.
+   */
+  async undoKeldiPayment(expenseId: string, tx: Tx) {
+    const entry = await stockEntryRepo.findByExpenseId(expenseId, tx);
+    if (!entry) return null;
+    const item = await tx.menuItem.findUniqueOrThrow({
+      where: { id: entry.menuItemId },
+      select: { id: true, stockCount: true, costPrice: true },
+    });
+    const countedSince = await stockEntryRepo.hasCountAfter(item.id, entry, tx);
+    const laterCostSet = await stockEntryRepo.hasCostSetAfter(item.id, entry, tx);
+    const plan = keldiUndoPlan({
+      qty: entry.qty,
+      stockNow: item.stockCount,
+      countedSince,
+      costNow: item.costPrice?.toString() ?? null,
+      unitCost: entry.unitCost?.toString() ?? null,
+      costSet: entry.costPriceSet,
+      costBefore: entry.costPriceBefore?.toString() ?? null,
+      laterCostSet,
+    });
+    if (plan.stockTakenBack > 0 && plan.stockAfter !== null) {
+      await menuRepo.setStock(item.id, plan.stockAfter, tx);
+      deferEmit('admin', 'stock:changed', { menuItemId: item.id });
+      if (plan.stockAfter === 0) {
+        deferEmit('all', 'menu:itemAvailability', { menuItemId: item.id, isAvailable: false });
+      }
+    }
+    if (plan.restoreCost) {
+      await menuRepo.updateItem(item.id, { costPrice: entry.costPriceBefore }, tx);
+    }
+    return {
+      stockEntryId: entry.id,
+      itemName: entry.menuItem.name,
+      countBefore: item.stockCount,
+      countAfter: plan.stockAfter,
+      stockTakenBack: plan.stockTakenBack,
+      costRestored: plan.restoreCost,
+      costBefore: item.costPrice?.toString() ?? null,
+      costAfter: plan.costAfter,
+    };
   },
 
   /** "Sanoq": absolute count set — the only stock correction mechanism. */
@@ -320,6 +376,18 @@ export const stockService = {
       isAvailable: i.isAvailable,
       isActive: i.isActive,
       lastEntryAt: lastByItem.get(i.id)?.toISOString() ?? null,
+    }));
+  },
+
+  /** Active food dishes with no tan narx. Deliberately carries no cost field. */
+  async listMissingCost() {
+    const items = await menuRepo.listFoodMissingCost();
+    return items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      categoryName: i.category.name,
+      counted: i.counted,
+      stockCount: i.stockCount,
     }));
   },
 

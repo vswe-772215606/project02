@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Seam } from '@/components/blocks';
 import type { ExpensePaymentMethod } from '@/lib/expense-tile';
+import { parseSom } from '@/lib/som-input';
 
 export function ExpenseCreateDialog({
   open,
@@ -50,9 +51,9 @@ export function ExpenseCreateDialog({
   }, [open]);
 
   const mutation = useMutation({
-    mutationFn: () => expensesApi.create({
+    mutationFn: (somAmount: number) => expensesApi.create({
       // categoryId omitted — server defaults to "Operatsion".
-      amount: Number(amount),
+      amount: somAmount,
       reason,
       note: note || undefined,
       occurredAt: new Date(`${date}T12:00:00`).toISOString(),
@@ -73,12 +74,13 @@ export function ExpenseCreateDialog({
       setError("Summa va sababni to'ldiring");
       return;
     }
-    if (Number(amount) <= 0) {
-      setError("Summa 0 dan katta bo'lishi kerak");
+    const parsed = parseSom(amount, { allowZero: false });
+    if (!parsed.ok) {
+      setError(parsed.message);
       return;
     }
     setError(null);
-    mutation.mutate();
+    mutation.mutate(parsed.value);
   };
 
   return (

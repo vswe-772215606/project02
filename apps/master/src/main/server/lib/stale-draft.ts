@@ -12,8 +12,18 @@ export function staleDraftCutoff(now: Date): Date {
   return new Date(now.getTime() - STALE_DRAFT_HOURS * 60 * 60 * 1000);
 }
 
+/**
+ * Whether a reason starts with the cleanup's prefix, ignoring case. SQLite's
+ * LIKE (what Prisma's `startsWith` becomes) folds ASCII letters only, so this
+ * folds the same ones: the JS check and the SQL filter then always agree.
+ */
+export function hasAutoCancelPrefix(reason: string): boolean {
+  const fold = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return fold(reason).startsWith(fold(AUTO_CANCEL_REASON_PREFIX));
+}
+
 export function isAutoCanceled(cancelReason: string | null | undefined): boolean {
-  return typeof cancelReason === 'string' && cancelReason.startsWith(AUTO_CANCEL_REASON_PREFIX);
+  return typeof cancelReason === 'string' && hasAutoCancelPrefix(cancelReason);
 }
 
 /**

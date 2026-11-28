@@ -9,11 +9,11 @@
  */
 import { reportsService } from '../src/main/server/services/reports.service';
 import { debtRepo } from '../src/main/server/repositories/debt.repo';
-import { parseLocalDay } from '../src/main/server/lib/time';
+import { tradingDayStart } from '../src/main/server/lib/time';
 import { getPrisma } from '../src/main/server/lib/prisma';
 
 async function main() {
-  const monthAnchor = parseLocalDay('2026-05-01');
+  const monthAnchor = tradingDayStart('2026-05-01');
   const monthly = await reportsService.monthly(monthAnchor);
   const lastDay = monthly.daily[monthly.daily.length - 1]!;
   console.log(`monthly(${monthly.month}) — ${monthly.daily.length} days`);
@@ -31,7 +31,7 @@ async function main() {
   const samples = [0, Math.floor(monthly.daily.length / 2), monthly.daily.length - 1];
   for (const i of samples) {
     const row = monthly.daily[i]!;
-    const anchor = parseLocalDay(row.date);
+    const anchor = tradingDayStart(row.date);
     const primitive = (await debtRepo.sumOutstandingAsOf(anchor)).toFixed(0);
     if (primitive !== row.debtSnapshot.outstandingTotal) {
       throw new Error(

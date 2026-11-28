@@ -7,14 +7,14 @@
  */
 import { generateDailyReportPdf } from '../src/main/pdf-report';
 import { reportsService } from '../src/main/server/services/reports.service';
-import { localDayKey, parseLocalDay } from '../src/main/server/lib/time';
+import { tradingDayOf, tradingDayStart } from '../src/main/server/lib/time';
 import { getPrisma } from '../src/main/server/lib/prisma';
 import { existsSync, readFileSync, statSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 async function checkPdf(dayKey: string): Promise<void> {
-  const date = parseLocalDay(dayKey);
+  const date = tradingDayStart(dayKey);
   const out = join(tmpdir(), `chayxana-smoke-${Date.now()}.pdf`);
   console.log(`[PDF] generating for ${dayKey} → ${out}`);
   const t0 = Date.now();
@@ -36,7 +36,7 @@ async function checkExcel(from: string, to: string): Promise<void> {
   // Inline replication of telegram-bot.service.ts's /excel flow without
   // Telegraf — same library, same writeFile.
   const ExcelJS = (await import('exceljs')).default;
-  const report = await reportsService.summary({ from: parseLocalDay(from), to: parseLocalDay(to) });
+  const report = await reportsService.summary({ from: tradingDayStart(from), to: tradingDayStart(to) });
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Chayxana POS';
@@ -116,7 +116,7 @@ async function checkExcel(from: string, to: string): Promise<void> {
 }
 
 async function main() {
-  const cliDate = process.argv[2] ?? localDayKey();
+  const cliDate = process.argv[2] ?? tradingDayOf();
   console.log(`Day: ${cliDate}`);
 
   await checkPdf(cliDate);

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { localDaySchema } from './local-day';
-import { isValidLocalDay } from './time';
+import { isTradingDayKey } from './time';
 
-describe('isValidLocalDay', () => {
+describe('isTradingDayKey', () => {
   it.each(['2026-10-20', '2026-01-01', '2026-12-31', '2026-02-28', '2024-02-29'])('accepts %s', (value) => {
-    expect(isValidLocalDay(value)).toBe(true);
+    expect(isTradingDayKey(value)).toBe(true);
   });
 
   it.each([
@@ -14,7 +14,7 @@ describe('isValidLocalDay', () => {
     // the shape is wrong
     '20-10-2026', '2026-10-20T00:00', '2026-10-20 ', ' 2026-10-20', '2026-1-5', '2026-10', '', 'bugun',
   ])('refuses %j', (value) => {
-    expect(isValidLocalDay(value)).toBe(false);
+    expect(isTradingDayKey(value)).toBe(false);
   });
 });
 

@@ -10,7 +10,8 @@ export type CashChange =
  * gives change only on its cash part.
  */
 export function cashChange(received: number, cash: number): CashChange {
-  if (received <= 0) return { kind: 'none' };
+  // No Naqd to pay, or nothing typed: there is no change to give.
+  if (received <= 0 || cash <= 0) return { kind: 'none' };
   const difference = received - cash;
   return difference >= 0
     ? { kind: 'change', amount: difference }

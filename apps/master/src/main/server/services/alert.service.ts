@@ -1,4 +1,5 @@
 import { formatUZS } from '../lib/format';
+import { formatDayCorrection } from '../lib/day-correction-message';
 import { settingsService } from './settings.service';
 
 /**
@@ -29,6 +30,8 @@ import { settingsService } from './settings.service';
 // here directly, which grouped with commas — so every owner alert disagreed
 // with the bill the same money was printed on.
 const money = formatUZS;
+
+type DayCorrectionInput = Parameters<typeof formatDayCorrection>[0];
 
 /**
  * Every alert is sent with parse_mode HTML, so typed text — a discount reason,
@@ -173,6 +176,11 @@ export const alertService = {
       `💸 <b>Katta chiqim kiritildi</b>\n` +
         `${p.reason} — <b>${money(p.amount)}</b> so'm${cat}`,
     );
+  },
+
+  /** A past trading day was corrected (money rules D13). Always sent; the caller awaits it. */
+  async dayCorrected(m: DayCorrectionInput): Promise<void> {
+    await send(formatDayCorrection(m));
   },
 
   /** A sale drove an item's counted stock to zero. Gated by alert_low_stock_enabled. */

@@ -52,7 +52,7 @@ export function StockList({
           </span>
 
           <RowMoney>
-            {item.costPrice ? formatMoney(item.costPrice) : <span className="text-muted-foreground">—</span>}
+            {item.costPrice ? formatMoney(item.costPrice) : <Chip tone="owed">Tan narxsiz</Chip>}
           </RowMoney>
         </Row>
       ))}

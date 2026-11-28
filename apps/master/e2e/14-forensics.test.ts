@@ -12,8 +12,8 @@ let w: World;
 let result: Awaited<ReturnType<typeof runForensics>>;
 
 const yesterdayNoon = () => {
-  const now = new Date();
-  const tk = new Date(now.getTime() + 5 * 3600e3 - 24 * 3600e3).toISOString().slice(0, 10);
+  const time = env.svc.time;
+  const tk = time.shiftTradingDay(time.tradingDayOf(), -1); // yesterday's trading day, right between 00:00 and 05:00 too
   return new Date(`${tk}T12:00:00+05:00`).toISOString();
 };
 
@@ -73,7 +73,9 @@ beforeAll(async () => {
   const avansNow = await w.admin.post('/api/expenses', { amount: 20000, reason: 'Avans xato', repayable: true, occurredAt: new Date().toISOString() });
   await w.admin.post(`/api/expenses/${avansNow.id}/reverse`, { note: 'Xato yozildi' });
   const keldi = await w.admin.post(`/api/stock/${w.items.somsa}/restock`, { qty: 5, paidUzs: 25000 });
-  await w.admin.post(`/api/expenses/${keldi.expenseId}/reverse`, { note: 'Xato yozildi' });
+  // Undone the way the old build did it (cash only, stock kept): the API now takes the stock back, so plant it.
+  await env.prisma.expense.update({ where: { id: keldi.expenseId }, data: { status: 'REVERSED' } });
+  await env.prisma.expense.create({ data: { categoryId: 'seed-cat-ingredients', amount: 25000, reason: 'REVERSAL: Keldi: Somsa', occurredAt: new Date(), status: 'REVERSAL', reversedExpenseId: keldi.expenseId, createdById: 'seed-admin' } });
   // waiter pay entered as an expense; a service line cut after sending
   await w.admin.post('/api/expenses', { amount: 15000, reason: 'Ofitsiantga xizmat haqi', occurredAt: new Date().toISOString() });
   { const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 2]]); await sendOrder(w.w1, id);
