@@ -48,3 +48,17 @@ export function tanNarxTableTotals(rows: TanNarxRow[], tanNarx: string) {
     rounding: gapCogs.isZero() && gapProfit.isZero() ? null : { cogs: gapCogs.toFixed(0), profit: gapProfit.toFixed(0) },
   };
 }
+
+/**
+ * Each waiter's average bill (O'rt. chek in the PDF): Sotuv over his closed bills, whole so'm, rounded
+ * half up, exact decimal arithmetic. 0 for a waiter with no bill. Keyed by waiterId.
+ */
+export function averageBills(rows: Array<{ waiterId: string; orders: number; revenue: string }>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows) {
+    out[r.waiterId] = r.orders > 0
+      ? new Prisma.Decimal(r.revenue || '0').div(r.orders).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0)
+      : '0';
+  }
+  return out;
+}

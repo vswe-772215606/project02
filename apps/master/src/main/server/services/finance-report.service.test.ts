@@ -9,6 +9,8 @@ const m = vi.hoisted(() => ({
   findById: vi.fn<(id: string) => Promise<unknown>>(),
   findByDay: vi.fn<(day: string) => Promise<unknown>>(),
   markReportSent: vi.fn<(id: string, at: Date) => Promise<boolean>>(),
+  unreported: vi.fn<(from: string, to: string) => Promise<unknown[]>>(),
+  correctionTally: vi.fn<(start: Date, end: Date) => Promise<{ total: number; notDelivered: number }>>(),
   upsert: vi.fn<(key: string, value: string) => Promise<void>>(),
   figuresCorrected: false,
   ledger: { sales: { closedCount: 0 }, money: { kirim: { naqd: '0', karta: '0', jami: '0' }, chiqim: { naqd: '0', karta: '0', jami: '0' } } },
@@ -41,7 +43,7 @@ vi.mock('./day-close.service', () => ({
   dayCloseService: { figures: async () => ({ cashIn: 45000, cashOut: 0, expected: 145000, diff: -5000, handedOver: 100000, corrected: m.figuresCorrected }) },
 }));
 vi.mock('../repositories/dayClose.repo', () => ({
-  dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent },
+  dayCloseRepo: { findById: m.findById, findByDay: m.findByDay, markReportSent: m.markReportSent, unreported: m.unreported, correctionTally: m.correctionTally },
 }));
 vi.mock('../repositories/setting.repo', () => ({ settingRepo: { upsert: m.upsert } }));
 vi.mock('../repositories/user.repo', () => ({
@@ -71,6 +73,8 @@ beforeEach(() => {
   m.findById.mockReset().mockResolvedValue(close());
   m.findByDay.mockReset().mockResolvedValue(null);
   m.markReportSent.mockReset().mockResolvedValue(true);
+  m.unreported.mockReset().mockResolvedValue([]);
+  m.correctionTally.mockReset().mockResolvedValue({ total: 0, notDelivered: 0 });
   m.upsert.mockReset().mockResolvedValue(undefined);
 });
 
@@ -133,6 +137,16 @@ describe('sendCloseReport: the close consumes what Telegram answered', () => {
     expect(text).toContain("  Sanoq oralig'i: 27.09 05:00 — 27.09 23:00"); // a first close: from the day's 05:00
     expect(text).not.toContain('Davr:');
     expect(text).not.toContain('Tuzatilgan');
+  });
+
+  it('K4: a day with corrections says how many, and how many did not reach the owner, under the day report', async () => {
+    m.correctionTally.mockResolvedValue({ total: 3, notDelivered: 1 });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.sendCloseReport('close-1');
+    const text = m.sendMessage.mock.calls[0]![0];
+    expect(text.startsWith("Savdo kuni: 27.09 05:00 — 28.09 05:00\nDAY REPORT\nTuzatishlar: 3 ta\nShundan egasiga yetib bormagan: 1 ta\n\n━━━━")).toBe(true);
+    // The trading day's own range is what is counted.
+    expect(m.correctionTally).toHaveBeenCalledWith(new Date('2026-09-27T00:00:00Z'), new Date('2026-09-28T00:00:00Z'));
   });
 
   it('a close made after another count names its own span, always', async () => {
@@ -299,14 +313,20 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     expect(marker()).toEqual(['2026-11-05']);
   });
 
-  it('BOT_OFF: no audit row, no marker; the next minute tries again', async () => {
+  it('BOT_OFF: one bot_off audit row for the day however many minutes it lasts, no marker; the next minute tries again', async () => {
     m.settings.set('daily_report_last_sent_date', '2026-11-07');
     m.ledger = busyDay;
     m.sendMessage.mockResolvedValue('BOT_OFF');
     await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:01:00Z'));
-    expect({ audit: m.audit.mock.calls.length, marker: marker() }).toEqual({ audit: 0, marker: [] });
-    m.sendMessage.mockResolvedValue('SENT');
     await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:02:00Z'));
+    await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:03:00Z'));
+    expect({ actions: actions(), metadata: metadata(), marker: marker() }).toEqual({
+      actions: ['REPORT_SEND_FAILED'],
+      metadata: [{ date: '2026-11-08', kind: 'day', channel: 'telegram', reason: 'bot_off' }],
+      marker: [],
+    });
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-09T00:04:00Z'));
     expect(marker()).toEqual(['2026-11-08']);
   });
 
@@ -334,6 +354,35 @@ describe('runOwnerDayReports: the marker moves only when a day duty is done (D21
     expect(m.markReportSent).toHaveBeenCalledTimes(1);
     expect(metadata()).toEqual([{ date: '2026-11-14', kind: 'closed', channel: 'telegram' }]);
     expect(marker()).toEqual(['2026-11-14']);
+  });
+
+  it('K1: a morning close of a day already marked done still sends its close report, once, and never a second "Kun yopilmadi"', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-20');
+    // The 05:20 count of 20.11 (made on 21.11), whose report failed at the close.
+    const morning = close({ id: 'close-am', day: '2026-11-20', closedAt: new Date('2026-11-21T00:20:00Z') });
+    m.unreported.mockResolvedValueOnce([morning]).mockResolvedValue([]);
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-21T00:40:00Z'));
+    await financeReportService.runOwnerDayReports(new Date('2026-11-21T00:41:00Z'));
+    expect(m.unreported).toHaveBeenCalledWith('2026-11-14', '2026-11-20');
+    expect(m.sendMessage).toHaveBeenCalledTimes(1);
+    expect(m.sendMessage.mock.calls[0]![0].startsWith('<b>Kun yopilmadi</b>')).toBe(false);
+    expect(m.markReportSent).toHaveBeenCalledWith('close-am', expect.any(Date));
+    expect(marker()).toEqual([]);
+  });
+
+  it('K5: a close report first sent after its day ended, with money after the count, says so and shows the after-count block', async () => {
+    m.settings.set('daily_report_last_sent_date', '2026-11-21');
+    m.findByDay.mockResolvedValue(close({ day: '2026-11-22' }));
+    m.ledger = busyDay;
+    m.sendMessage.mockResolvedValue('SENT');
+    await financeReportService.runOwnerDayReports(new Date('2026-11-23T00:01:00Z'));
+    const text = m.sendMessage.mock.calls[0]![0];
+    expect(text.startsWith('<b>Kun yopilgan — hisobot kechikib yuborildi</b>\n\nSavdo kuni: 22.11 05:00 — 23.11 05:00\nDAY REPORT\n\n<b>Sanoqdan keyin (23:00 dan 05:00 gacha)</b>\n')).toBe(true);
+    expect(text).toContain("  Kirim naqd: <b>30 000</b> so'm");
+    expect(m.markReportSent).toHaveBeenCalledTimes(1);
+    expect(metadata()).toEqual([{ date: '2026-11-22', kind: 'closed', channel: 'telegram' }]);
+    expect(marker()).toEqual(['2026-11-22']);
   });
 
   it('a close already reported sends the late update only when money moved after the count', async () => {

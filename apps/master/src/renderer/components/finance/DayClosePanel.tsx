@@ -8,11 +8,16 @@ import { AmountField, Field, FieldLabel, Row, RowMoney, Seam } from '@/component
 import { ExpenseCreateDialog } from '@/components/expenses/ExpenseCreateDialog';
 import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { Button } from '@/components/ui/button';
-import { closeHeadLine, closeView, farqText } from '@/lib/day-close-view';
+import { closeHeadLine, closesDayLine, closeView, correctionBody, farqText, LEAVE_WARNING, leaveStep, WINDOW_CASH_LABELS } from '@/lib/day-close-view';
 import { signedOut } from '@/lib/day-money-view';
 import { formatDate, formatMoney } from '@/lib/format';
 
 const COLUMNS = '1fr 150px';
+// The count window's cash (K10): named "Oraliqdagi …" as in the owner's Telegram report, so it never
+// shares a word with the day's Kirim (naqd) / Chiqim (naqd) in the Kassa panel beside it. The amount
+// column is `auto` so the label keeps about 190px at the panel's 320px floor: "Oraliqdagi naqd chiqim"
+// is about 150px at 14.5px, an 8-digit amount about 96px at 17px.
+const WINDOW_COLUMNS = '1fr auto';
 const TOAST_POSITION = 'bottom-center' as const;
 
 type ActiveField = 'opening' | 'counted' | 'carryOver';
@@ -20,7 +25,7 @@ type ActiveField = 'opening' | 'counted' | 'carryOver';
 /**
  * Closing the day: the count against Kutilgan (money rules D12, §3.3).
  *
- * The server owns the money. The panel shows its Ertalab kassada, Naqd kirim and Naqd chiqim as sent, and
+ * The server owns the money. The panel shows its Ertalab kassada, Oraliqdagi naqd kirim and Oraliqdagi naqd chiqim as sent, and
  * previews Kutilgan, Farq and Egasiga berildi while the admin types (`closeView`); after saving, the
  * summary shows the server's own answer.
  *
@@ -45,16 +50,21 @@ export function DayClosePanel({
   const queryClient = useQueryClient();
   const isCorrection = correcting !== undefined;
   const firstClose = !isCorrection && preview?.firstClose === true;
+  // Correcting the first close ever: its Ertalab kassada was typed, so it is offered again (K7).
+  const correctingFirst = correcting?.firstClose === true;
 
   const [counted, setCounted] = useState(correcting ? Number(correcting.counted) : 0);
   const [countedTyped, setCountedTyped] = useState(isCorrection);
   const [carryOver, setCarryOver] = useState(correcting ? Number(correcting.carryOver) : 0);
-  const [typedOpening, setTypedOpening] = useState(0);
-  const [openingTyped, setOpeningTyped] = useState(false);
+  const [typedOpening, setTypedOpening] = useState(correctingFirst ? Number(correcting.opening) : 0);
+  const [openingTyped, setOpeningTyped] = useState(correctingFirst);
   const [active, setActive] = useState<ActiveField>(firstClose ? 'opening' : 'counted');
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [payingWaiter, setPayingWaiter] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Something was typed into Sanaldi, Ertaga qoladi or Ertalab kassada; a first Escape then only warns (K11).
+  const [typed, setTyped] = useState(false);
+  const [leaveWarned, setLeaveWarned] = useState(false);
 
   const refs = {
     opening: useRef<HTMLDivElement>(null),
@@ -66,7 +76,13 @@ export function DayClosePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  const opening = correcting ? Number(correcting.opening) : preview?.opening != null ? Number(preview.opening) : null;
+  const opening = correcting
+    ? correctingFirst
+      ? null
+      : Number(correcting.opening)
+    : preview?.opening != null
+      ? Number(preview.opening)
+      : null;
   const movement = correcting
     ? Number(correcting.cashIn) - Number(correcting.cashOut)
     : preview
@@ -84,7 +100,7 @@ export function DayClosePanel({
   const mutation = useMutation({
     mutationFn: async (): Promise<{ id: string; report?: DayCloseReport }> => {
       if (correcting) {
-        const { close } = await dayCloseApi.correct(correcting.id, { counted, carryOver });
+        const { close } = await dayCloseApi.correct(correcting.id, correctionBody({ counted, carryOver, firstClose: correctingFirst, typedOpening }));
         return { id: close.id };
       }
       const { close, report } = await dayCloseApi.close({
@@ -113,15 +129,23 @@ export function DayClosePanel({
     mutation.mutate();
   };
 
+  /** Escape and Bekor qilish: two steps when figures were typed (`leaveStep`). */
+  const requestLeave = () => {
+    if (mutation.isPending) return;
+    const step = leaveStep({ typed, warned: leaveWarned });
+    setLeaveWarned(step.warned);
+    if (step.leave) onDone();
+  };
+
   const busyElsewhere = payingWaiter !== null || expenseOpen;
   useEffect(() => {
     if (busyElsewhere) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !mutation.isPending) onDone();
+      if (event.key === 'Escape') requestLeave();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busyElsewhere, mutation.isPending, onDone]);
+  });
 
   if (payingWaiter !== null) {
     return (
@@ -145,13 +169,17 @@ export function DayClosePanel({
     );
   }
 
-  const day = correcting?.day ?? preview!.day;
+  // A new close names the day it closes (the previous one for a morning count of a forgotten night).
+  const day = correcting?.day ?? preview!.closesDay;
+  const morningLine = !isCorrection && preview ? closesDayLine(preview.day, preview.closesDay) : null;
   const unpaid = preview?.unpaidWaiters ?? [];
   const unpaidTotal = Number(preview?.unpaidTotal ?? 0);
   const openOrders = preview?.openOrders ?? 0;
   const message = view.error ?? serverError;
   const edit = <T,>(set: (v: T) => void) => (v: T) => {
     setServerError(null);
+    setTyped(true);
+    setLeaveWarned(false);
     set(v);
   };
 
@@ -164,6 +192,7 @@ export function DayClosePanel({
             <div className="text-[13px] text-muted-foreground">
               {isCorrection ? formatDate(`${day}T12:00:00+05:00`) : closeHeadLine(day, firstClose)}
             </div>
+            {morningLine ? <div className="text-[13px] font-semibold">{morningLine}</div> : null}
           </>
         }
         foot={
@@ -173,6 +202,11 @@ export function DayClosePanel({
                 {message}
               </Field>
             ) : null}
+            {leaveWarned ? (
+              <Field tone="owed" className="py-2 text-[13px]" role="alert">
+                {LEAVE_WARNING}
+              </Field>
+            ) : null}
             {view.diff !== null ? (
               <Field tone={view.tone ?? 'raised'} flush className="grid h-9 grid-cols-[1fr_auto] items-center gap-2.5 px-pad" aria-live="polite">
                 <FieldLabel>Farq</FieldLabel>
@@ -180,7 +214,7 @@ export function DayClosePanel({
               </Field>
             ) : null}
             <Seam columns="1fr 2fr">
-              <Button size="action" variant="secondary" className="w-full" onClick={() => onDone()} disabled={mutation.isPending}>
+              <Button size="action" variant="secondary" className="w-full" onClick={requestLeave} disabled={mutation.isPending}>
                 Bekor qilish
               </Button>
               <Button size="action" className="w-full" onClick={submit} disabled={!view.canClose || mutation.isPending}>
@@ -212,12 +246,12 @@ export function DayClosePanel({
                 <RowMoney>{formatMoney(opening)}</RowMoney>
               </Row>
             )}
-            <Row columns={COLUMNS}>
-              <span>Naqd kirim</span>
+            <Row columns={WINDOW_COLUMNS}>
+              <span>{WINDOW_CASH_LABELS.cashIn}</span>
               <RowMoney className="text-success-ink">+{formatMoney(correcting ? correcting.cashIn : preview!.cashIn)}</RowMoney>
             </Row>
-            <Row columns={COLUMNS}>
-              <span>Naqd chiqim</span>
+            <Row columns={WINDOW_COLUMNS}>
+              <span>{WINDOW_CASH_LABELS.cashOut}</span>
               <RowMoney>{signedOut(correcting ? correcting.cashOut : preview!.cashOut)}</RowMoney>
             </Row>
             <Row columns={COLUMNS}>
@@ -287,7 +321,7 @@ export function DayClosePanel({
             {unpaidTotal > 0 && !isCorrection ? (
               <Row columns="1fr auto">
                 <span className="text-[13px] leading-tight">Ofitsiantlar qoldig&apos;i: {formatMoney(unpaidTotal)}</span>
-                <Button size="sm" variant="secondary" className="px-3 text-[13px]" onClick={() => setCarryOver(unpaidTotal)}>
+                <Button size="sm" variant="secondary" className="px-3 text-[13px]" onClick={() => edit(setCarryOver)(unpaidTotal)}>
                   Shuncha qoldirish
                 </Button>
               </Row>

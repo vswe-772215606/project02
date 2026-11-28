@@ -13,6 +13,12 @@ import { formatMoney } from './format';
  * What is shown after saving is the server's response, never this arithmetic.
  */
 
+/**
+ * The count window's naqd figures, in the owner's Telegram words (`closeBlockLines`). Never the Kassa
+ * panel's Kirim (naqd) / Chiqim (naqd): those are the trading day's, a different number (K10).
+ */
+export const WINDOW_CASH_LABELS = { cashIn: 'Oraliqdagi naqd kirim', cashOut: 'Oraliqdagi naqd chiqim' } as const;
+
 export type FarqTone = 'owed' | 'live' | 'settled';
 export type FarqWord = 'Kam' | 'Ortiqcha' | "To'g'ri";
 
@@ -101,6 +107,49 @@ export function farqText(diff: number): string {
 export function closeHeadLine(day: string, firstClose: boolean): string {
   const [y, m, d] = day.split('-');
   return `${d}.${m}.${y} · ${firstClose ? 'kun boshidan' : 'oldingi sanoqdan beri'}`;
+}
+
+/**
+ * The one line the close form shows when the count will close the previous trading day (a morning
+ * count of a forgotten night): `Kechagi kun (28.11) yopiladi — tungi sanoq qilinmagan`. Null when the
+ * close is of today. `day` and `closesDay` are the server's preview fields.
+ */
+export function closesDayLine(day: string, closesDay: string): string | null {
+  if (closesDay === day) return null;
+  const [, m, d] = closesDay.split('-');
+  return `Kechagi kun (${d}.${m}) yopiladi — tungi sanoq qilinmagan`;
+}
+
+/**
+ * The date Kunlik moliya shows after the clock moved: a screen that showed the trading day of its last
+ * look (`lastToday`) follows the new one at 05:00; a date the admin picked stays.
+ */
+export function followToday(p: { picked: string; lastToday: string; today: string }): string {
+  return p.picked === p.lastToday ? p.today : p.picked;
+}
+
+/** What Sanoqni tuzatish sends: Ertalab kassada only on the first close ever, where it was typed (K7). */
+export function correctionBody(p: { counted: number; carryOver: number; firstClose: boolean; typedOpening: number }): {
+  counted: number;
+  carryOver: number;
+  opening?: number;
+} {
+  return p.firstClose
+    ? { counted: p.counted, carryOver: p.carryOver, opening: p.typedOpening }
+    : { counted: p.counted, carryOver: p.carryOver };
+}
+
+/** The close form's foot line after a first Escape (or Bekor qilish) with typed figures (K11). */
+export const LEAVE_WARNING = "Kiritilgan sonlar o'chadi. Chiqish uchun yana Esc bosing.";
+
+/**
+ * Leaving the close form (Escape or Bekor qilish). With nothing typed it leaves at once. With a typed
+ * Sanaldi, Ertaga qoladi or Ertalab kassada the first press only warns (`warned`); the second leaves.
+ * Typing anything clears the warning (the form sets `warned` back to false).
+ */
+export function leaveStep(p: { typed: boolean; warned: boolean }): { leave: boolean; warned: boolean } {
+  if (!p.typed || p.warned) return { leave: true, warned: false };
+  return { leave: false, warned: true };
 }
 
 /** The server's answer to a close, as far as the owner's report goes (`PENDING` is a report still going out). */

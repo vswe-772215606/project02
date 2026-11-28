@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeHeadLine, closeInputError, closeView, closedByLine, farqText, reportLine } from './day-close-view';
+import { closeHeadLine, closeInputError, closeView, closedByLine, closesDayLine, correctionBody, farqText, followToday, leaveStep, LEAVE_WARNING, reportLine, WINDOW_CASH_LABELS } from './day-close-view';
 
 const base = { opening: 200000, typedOpening: null, movement: 70000, counted: 250000, countedTyped: true, carryOver: 100000 };
 
@@ -64,5 +64,58 @@ describe('how a saved close reads', () => {
   });
   it('who and when', () => {
     expect(closedByLine('x', 'Admin', () => '29.09.2026 23:10')).toBe('23:10 · Admin');
+  });
+});
+
+describe('closesDayLine (a morning count of a forgotten night)', () => {
+  it('names the previous day when the close is not of today', () => {
+    expect(closesDayLine('2026-11-29', '2026-11-28')).toBe("Kechagi kun (28.11) yopiladi — tungi sanoq qilinmagan");
+  });
+  it('says nothing when the close is of today', () => {
+    expect(closesDayLine('2026-11-29', '2026-11-29')).toBeNull();
+  });
+});
+
+describe('followToday (Kunlik moliya across 05:00)', () => {
+  it('a screen showing today follows the trading day when it rolls over', () => {
+    expect(followToday({ picked: '2026-11-28', lastToday: '2026-11-28', today: '2026-11-29' })).toBe('2026-11-29');
+  });
+  it('a date the admin picked stays', () => {
+    expect(followToday({ picked: '2026-11-20', lastToday: '2026-11-28', today: '2026-11-29' })).toBe('2026-11-20');
+  });
+  it('nothing moves while the day is the same', () => {
+    expect(followToday({ picked: '2026-11-28', lastToday: '2026-11-28', today: '2026-11-28' })).toBe('2026-11-28');
+  });
+});
+
+describe('correctionBody (K7: what Sanoqni tuzatish sends)', () => {
+  it('a first close sends the retyped Ertalab kassada', () => {
+    expect(correctionBody({ counted: 250000, carryOver: 100000, firstClose: true, typedOpening: 180000 }))
+      .toEqual({ counted: 250000, carryOver: 100000, opening: 180000 });
+  });
+  it('a later close never sends one (it is the previous Ertaga qoladi)', () => {
+    expect(correctionBody({ counted: 250000, carryOver: 100000, firstClose: false, typedOpening: 180000 }))
+      .toEqual({ counted: 250000, carryOver: 100000 });
+  });
+});
+
+describe('WINDOW_CASH_LABELS (K10: the count window is never named like the day)', () => {
+  it('are the Telegram report\'s words, and never the Kassa panel\'s Kirim (naqd) / Chiqim (naqd)', () => {
+    expect(WINDOW_CASH_LABELS).toEqual({ cashIn: 'Oraliqdagi naqd kirim', cashOut: 'Oraliqdagi naqd chiqim' });
+  });
+});
+
+describe('leaveStep (K11: Escape and Bekor qilish never throw a typed count away at once)', () => {
+  it('nothing typed: the first Escape leaves', () => {
+    expect(leaveStep({ typed: false, warned: false })).toEqual({ leave: true, warned: false });
+  });
+  it('something typed: the first Escape only warns', () => {
+    expect(leaveStep({ typed: true, warned: false })).toEqual({ leave: false, warned: true });
+  });
+  it('the second Escape after the warning leaves', () => {
+    expect(leaveStep({ typed: true, warned: true })).toEqual({ leave: true, warned: false });
+  });
+  it('the warning says what happens, in the given words', () => {
+    expect(LEAVE_WARNING).toBe("Kiritilgan sonlar o'chadi. Chiqish uchun yana Esc bosing.");
   });
 });

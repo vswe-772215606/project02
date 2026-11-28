@@ -11,10 +11,12 @@
  * global client), and inside the transaction only `tx` is used.
  */
 import { Prisma } from '@prisma/client';
-import { closeFigures, closeInputError, stampWithin } from '../lib/day-close';
+import { closeDayFor, closeFigures, closeInputError } from '../lib/day-close';
 import { Errors } from '../lib/errors';
+import { formatDayMonthTimeUZ } from '../lib/format';
 import { getPrisma } from '../lib/prisma';
-import { tradingDayOf, tradingDayRange } from '../lib/time';
+import { shiftTradingDay, tradingDayOf, tradingDayRange } from '../lib/time';
+import { auditRepo } from '../repositories/audit.repo';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { expenseRepo } from '../repositories/expense.repo';
 import { orderRepo } from '../repositories/order.repo';
@@ -42,10 +44,15 @@ export type DayCloseDto = {
   carryOver: string;
   handedOver: string;
   expectedAtClose: string;
+  /** Kutilgan moved since the count (money entered or undone inside its window). */
   corrected: boolean;
+  /** What was typed (Sanaldi, Ertaga qoladi, Ertalab kassada) was corrected: a DAY_CLOSE_CORRECTED row exists. */
+  countCorrected: boolean;
   unpaidServiceAtClose: string;
   reportSentAt: string | null;
   isLatest: boolean;
+  /** The first close ever (no previous close): its Ertalab kassada was typed and may be corrected. */
+  firstClose: boolean;
 };
 
 /** The one place that knows which ledger fields are the drawer (P3's `money`; P6's payouts are inside chiqim.naqd). */
@@ -73,18 +80,29 @@ async function unpaidWaiters(): Promise<{ rows: UnpaidRow[]; total: number }> {
   return { rows, total: rows.reduce((sum, r) => sum + Number(r.owed), 0) };
 }
 
+/** The trading day a count made at `now` closes (`closeDayFor`): the previous day's close is read here. */
+async function closesDayAt(now: Date): Promise<string> {
+  const yesterday = shiftTradingDay(tradingDayOf(now), -1);
+  return closeDayFor(now, (await dayCloseRepo.findByDay(yesterday)) !== null);
+}
+
 export const dayCloseService = {
-  /** What a close made now would say. Never inside a transaction (one connection). */
+  /**
+   * What a close made now would say. Never inside a transaction (one connection). `day` is the
+   * current trading day; `closesDay` is the day the count would close (the previous one for a
+   * morning count of a forgotten night, K1).
+   */
   async preview(now = new Date()) {
     const day = tradingDayOf(now);
+    const closesDay = await closesDayAt(now);
     const previous = await dayCloseRepo.latest();
-    const alreadyClosed = previous?.day === day;
-    const windowStart = previous ? previous.closedAt : tradingDayRange(day).start;
-    const { cashIn, cashOut } = await windowCash(windowStart, now, day);
+    const alreadyClosed = previous?.day === closesDay;
+    const windowStart = previous ? previous.closedAt : tradingDayRange(closesDay).start;
+    const { cashIn, cashOut } = await windowCash(windowStart, now, closesDay);
     const opening = previous ? Number(previous.carryOver) : null;
     const [unpaid, openOrders] = await Promise.all([unpaidWaiters(), orderRepo.countOpen()]);
     return {
-      day, alreadyClosed, firstClose: !previous, windowStart: windowStart.toISOString(),
+      day, closesDay, alreadyClosed, firstClose: !previous, windowStart: windowStart.toISOString(),
       opening: opening === null ? null : String(opening),
       cashIn: String(cashIn), cashOut: String(cashOut), movement: String(cashIn - cashOut),
       expected: opening === null ? null : String(opening + cashIn - cashOut),
@@ -97,12 +115,14 @@ export const dayCloseService = {
     // The count's moment ends the window, stamped here by the server. Everything
     // after it — a bill committing a millisecond later included — is the next close's.
     const closedAt = new Date();
-    const day = tradingDayOf(closedAt);
+    const day = await closesDayAt(closedAt);
     const previous = await dayCloseRepo.latest();
     if (previous?.day === day) throw Errors.DayAlreadyClosed();
     // A clock set back after the last count would date this one before it: its window would end
     // before it starts and every later close would chain from a wrong moment. Nothing is written.
-    if (previous && (closedAt.getTime() <= previous.closedAt.getTime() || day < previous.day)) throw Errors.DayCloseClock();
+    if (previous && (closedAt.getTime() <= previous.closedAt.getTime() || day < previous.day)) {
+      throw Errors.DayCloseClock(formatDayMonthTimeUZ(previous.closedAt));
+    }
     const firstClose = !previous;
     const error = closeInputError({ counted: input.counted, carryOver: input.carryOver, opening: input.opening, firstClose });
     if (error) throw Errors.Validation(error);
@@ -122,20 +142,32 @@ export const dayCloseService = {
         // makes this one stale (or a second close of the same day).
         const latestNow = await dayCloseRepo.latest(tx);
         if ((latestNow?.id ?? null) !== (previous?.id ?? null)) {
-          throw latestNow?.day === day ? Errors.DayAlreadyClosed() : Errors.DayCloseStale(fig.expected);
+          // Another close was saved: this window is no longer the next one, its Kutilgan is not known here.
+          throw latestNow?.day === day ? Errors.DayAlreadyClosed() : Errors.DayCloseStale();
         }
         // A correction of the previous close (Task 7) may have changed its
         // Ertaga qoladi since it was read above.
         if (previous) {
           const fresh = await dayCloseRepo.findById(previous.id, tx);
-          if (!fresh || Number(fresh.carryOver) !== opening) throw Errors.DayCloseStale(fig.expected);
+          if (!fresh) throw Errors.DayCloseStale();
+          // The new Kutilgan is known: the corrected Ertaga qoladi plus this window's cash.
+          if (Number(fresh.carryOver) !== opening) {
+            throw Errors.DayCloseStale(closeFigures({ opening: Number(fresh.carryOver), cashIn, cashOut, counted: input.counted, carryOver: input.carryOver }).expected);
+          }
         }
         // Money back-dated into this window and committed after the count's stamp (an undo or an
         // entry dated before the count, from a screen that saw no close yet) is not in the ledger
         // read above. Refuse: the admin tries again and sees the new Kutilgan. A writer that was
         // already in flight at the stamp was waited for by the ledger read; its own `createdAt`,
         // set inside its transaction, can at worst give a false alarm, never a missed row.
-        if ((await expenseRepo.countBackDated({ windowStart, closedAt }, tx)) > 0) throw Errors.DayCloseStale(fig.expected);
+        // The row is not in the ledger read above, so the new Kutilgan is not known here.
+        // Bounded to rows created within a minute of the stamp: a row whose createdAt lies further
+        // ahead was written under a clock that ran ahead and has since been set right; it was already
+        // committed, so the ledger read above holds it, and counting it would refuse every close
+        // until real time passed it (K9).
+        if ((await expenseRepo.countBackDated({ windowStart, closedAt, createdBefore: new Date(closedAt.getTime() + 60_000) }, tx)) > 0) {
+          throw Errors.DayCloseStale();
+        }
         // The constraints back the check: a second close that read the same
         // `previous` fails on the unique previousCloseId; two first closes fail on the unique day.
         const row = await dayCloseRepo.create({
@@ -187,7 +219,8 @@ export const dayCloseService = {
     const figuresOf = (r: { opening: number; counted: number; carryOver: number }) =>
       ({ opening: r.opening, ...closeFigures({ opening: r.opening, cashIn, cashOut, counted: r.counted, carryOver: r.carryOver }), counted: r.counted, carryOver: r.carryOver });
     let before!: ReturnType<typeof figuresOf>;
-    let changed = false;
+    let after = null as ReturnType<typeof figuresOf> | null; // set inside the transaction
+    let auditId = '';
     await getPrisma().$transaction(async (tx) => {
       if (await dayCloseRepo.hasNext(c.id, tx)) throw Errors.DayCloseNotLatest();
       const cur = await dayCloseRepo.findById(c.id, tx);
@@ -195,40 +228,30 @@ export const dayCloseService = {
       before = figuresOf({ opening: Number(cur.opening), counted: Number(cur.counted), carryOver: Number(cur.carryOver) });
       // Nothing to change: no write, no audit row, no message.
       if (before.opening === opening && before.counted === input.counted && before.carryOver === input.carryOver) return;
-      changed = true;
-      const after = figuresOf({ opening, counted: input.counted, carryOver: input.carryOver });
+      const next = figuresOf({ opening, counted: input.counted, carryOver: input.carryOver });
+      after = next;
       await dayCloseRepo.update(c.id, { counted: input.counted, carryOver: input.carryOver, opening }, tx);
       const pick = (f: typeof before) => ({ opening: f.opening, counted: f.counted, carryOver: f.carryOver, diff: f.diff, handedOver: f.handedOver });
-      await auditService.log({
-        userId: input.actorUserId, action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
-        metadata: { day: c.day, before: pick(before), after: pick(after) },
-      }, tx);
+      auditId = (await auditRepo.create({
+        user: { connect: { id: input.actorUserId } },
+        action: 'DAY_CLOSE_CORRECTED', entityType: 'DayClose', entityId: c.id,
+        createdAt: new Date(), // the JS clock: the day report counts the day's corrections by it
+        metadata: { day: c.day, before: pick(before), after: pick(next) },
+      }, tx)).id;
     });
     // Committed. The owner's message is bounded and never fatal.
     const fresh = await dayCloseRepo.findById(c.id);
     if (!fresh) throw Errors.NotFound('DayClose');
-    if (changed) {
-      const after = figuresOf({ opening: Number(fresh.opening), counted: Number(fresh.counted), carryOver: Number(fresh.carryOver) });
+    // The message carries the figures captured inside this correction's own transaction: a second
+    // correction committed since must not lend it its "after".
+    if (after) {
       try {
-        await alertService.dayCloseCorrected({ day: c.day, who: input.actorName, before, after });
+        await alertService.dayCloseCorrected({ day: c.day, who: input.actorName, before, after }, { auditId, userId: input.actorUserId });
       } catch (error) {
         console.error('[day-close] owner message failed:', error);
       }
     }
     return { close: await this.dto(fresh) };
-  },
-
-  /**
-   * A correction to day N lands in the close that counted N's cash. If N was
-   * closed and the stamp falls at or after the count, it moves to one
-   * millisecond before it (`stampWithin`). A day with no close of its own lies wholly inside the next
-   * close's window, so its stamps need nothing. A past day never gains a close
-   * later (a close is always of the day it is made on), so this cannot race one.
-   */
-  async stampInsideClose(day: string, at: Date): Promise<Date> {
-    const c = await dayCloseRepo.findByDay(day);
-    if (!c) return at;
-    return stampWithin({ at, closedAt: c.closedAt, windowStart: c.windowStart, dayStart: tradingDayRange(day).start });
   },
 
   /** Kutilgan and Farq of the close whose window holds the moment; null when no count covers it. Global client. */
@@ -264,9 +287,11 @@ export const dayCloseService = {
       handedOver: String(f.handedOver),
       expectedAtClose: String(Number(c.expectedAtClose)),
       corrected: f.corrected,
+      countCorrected: await dayCloseRepo.hasCountCorrection(c.id),
       unpaidServiceAtClose: String(Number(c.unpaidServiceAtClose)),
       reportSentAt: c.reportSentAt ? c.reportSentAt.toISOString() : null,
       isLatest: !(await dayCloseRepo.hasNext(c.id)),
+      firstClose: c.previousCloseId === null,
     };
   },
 

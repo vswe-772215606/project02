@@ -57,10 +57,10 @@ export const expenseRepo = {
    * whose moment lies inside the window [windowStart, closedAt): money back-dated into a count that
    * was being made. Takes `tx`: it runs inside the close's own transaction.
    */
-  async countBackDated(p: { windowStart: Date; closedAt: Date }, tx: Tx): Promise<number> {
+  async countBackDated(p: { windowStart: Date; closedAt: Date; createdBefore?: Date }, tx: Tx): Promise<number> {
     return tx.expense.count({
       where: {
-        createdAt: { gte: p.closedAt },
+        createdAt: { gte: p.closedAt, ...(p.createdBefore ? { lt: p.createdBefore } : {}) },
         occurredAt: { gte: p.windowStart, lt: p.closedAt },
       },
     });

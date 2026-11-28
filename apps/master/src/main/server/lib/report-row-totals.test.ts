@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mealSalesTotals, perWaiterTotals, tanNarxTableTotals } from './report-row-totals';
+import { averageBills, mealSalesTotals, perWaiterTotals, tanNarxTableTotals } from './report-row-totals';
 
 describe('perWaiterTotals', () => {
   it('adds orders, sales and service exactly', () => {
@@ -55,5 +55,18 @@ describe('tanNarxTableTotals: a dish table Jami prints the one Tan narx', () => 
   it('no gap: no rounding row, and the rows add up to Jami column by column', () => {
     const rows = [{ revenue: '90000', cogs: '50000', profit: '40000' }, { revenue: '24000', cogs: '12000', profit: '12000' }];
     expect(tanNarxTableTotals(rows, '62000')).toEqual({ revenue: '114000', cogs: '62000', profit: '52000', rounding: null });
+  });
+});
+
+describe('averageBills (K8: the PDF\'s O\'rt. chek, read from the payload)', () => {
+  it('is each waiter\'s Sotuv over his bills, whole so\'m, exact', () => {
+    expect(averageBills([
+      { waiterId: 'w1', orders: 3, revenue: '100000' },
+      { waiterId: 'w2', orders: 2, revenue: '9007199254740993' },
+      { waiterId: 'w3', orders: 0, revenue: '0' },
+    ])).toEqual({ w1: '33333', w2: '4503599627370497', w3: '0' });
+  });
+  it('rounds half up', () => {
+    expect(averageBills([{ waiterId: 'w1', orders: 2, revenue: '45001' }])).toEqual({ w1: '22501' });
   });
 });

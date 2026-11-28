@@ -10,6 +10,7 @@ import { buildSummaryWorkbook } from './summary-workbook';
 import {
   tradingDayAnchor,
   tradingDayOf,
+  tradingDayRange,
   tradingDayStart,
   tradingMonthOf,
   tradingMonthRange,
@@ -54,18 +55,82 @@ export type DeliveryResult = 'SENT' | 'BOT_OFF' | 'FAILED';
 let botInstance: any = null;
 let restartTimeout: NodeJS.Timeout | null = null;
 
+/**
+ * Start-up against a network that is not there yet (K3). Every stop (and so every settings restart)
+ * starts a new generation: a start begun in an older one never launches its bot, so two bots never run
+ * at once. A failed start is retried on `startRetryDelayMs` until it succeeds, the token is removed, or
+ * a newer start takes over.
+ */
+let generation = 0;
+let inFlight: { gen: number; promise: Promise<boolean> } | null = null;
+let retryTimer: NodeJS.Timeout | null = null;
+let retryAttempt = 0;
+let telegrafModule: typeof import('telegraf') | null = null;
+
+const START_RETRY_STEPS_MS = [30_000, 60_000, 120_000];
+const START_RETRY_EVERY_MS = 5 * 60_000;
+
+/** The wait before start attempt `attempt + 1` after a failure: 30 s, 1 min, 2 min, then every 5 min. */
+export function startRetryDelayMs(attempt: number): number {
+  return START_RETRY_STEPS_MS[attempt] ?? START_RETRY_EVERY_MS;
+}
+
+function clearStartRetry(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+function botConfigured(): boolean {
+  return !!settingsService.get('telegram_bot_token') && !!settingsService.get('owner_telegram_chat_id');
+}
+
 export const telegramBotService = {
-  async start() {
+  /** One start attempt. True when a bot is running afterwards. */
+  start(): Promise<boolean> {
+    if (botInstance) return Promise.resolve(true);
+    if (inFlight && inFlight.gen === generation) return inFlight.promise;
+    const gen = generation;
+    const promise = this.startOnce(gen).finally(() => {
+      if (inFlight?.promise === promise) inFlight = null;
+    });
+    inFlight = { gen, promise };
+    return promise;
+  },
+
+  /**
+   * Starts the bot, and keeps trying on the backoff while it cannot (the till booted before its
+   * network). Stops when it started, when the token or chat is removed, or when a stop or a settings
+   * restart superseded it.
+   */
+  async startWithRetry(): Promise<void> {
+    clearStartRetry();
+    const gen = generation;
+    const started = await this.start();
+    if (started || gen !== generation || !botConfigured()) {
+      retryAttempt = 0;
+      return;
+    }
+    const delay = startRetryDelayMs(retryAttempt);
+    retryAttempt += 1;
+    console.log(`[TelegramBot] ${Math.round(delay / 1000)} s dan keyin qayta urinadi`);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (gen === generation) void this.startWithRetry();
+    }, delay);
+  },
+
+  async startOnce(gen: number): Promise<boolean> {
     const token = settingsService.get('telegram_bot_token');
     const ownerChatId = settingsService.get('owner_telegram_chat_id');
 
     if (!token || !ownerChatId) {
       console.log('[TelegramBot] Token yoki Chat ID topilmadi, bot ishga tushmadi');
-      return;
+      return false;
     }
 
     try {
-      const { Telegraf, Markup } = await import('telegraf');
+      telegrafModule ??= await import('telegraf');
+      const { Telegraf, Markup } = telegrafModule;
       const bot = new Telegraf(token);
 
       const botInfo = await bot.telegram.getMe();
@@ -187,17 +252,23 @@ export const telegramBotService = {
           await ctx.reply('📋 So\'nggi 7 kun yig\'ilmoqda, biroz kuting…');
           // Walk the last 7 Tashkent calendar days backwards. Pre-fix this used
           // server-local setHours+setDate which shifted by 5h on UTC hosts.
-          const days: Array<{ date: Date; report: any }> = [];
+          const days: Array<{ date: Date; report: any | null }> = [];
           for (let offset = 6; offset >= 0; offset--) {
             const d = tradingDayAnchor(offset);
             try {
               const report = await reportsService.daily(d);
               days.push({ date: d, report });
             } catch (e) {
+              // Kept as a row that says so: a day missing silently would leave the week short.
               console.error('[TelegramBot] Kun hisoboti olishda xato:', d, e);
+              days.push({ date: d, report: null });
             }
           }
-          const summary = this.formatWeekSummary(days);
+          // The week's totals are read once from the ledger of the whole range, never summed here.
+          const first = tradingDayOf(days[0]!.date);
+          const last = tradingDayOf(days[days.length - 1]!.date);
+          const week = await reportsService.ledgerForRange(tradingDayRange(first).start, tradingDayRange(last).end, `${first}..${last}`);
+          const summary = this.formatWeekSummary(days, week);
           await ctx.replyWithHTML(summary, mainMenu);
         } catch (error) {
           console.error('[TelegramBot] Hafta yakuni yaratishda xatolik:', error);
@@ -248,7 +319,7 @@ export const telegramBotService = {
         try {
           try { if (ctx.callbackQuery) await ctx.answerCbQuery(); } catch {}
           const report = await reportsService.daily(date);
-          const message = this.formatWaitersMessage(date, report.perWaiter ?? []);
+          const message = this.formatWaitersMessage(date, report.perWaiter ?? [], report.perWaiterTotals);
           await ctx.replyWithHTML(message, mainMenu);
         } catch (error) {
           console.error('[TelegramBot] Ofitsiantlar hisobotida xatolik:', error);
@@ -517,19 +588,26 @@ export const telegramBotService = {
         console.error('[TelegramBot] Buyruqlar menyusini o\'rnatishda xatolik:', err);
       }
 
+      // A stop or a restart since this attempt began: its bot is never launched.
+      if (gen !== generation) return false;
+      if (botInstance) return true;
       void bot.launch();
       botInstance = bot;
       console.log('[TelegramBot] Bot muvaffaqiyatli ishga tushdi');
 
       process.once('SIGINT', () => bot.stop('SIGINT'));
       process.once('SIGTERM', () => bot.stop('SIGTERM'));
-
+      return true;
     } catch (error: any) {
       console.error('[TelegramBot] Ishga tushirishda xatolik:', error.message);
+      return false;
     }
   },
 
   async stop() {
+    generation += 1;
+    clearStartRetry();
+    retryAttempt = 0;
     if (botInstance) {
       try {
         await botInstance.stop('RESTART');
@@ -543,7 +621,7 @@ export const telegramBotService = {
     restartTimeout = setTimeout(async () => {
       console.log('[TelegramBot] Qayta ishga tushirilmoqda...');
       await this.stop();
-      await this.start();
+      await this.startWithRetry();
     }, 1500);
   },
 
@@ -885,7 +963,11 @@ export const telegramBotService = {
    * sorted by revenue. `revenue` here is net food (subtotal − discount);
    * `serviceEarned` is the waiter's ✨ service-charge share.
    */
-  formatWaitersMessage(date: Date, rows: Array<any>): string {
+  formatWaitersMessage(
+    date: Date,
+    rows: Array<any>,
+    totals: { orders: number; revenue: string; serviceEarned: string },
+  ): string {
     const lines: string[] = [];
     lines.push(`👥 <b>${formatDateLabel(date)} — ofitsiantlar</b>`);
     lines.push('');
@@ -894,24 +976,16 @@ export const telegramBotService = {
       return lines.join('\n');
     }
     const sorted = [...rows].sort((a: any, b: any) => Number(b.revenue) - Number(a.revenue));
-    let totalOrders = 0;
-    let totalRevenue = 0;
-    let totalService = 0;
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     sorted.forEach((r: any, idx: number) => {
-      const orders = Number(r.orders ?? 0);
-      const revenue = Number(r.revenue ?? 0);
-      const service = Number(r.serviceEarned ?? 0);
-      totalOrders += orders;
-      totalRevenue += revenue;
-      totalService += service;
       lines.push(`  ${idx + 1}. <b>${esc(r.waiterName)}</b>`);
-      lines.push(`     ${orders} buyurtma · Sotuv ${formatMoney(revenue)} so'm · ✨ ${formatMoney(service)} so'm`);
+      lines.push(`     ${Number(r.orders ?? 0)} buyurtma · Sotuv ${formatMoney(r.revenue ?? '0')} so'm · ✨ ${formatMoney(r.serviceEarned ?? '0')} so'm`);
     });
     lines.push('');
     lines.push('━━━━━━━━━━━━━━━━━━━━');
-    lines.push(`  Jami: <b>${totalOrders}</b> buyurtma · Sotuv ${formatMoney(totalRevenue)} so'm`);
-    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(totalService)}</b> so'm`);
+    // The footer reads the payload's perWaiterTotals (the PDF's own), never a sum made here.
+    lines.push(`  Jami: <b>${totals.orders}</b> buyurtma · Sotuv ${formatMoney(totals.revenue)} so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(totals.serviceEarned)}</b> so'm`);
     return lines.join('\n');
   },
 
@@ -919,7 +993,7 @@ export const telegramBotService = {
    * Compact 7-day rollup. One row per day plus a totals line. Designed to fit
    * comfortably in a single Telegram message.
    */
-  formatWeekSummary(days: Array<{ date: Date; report: any }>): string {
+  formatWeekSummary(days: Array<{ date: Date; report: any | null }>, week: any): string {
     if (days.length === 0) {
       return '📋 So\'nggi 7 kun uchun ma\'lumot yo\'q.';
     }
@@ -929,25 +1003,17 @@ export const telegramBotService = {
     lines.push(`📋 <b>So'nggi 7 kun yakuni</b>  (${formatDateLabel(first)} → ${formatDateLabel(last)})`);
     lines.push('');
 
-    const total = { orders: 0, sotuv: 0, xizmat: 0, kirim: 0, chiqim: 0, xarajat: 0, foyda: 0, kassa: 0 };
-
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push('<b>Kun           Sotuv · Foyda</b>');
     days.forEach(({ date, report }) => {
+      if (!report) {
+        lines.push(`  ${formatDateLabel(date)} kun o'qilmadi`);
+        return;
+      }
       const L = report.ledger;
       const money = L.money;
       const orders = L.sales.closedCount;
       const foyda = Number(money.foyda);
-
-      total.orders += orders;
-      total.sotuv += Number(money.sotuv);
-      total.xizmat += Number(money.xizmatHaqi);
-      total.kirim += Number(money.kirim.jami);
-      total.chiqim += Number(money.chiqim.jami);
-      total.xarajat += Number(money.xarajat);
-      total.foyda += foyda;
-      total.kassa += Number(money.kassa);
-
       const dayLabel = formatDateLabel(date).padEnd(11, ' ');
       const sign = foyda < 0 ? '-' : '+';
       lines.push(
@@ -955,14 +1021,16 @@ export const telegramBotService = {
       );
     });
 
+    // The totals are the week ledger's own (`ledgerForRange` over the seven trading days), read once.
+    const total = week.money;
     lines.push('');
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push('<b>📊 Jami</b>');
-    lines.push(`  Buyurtmalar: <b>${total.orders}</b> ta`);
+    lines.push(`  Buyurtmalar: <b>${week.sales.closedCount}</b> ta`);
     lines.push(`  Sotuv: <b>${formatMoney(total.sotuv)}</b> so'm`);
-    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(total.xizmat)}</b> so'm`);
-    lines.push(`  Kirim: <b>${formatMoney(total.kirim)}</b> so'm`);
-    lines.push(`  Chiqim: <b>${formatMoney(total.chiqim)}</b> so'm`);
+    lines.push(`  ✨ Xizmat haqi: <b>${formatMoney(total.xizmatHaqi)}</b> so'm`);
+    lines.push(`  Kirim: <b>${formatMoney(total.kirim.jami)}</b> so'm`);
+    lines.push(`  Chiqim: <b>${formatMoney(total.chiqim.jami)}</b> so'm`);
     lines.push(`  Xarajat: <b>${formatMoney(total.xarajat)}</b> so'm`);
     lines.push(`  Foyda: <b>${formatMoney(total.foyda)}</b> so'm`);
     lines.push(`  💵 Kassa: <b>${formatMoney(total.kassa)}</b> so'm (naqd)`);

@@ -187,7 +187,9 @@ describe("Owner's Telegram (area 7)", () => {
   });
 
   it('[issue 9] /hafta "Sotuv" is the same Sotuv as /bugun', async () => {
-    const msg: string = env.svc.telegram.formatWeekSummary([{ date: day(), report: await env.svc.reports.daily(day()) }]);
+    // The week's Jami reads its range ledger (K8); a one-day week's range ledger is that day's.
+    const report = await env.svc.reports.daily(day());
+    const msg: string = env.svc.telegram.formatWeekSummary([{ date: day(), report }], report.ledger);
     expect(pick(msg, 'Sotuv'), `/hafta Sotuv vs Sotuv ${TRUTH.netSales} (Xizmat haqi ${TRUTH.service})`).toBe(TRUTH.netSales);
   });
 

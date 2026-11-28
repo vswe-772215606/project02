@@ -43,6 +43,40 @@ export const dayCloseRepo = {
     });
   },
 
+  /** Closes of the days `from`..`to` (inclusive) whose report was never accepted, oldest first. */
+  async unreported(from: string, to: string, tx?: Tx) {
+    return (tx ?? getPrisma()).dayClose.findMany({
+      where: { reportSentAt: null, day: { gte: from, lte: to } },
+      orderBy: { closedAt: 'asc' },
+      include,
+    });
+  },
+
+  /**
+   * The corrections made in [start, end) (a trading day): DAY_CORRECTED and DAY_CLOSE_CORRECTED audit
+   * rows, and how many of them have a failed owner message (REPORT_SEND_FAILED rows of entityType
+   * CorrectionMessage, keyed by the correction's audit id). Counts only.
+   */
+  async correctionTally(start: Date, end: Date, tx?: Tx): Promise<{ total: number; notDelivered: number }> {
+    const client = tx ?? getPrisma();
+    const rows = await client.auditLog.findMany({
+      where: { action: { in: ['DAY_CORRECTED', 'DAY_CLOSE_CORRECTED'] }, createdAt: { gte: start, lt: end } },
+      select: { id: true },
+    });
+    if (rows.length === 0) return { total: 0, notDelivered: 0 };
+    const failed = await client.auditLog.findMany({
+      where: { action: 'REPORT_SEND_FAILED', entityType: 'CorrectionMessage', entityId: { in: rows.map((r) => r.id) } },
+      select: { entityId: true },
+      distinct: ['entityId'],
+    });
+    return { total: rows.length, notDelivered: failed.length };
+  },
+
+  /** A DAY_CLOSE_CORRECTED audit row exists for the close: what was typed at the count was retyped. */
+  async hasCountCorrection(id: string, tx?: Tx): Promise<boolean> {
+    return (await (tx ?? getPrisma()).auditLog.count({ where: { action: 'DAY_CLOSE_CORRECTED', entityId: id } })) > 0;
+  },
+
   async create(data: Prisma.DayCloseUncheckedCreateInput, tx: Tx) {
     return tx.dayClose.create({ data, include });
   },

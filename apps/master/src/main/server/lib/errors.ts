@@ -88,10 +88,19 @@ export const Errors = {
     new AppError('EXPENSE_REVERSAL_INVALID', 400, msg),
   DayAlreadyClosed: () =>
     new AppError('DAY_ALREADY_CLOSED', 409, 'Bu kun allaqachon yopilgan'),
-  DayCloseStale: (expected: number) =>
-    new AppError('DAY_CLOSE_STALE', 409, `Kassa o'zgardi: Kutilgan endi ${formatUZS(expected)}. Qayta tekshiring.`, { expected }),
+  /** With the new Kutilgan only where it is known at the refusal; without it the message quotes none. */
+  DayCloseStale: (expected?: number) =>
+    expected === undefined
+      ? new AppError('DAY_CLOSE_STALE', 409, "Kassa o'zgardi. Qaytadan oching va yangi Kutilganni ko'ring.")
+      : new AppError('DAY_CLOSE_STALE', 409, `Kassa o'zgardi: Kutilgan endi ${formatUZS(expected)}. Qayta tekshiring.`, { expected }),
   DayCloseNotLatest: () =>
     new AppError('DAY_CLOSE_NOT_LATEST', 409, 'Faqat oxirgi yopishni tuzatish mumkin'),
-  DayCloseClock: () =>
-    new AppError('DAY_CLOSE_CLOCK', 409, "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring."),
+  /** `lastClosedAt`: the latest close's moment, "30.11 23:10" (Tashkent), so the admin sees until when. */
+  DayCloseClock: (lastClosedAt?: string) =>
+    new AppError(
+      'DAY_CLOSE_CLOCK',
+      409,
+      "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring."
+        + (lastClosedAt ? ` Oxirgi yopilish vaqti: ${lastClosedAt}. Kompyuter vaqti undan oldin.` : ''),
+    ),
 };

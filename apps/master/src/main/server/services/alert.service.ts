@@ -2,6 +2,7 @@ import { escapeHtml } from '../lib/escape-html';
 import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { countChangeLines, type CountFigures } from '../lib/day-close-message';
 import { formatDayCorrection } from '../lib/day-correction-message';
+import { auditService } from './audit.service';
 import { settingsService } from './settings.service';
 
 /**
@@ -22,7 +23,8 @@ import { settingsService } from './settings.service';
  *    that request's answer waits for it. Confirm flushes its alerts last, after
  *    the bill prints (`orderService.confirm`).
  *  - Gated by `alerts_telegram_enabled` (default ON). Amount-based alerts have
- *    their own owner-tunable thresholds in Settings.
+ *    their own owner-tunable thresholds in Settings. Correction messages are not
+ *    alerts: they follow the owner-report switch and record a failed send.
  *  - `telegramBotService` is imported lazily to avoid a require cycle
  *    (telegram-bot → expense/debt service → alert.service → telegram-bot).
  *    Telegram delivery itself no-ops safely when the bot isn't configured.
@@ -72,6 +74,56 @@ async function send(text: string): Promise<void> {
     });
     if (!(await settlesWithin(delivery, SEND_WAIT_MS))) {
       console.warn(`[alert] Telegram did not answer in ${SEND_WAIT_MS / 1000} s; the alert goes on in the background`);
+    }
+  } catch (error) {
+    console.error('[alert] send failed:', error);
+  }
+}
+
+/** Which correction a message is about, so a send that does not reach the owner is recorded against it. */
+export type CorrectionRecord = { auditId: string; userId: string };
+
+/**
+ * A correction of money is not an optional alert: only the owner turning his report off
+ * (`daily_report_telegram_enabled` = 'false') stops it, never `alerts_telegram_enabled`. Without
+ * Telegram configured the send answers BOT_OFF and is recorded like any other that did not arrive.
+ */
+function ownerReportOn(): boolean {
+  return settingsService.get('daily_report_telegram_enabled') !== 'false';
+}
+
+/**
+ * Sends a correction message, waiting at most 5 s like `send`, and consumes what Telegram answered:
+ * anything but SENT (even one that answers after the wait) writes one REPORT_SEND_FAILED row with
+ * entityType `CorrectionMessage` and the correction's audit id, which the next day report counts.
+ * Never throws; nothing waits on the record.
+ */
+async function sendCorrection(text: string, tradingDay: string, record?: CorrectionRecord): Promise<void> {
+  try {
+    if (!ownerReportOn()) return;
+    const { telegramBotService } = await import('./telegram-bot.service');
+    const delivery = telegramBotService
+      .sendMessage(text)
+      .catch((error: unknown) => {
+        console.error('[alert] send failed:', error);
+        return 'FAILED' as const;
+      })
+      .then(async (result) => {
+        if (result === 'SENT' || !record) return;
+        try {
+          await auditService.log({
+            userId: record.userId,
+            action: 'REPORT_SEND_FAILED',
+            entityType: 'CorrectionMessage',
+            entityId: record.auditId,
+            metadata: { kind: 'correction', tradingDay, channel: 'telegram', reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
+          });
+        } catch (error) {
+          console.error('[alert] the failed correction message was not recorded:', error);
+        }
+      });
+    if (!(await settlesWithin(delivery, SEND_WAIT_MS))) {
+      console.warn(`[alert] Telegram did not answer in ${SEND_WAIT_MS / 1000} s; the correction message goes on in the background`);
     }
   } catch (error) {
     console.error('[alert] send failed:', error);
@@ -171,19 +223,22 @@ export const alertService = {
     );
   },
 
-  /** A past trading day was corrected (money rules D13). Always sent; the caller awaits it. */
-  async dayCorrected(m: DayCorrectionInput): Promise<void> {
-    await send(formatDayCorrection(m));
+  /**
+   * A past trading day was corrected (money rules D13). Sent whenever the owner's report is on,
+   * whatever the alerts switch says; a send that fails is recorded against `record`. The caller awaits it.
+   */
+  async dayCorrected(m: DayCorrectionInput, record?: CorrectionRecord): Promise<void> {
+    await sendCorrection(formatDayCorrection(m), m.tradingDay, record);
   },
 
-  /** The latest close's count was corrected (money rules D12). Always sent; the caller awaits it. */
-  async dayCloseCorrected(p: { day: string; who: string; before: CountFigures; after: CountFigures }): Promise<void> {
+  /** The latest close's count was corrected (money rules D12). Sent and recorded as `dayCorrected`. */
+  async dayCloseCorrected(p: { day: string; who: string; before: CountFigures; after: CountFigures }, record?: CorrectionRecord): Promise<void> {
     const lines = [
       `<b>Kun yopilishi tuzatildi</b> — ${formatDayKeyUZ(p.day)}`,
       `Kim: ${escapeHtml(p.who)}`,
       ...countChangeLines(p.before, p.after),
     ];
-    await send(lines.join('\n'));
+    await sendCorrection(lines.join('\n'), p.day, record);
   },
 
   /** A sale drove an item's counted stock to zero. Gated by alert_low_stock_enabled. */

@@ -1,6 +1,6 @@
 import { UserRole } from '@prisma/client';
 import { reportDaysDue } from '../lib/day-close';
-import { afterCountLines, closeBlockLines, LATE_CHANGE_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
+import { afterCountLines, closeBlockLines, correctionLines, LATE_CHANGE_HEADER, LATE_SENT_HEADER, REPLACED_HEADER, UNCLOSED_HEADER } from '../lib/day-close-message';
 import { formatDateTimeUZ, formatDayMonthTimeUZ } from '../lib/format';
 import { createSerialRunner } from '../lib/serial-runner';
 import { within } from '../lib/within';
@@ -14,6 +14,7 @@ import { settingsService } from './settings.service';
 import { telegramBotService, type DeliveryResult } from './telegram-bot.service';
 import {
   clockToTradingMinutes,
+  shiftTradingDay,
   tradingMinutes,
   tradingDayOf,
   tradingDayRange,
@@ -45,7 +46,8 @@ export type CloseReportOutcome = DeliveryResult | 'OFF' | 'PENDING';
 /** One owner report at a time: the close and the 05:00 run must never send the same day twice. */
 const serial = createSerialRunner();
 
-type ReportKind = 'closed' | 'late' | 'unclosed';
+/** `day`: a due day's report, whichever kind, that could not go because the bot is off. */
+type ReportKind = 'closed' | 'late' | 'unclosed' | 'day';
 type DayCloseRow = NonNullable<Awaited<ReturnType<typeof dayCloseRepo.findById>>>;
 
 /**
@@ -104,7 +106,9 @@ async function dayReportText(day: string): Promise<string> {
   const anchor = tradingDayStart(day);
   const { start, end } = tradingDayRange(day);
   const span = `Savdo kuni: ${formatDayMonthTimeUZ(start)} — ${formatDayMonthTimeUZ(end)}`;
-  return `${span}\n${telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor))}`;
+  // K4: the corrections made in the day, and how many of their messages did not reach the owner.
+  const corrections = correctionLines(await dayCloseRepo.correctionTally(start, end));
+  return [span, telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor)), ...corrections].join('\n');
 }
 
 /** The close block, its figures read live from the ledger and the stored close row. */
@@ -131,9 +135,12 @@ async function closeReportText(c: DayCloseRow): Promise<string> {
   return [await dayReportText(c.day), '', await closeBlockText(c)].join('\n');
 }
 
-/** Sends a close's report and stamps it sent only when Telegram accepted it. Call inside `serial`. */
-async function sendCloseReportNow(c: DayCloseRow, logBotOff: boolean): Promise<DeliveryResult> {
-  const result = await sendWithin(await closeReportText(c), async () => {
+/**
+ * Sends a close's report and stamps it sent only when Telegram accepted it. Call inside `serial`.
+ * `text` replaces the plain close report (a late first report, K5).
+ */
+async function sendCloseReportNow(c: DayCloseRow, logBotOff: boolean, text?: string): Promise<DeliveryResult> {
+  const result = await sendWithin(text ?? (await closeReportText(c)), async () => {
     await dayCloseRepo.markReportSent(c.id, new Date());
     await logDelivery(c.day, 'closed', 'SENT', false);
   });
@@ -148,7 +155,7 @@ type Ledger = Awaited<ReturnType<typeof reportsService.ledgerForRange>>;
  * The 05:00 update of a day already reported: it is a second full report, so it says so,
  * then the day, then what moved after the count (read from the ledger of [closedAt, day end)), then the close.
  */
-async function lateReportText(c: DayCloseRow, after: Ledger): Promise<string> {
+async function lateReportText(c: DayCloseRow, after: Ledger, headers: string[] = [REPLACED_HEADER, LATE_CHANGE_HEADER]): Promise<string> {
   const block = afterCountLines({
     from: formatDateTimeUZ(c.closedAt).slice(11),
     kirimNaqd: after.money.kirim.naqd,
@@ -156,7 +163,7 @@ async function lateReportText(c: DayCloseRow, after: Ledger): Promise<string> {
     chiqimNaqd: after.money.chiqim.naqd,
     closedCount: after.sales.closedCount,
   });
-  return [REPLACED_HEADER, LATE_CHANGE_HEADER, '', await dayReportText(c.day), '', ...block, '', await closeBlockText(c)].join('\n');
+  return [...headers, '', await dayReportText(c.day), '', ...block, '', await closeBlockText(c)].join('\n');
 }
 
 /** A closed bill, or any money in or out: the ledger has something to tell the owner. */
@@ -164,11 +171,37 @@ function ledgerMoved(l: Ledger): boolean {
   return l.sales.closedCount > 0 || Number(l.money.kirim.jami) !== 0 || Number(l.money.chiqim.jami) !== 0;
 }
 
+/**
+ * A close whose report never went, sent after its day ended (K5). When money moved after the count
+ * the day figures run past the count, so the report carries the after-count block of the update,
+ * under a header for a first report; otherwise it is the plain close report. Call inside `serial`.
+ */
+async function sendUnsentCloseReport(c: DayCloseRow): Promise<DeliveryResult> {
+  const dayEnd = tradingDayRange(c.day).end;
+  // A morning count of a forgotten night (K1) was made after its day ended: nothing came after it.
+  if (c.closedAt.getTime() >= dayEnd.getTime()) return sendCloseReportNow(c, false);
+  const after = await reportsService.ledgerForRange(c.closedAt, dayEnd, c.day);
+  if (!ledgerMoved(after)) return sendCloseReportNow(c, false);
+  return sendCloseReportNow(c, false, await lateReportText(c, after, [LATE_SENT_HEADER]));
+}
+
 const RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000;
 const retryNotBefore = new Map<string, number>();
 /** Days of a late/unclosed report that Telegram accepted after its send had timed out: their duty is done. */
 const acceptedLate = new Set<string>();
 let dayReportsInFlight = false;
+/** Days whose "bot is off" row is written: one per trading day, however many minutes it lasts. */
+const botOffNoted = new Set<string>();
+
+/**
+ * The bot is off (it could not start, K3) and a due report could not go: one REPORT_SEND_FAILED
+ * `bot_off` row for that trading day, so Amallar tarixi shows it. Never throws.
+ */
+async function noteBotOff(day: string): Promise<void> {
+  if (botOffNoted.has(day)) return;
+  botOffNoted.add(day);
+  await logDelivery(day, 'day', 'BOT_OFF', true);
+}
 const monthlyRetryNotBefore = new Map<string, number>();
 
 /**
@@ -180,7 +213,7 @@ const monthlyRetryNotBefore = new Map<string, number>();
 async function dayDuty(day: string): Promise<DeliveryResult | 'NONE'> {
   if (acceptedLate.delete(day)) return 'SENT';
   const c = await dayCloseRepo.findByDay(day);
-  if (c && !c.reportSentAt) return sendCloseReportNow(c, false);
+  if (c && !c.reportSentAt) return sendUnsentCloseReport(c);
   let kind: ReportKind;
   let text: string;
   if (c) {
@@ -254,11 +287,36 @@ export const financeReportService = {
 
   async runOwnerDayReportsNow(now: Date): Promise<void> {
     if (!this.ownerDayReportEnabled()) return;
-    const due = reportDaysDue(settingsService.get('daily_report_last_sent_date') || null, tradingDayOf(now));
+    const lastDone = settingsService.get('daily_report_last_sent_date') || null;
+    // A morning count of a forgotten night (K1) closes a day whose duty may already be done (its
+    // "Kun yopilmadi" went at 05:00). Its close report is still owed: send it, and retry it like any
+    // other, without moving the marker or sending the day's "Kun yopilmadi" again.
+    if (lastDone) {
+      const oldest = shiftTradingDay(tradingDayOf(now), -7);
+      for (const c of await dayCloseRepo.unreported(oldest, lastDone)) {
+        const key = `close:${c.id}`;
+        if ((retryNotBefore.get(key) ?? 0) > now.getTime()) return;
+        const result = await sendUnsentCloseReport(c);
+        if (result === 'BOT_OFF') {
+          await noteBotOff(c.day);
+          return;
+        }
+        if (result === 'FAILED') {
+          retryNotBefore.set(key, now.getTime() + RETRY_AFTER_FAILURE_MS);
+          return;
+        }
+        retryNotBefore.delete(key);
+      }
+    }
+    const due = reportDaysDue(lastDone, tradingDayOf(now));
     for (const day of due) {
       if ((retryNotBefore.get(day) ?? 0) > now.getTime()) return;
       const result = await dayDuty(day);
-      if (result === 'BOT_OFF') return; // the bot is still starting; try next minute
+      if (result === 'BOT_OFF') {
+        // The bot is still starting (or retrying, K3): try next minute, and say so once for the day.
+        await noteBotOff(day);
+        return;
+      }
       if (result === 'FAILED') {
         retryNotBefore.set(day, now.getTime() + RETRY_AFTER_FAILURE_MS);
         return;

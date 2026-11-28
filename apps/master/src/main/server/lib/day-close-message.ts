@@ -10,6 +10,8 @@ export const UNCLOSED_HEADER = '<b>Kun yopilmadi</b> — kassa sanalmadi';
 export const LATE_CHANGE_HEADER = "<b>Kun yopilgandan keyin o'zgardi</b>";
 /** First line of the 05:00 update: it is a second full report and says it replaces the first. */
 export const REPLACED_HEADER = "<b>Yangilangan hisobot — avvalgisi o'rniga</b>";
+/** First line of a close's FIRST report when it goes after its day ended with money after the count (K5). */
+export const LATE_SENT_HEADER = '<b>Kun yopilgan — hisobot kechikib yuborildi</b>';
 
 export type CloseBlock = {
   closedAt: string; // "23:10", Tashkent wall clock
@@ -102,4 +104,15 @@ export function countChangeLines(before: CountFigures, after: CountFigures): str
       const line = `${label}: <b>${formatUZS(before[key] ?? 0)}</b> → <b>${formatUZS(after[key] ?? 0)}</b> so'm`;
       return key === 'diff' ? `${line} (${farqWord(after.diff)})` : line;
     });
+}
+
+/**
+ * The day report's corrections (K4): how many DAY_CORRECTED and DAY_CLOSE_CORRECTED rows the trading
+ * day holds, and how many of their messages did not reach the owner. Counts, read by the repository.
+ */
+export function correctionLines(t: { total: number; notDelivered: number }): string[] {
+  if (t.total <= 0) return [];
+  const lines = [`Tuzatishlar: ${t.total} ta`];
+  if (t.notDelivered > 0) lines.push(`Shundan egasiga yetib bormagan: ${t.notDelivered} ta`);
+  return lines;
 }

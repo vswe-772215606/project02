@@ -205,14 +205,13 @@ describe('Corrections', () => {
     expect(msgs[0]).toContain("Farq: -20 000 → 0 so'm");
   });
 
-  it('[D13] a correction is booked inside the closed day\'s window, whatever time it was given', async () => {
+  it('[D13] a correction is booked at the moment given, inside the window of the count that covers it', async () => {
     const row = await env.prisma.expense.findFirstOrThrow({ where: { reason: 'Qassob' } });
     const c = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: D1 } });
     expect(row.occurredAt.getTime()).toBeLessThan(c.closedAt.getTime());
     expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(c.windowStart.getTime());
-    // A stamp at or after the count (a morning count, or 23:50 here) moves to one millisecond before it.
-    const moved = await env.svc.dayClose.stampInsideClose(D1, at(`${D1}T23:50`));
-    expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1).toISOString());
+    // The stamp is the moment given (D1 12:00), which D1's count covers: it is not moved (K2).
+    expect(row.occurredAt.toISOString()).toBe(at(`${D1}T12:00`).toISOString());
   });
 
   it('[D12] the latest close can be corrected; an older one cannot', async () => {
@@ -377,10 +376,12 @@ describe('Money inside a counted window', () => {
   });
 });
 
-// Two closes on either side of 05:00 that read the same previous close: the first (04:59, the
-// evening's trading day) waits outside its transaction while the second (05:00, the new day) is
-// saved. Different days, so the unique day cannot fire; previousCloseId is unique, and without the re-check inside the transaction the answer would be DAY_ALREADY_CLOSED, not DAY_CLOSE_STALE: only the re-check
-// refuses the first, as stale.
+// Two closes that read the same previous close: the first (04:59, the evening's trading day) waits
+// outside its transaction while the second is saved. The second is made at 12:00, because a count
+// between 05:00 and 12:00 with the evening not yet closed is the evening's own close (K1) and would
+// simply be the same day. Different days, so the unique day cannot fire; previousCloseId is unique,
+// and without the re-check inside the transaction the answer would be DAY_ALREADY_CLOSED, not
+// DAY_CLOSE_STALE: only the re-check refuses the first, as stale.
 describe('Closes on either side of 05:00', () => {
   it('[D12] the one that read a close since replaced is refused with DAY_CLOSE_STALE', async () => {
     setClock(at('2026-10-04T04:59'));
@@ -408,7 +409,7 @@ describe('Closes on either side of 05:00', () => {
     try {
       const firstCall = close(body);
       await Promise.race([atGate, firstCall.then((r) => { throw new Error(`first close answered ${r.status} before the gate`); })]);
-      setClock(at('2026-10-04T05:00'));
+      setClock(at('2026-10-04T12:00'));
       second = await close(body);
       release();
       first = await firstCall;
@@ -434,7 +435,8 @@ describe('A clock that went backwards', () => {
     expect({ status: back.status, code: back.body.error?.code, message: back.body.error?.message, saved: (await env.prisma.dayClose.count()) - before })
       .toEqual({
         status: 409, code: 'DAY_CLOSE_CLOCK', saved: 0,
-        message: "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring.",
+        // K9: it says until when (the latest close is the 12:00 one above).
+        message: "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring. Oxirgi yopilish vaqti: 04.10 12:00. Kompyuter vaqti undan oldin.",
       });
 
     setClock(at('2026-10-05T20:00'));
@@ -542,5 +544,158 @@ describe('dayCloseRepo', () => {
       throw new Error('roll back');
     })).rejects.toThrow('roll back');
     expect(await repo.findByDay('2026-09-23')).toBeNull();
+  });
+});
+
+// A night nobody counted (K1). The close table is empty again (the repository tests above cleared
+// it), so E1's close is a first close. Money: every bill is Osh + Xizmat haqi, 50 000 naqd.
+//   E1 20:00 bill 50 000 · E1 23:00 count (first): 100 000 + 50 000 = 150 000, Ertaga qoladi 100 000
+//   E2 14:00 bill 50 000 · no count that night
+//   E3 05:10 bill 50 000 (trading day E3, before the morning count)
+//   E3 05:20 count = E2's close: window [E1 23:00, E3 05:20) = 100 000 + 50 000 + 50 000 = 200 000
+//   E3 14:00 bill 50 000 · E3 15:00 Gaz 10 000 naqd
+//   E3 22:00 count = E3's close: window [E3 05:20, E3 22:00) = 100 000 + 50 000 − 10 000 = 140 000
+describe('A morning count after a night nobody counted', () => {
+  const E1 = '2026-10-10';
+  const E2 = '2026-10-11';
+  const E3 = '2026-10-12';
+  const bill = async (when: string) => {
+    setClock(at(when));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+  };
+
+  beforeAll(async () => {
+    await bill(`${E1}T20:00`);
+    setClock(at(`${E1}T23:00`));
+    await w.relogin();
+    expect((await close({ opening: 100000, counted: 150000, carryOver: 100000, expectedSeen: 150000 })).status).toBe(201);
+    await bill(`${E2}T14:00`);
+    await bill(`${E3}T05:10`);
+  });
+
+  it('[K1] the preview at 05:20 says the count closes the previous day', async () => {
+    setClock(at(`${E3}T05:20`));
+    await w.relogin();
+    const p = await preview();
+    expect({ day: p.day, closesDay: p.closesDay, alreadyClosed: p.alreadyClosed, windowStart: p.windowStart, expected: n(p.expected) })
+      .toEqual({ day: E3, closesDay: E2, alreadyClosed: false, windowStart: at(`${E1}T23:00`).toISOString(), expected: 200000 });
+  });
+
+  it('[K1] the 05:20 count is saved as the close of the previous day', async () => {
+    const r = await close({ counted: 200000, carryOver: 100000, expectedSeen: 200000 });
+    expect([r.status, r.body.close?.day]).toEqual([201, E2]);
+    expect(figs(r.body.close)).toEqual({
+      opening: 100000, cashIn: 100000, cashOut: 0, expected: 200000, counted: 200000, diff: 0, carryOver: 100000, handedOver: 100000,
+    });
+  });
+
+  it('[K1] the same evening the current day closes normally', async () => {
+    await bill(`${E3}T14:00`);
+    setClock(at(`${E3}T15:00`));
+    await w.admin.post('/api/expenses', { amount: 10000, reason: 'Gaz kechki', paymentMethod: 'CASH' });
+    setClock(at(`${E3}T22:00`));
+    await w.relogin();
+    const p = await preview();
+    expect({ day: p.day, closesDay: p.closesDay, alreadyClosed: p.alreadyClosed, expected: n(p.expected) })
+      .toEqual({ day: E3, closesDay: E3, alreadyClosed: false, expected: 140000 });
+    const r = await close({ counted: 140000, carryOver: 100000, expectedSeen: 140000 });
+    expect([r.status, r.body.close?.day]).toEqual([201, E3]);
+  });
+
+  it('[K1] the windows are contiguous and every so\'m is in exactly one of them', async () => {
+    const rows = await env.prisma.dayClose.findMany({ orderBy: { closedAt: 'asc' } });
+    expect(rows.map((r) => r.day)).toEqual([E1, E2, E3]);
+    expect(rows[1]!.windowStart.toISOString()).toBe(rows[0]!.closedAt.toISOString());
+    expect(rows[2]!.windowStart.toISOString()).toBe(rows[1]!.closedAt.toISOString());
+    expect(rows[2]!.previousCloseId).toBe(rows[1]!.id);
+    const c = await Promise.all([E1, E2, E3].map(closeOf));
+    // 4 bills × 50 000 in: 50 000 + 100 000 + 50 000; the 10 000 Gaz out only in E3's window.
+    expect(c.map((x) => [n(x.cashIn), n(x.cashOut)])).toEqual([[50000, 0], [100000, 0], [50000, 10000]]);
+    // K7: only the first close ever has a typed Ertalab kassada that a correction may retype.
+    expect(c.map((x) => x.firstClose)).toEqual([true, false, false]);
+  });
+
+  it('[K1] a morning count when the previous day IS closed is today\'s close, as before', async () => {
+    setClock(at('2026-10-13T05:30'));
+    await w.relogin();
+    const p = await preview();
+    expect({ day: p.day, closesDay: p.closesDay }).toEqual({ day: '2026-10-13', closesDay: '2026-10-13' });
+  });
+});
+
+// A past-day correction lands in the count that held its money (K2). Continues from the describe
+// above (E3 counted at 22:00, Ertaga qoladi 100 000).
+//   E4 05:30 count (E3 is closed, so it is E4's own close): window [E3 22:00, E4 05:30), nothing
+//     moved, Kutilgan 100 000, counted 100 000.
+//   E4 14:00 bill 50 000 naqd; 50 000 naqd paid out and not entered.
+//   E5 22:00 count: window [E4 05:30, E5 22:00), Kutilgan 100 000 + 50 000 = 150 000, counted 100 000,
+//     Farq −50 000.
+//   E6: the 50 000 is entered as a correction of E4; the form sends E4 12:00. That moment lies in E5's
+//     window, so E5's Kutilgan drops to 100 000 (Farq 0) and E4's close does not move.
+describe('A forgotten expense entered for a day counted in the morning', () => {
+  const E4 = '2026-10-13';
+  const E5 = '2026-10-14';
+  let start: Record<string, ReturnType<typeof figs>>;
+  let id: string;
+  const both = async () => ({ e4: figs(await closeOf(E4)), e5: figs(await closeOf(E5)) });
+
+  beforeAll(async () => {
+    setClock(at(`${E4}T05:30`));
+    await w.relogin();
+    const morning = await close({ counted: 100000, carryOver: 100000, expectedSeen: 100000 });
+    expect([morning.status, morning.body.close?.day]).toEqual([201, E4]);
+    setClock(at(`${E4}T14:00`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 1]], { payments: [{ method: 'CASH', amount: 50000 }] });
+    setClock(at(`${E5}T22:00`));
+    await w.relogin();
+    const evening = await close({ counted: 100000, carryOver: 100000, expectedSeen: 150000 });
+    expect([evening.status, evening.body.close?.day]).toEqual([201, E5]);
+    start = await both();
+  });
+
+  it('[K2] only the close whose window holds E4 12:00 moves, by 50 000, and the stamp is the one given', async () => {
+    expect({ e4: [start.e4.expected, start.e4.diff], e5: [start.e5.expected, start.e5.diff] })
+      .toEqual({ e4: [100000, 0], e5: [150000, -50000] });
+    setClock(at('2026-10-15T10:00'));
+    await w.relogin();
+    const r = await w.admin.call('POST', '/api/expenses', {
+      amount: 50000, reason: 'Unutilgan to\'lov', paymentMethod: 'CASH', occurredAt: at(`${E4}T12:00`).toISOString(), correction: true,
+    });
+    expect([r.status, r.body.tradingDay, r.body.isCorrection]).toEqual([201, E4, true]);
+    id = r.body.id;
+    const row = await env.prisma.expense.findUniqueOrThrow({ where: { id } });
+    expect(row.occurredAt.toISOString()).toBe(at(`${E4}T12:00`).toISOString());
+    const now = await both();
+    expect(now.e4).toEqual(start.e4);
+    expect({ cashOut: now.e5.cashOut, expected: now.e5.expected, diff: now.e5.diff }).toEqual({ cashOut: 50000, expected: 100000, diff: 0 });
+  });
+
+  it('[K2] undoing it returns every close to its starting figures', async () => {
+    const r = await w.admin.call('POST', `/api/expenses/${id}/reverse`, { note: 'Xato', correction: true });
+    expect(r.status).toBe(200);
+    expect(await both()).toEqual(start);
+  });
+});
+
+// K9: the till's clock ran 5 hours ahead while an expense was undone, then was set right. The undo
+// row's createdAt (15:00) lies after every close made at the real time, and its moment (10:05, the
+// original's) lies inside the open window. The ledger read already holds it: it must not make every
+// close answer DAY_CLOSE_STALE until real time passes 15:00.
+describe('A clock that ran ahead and was set right', () => {
+  it('[K9] a row created under the wrong clock does not make every close stale', async () => {
+    setClock(at('2026-10-15T10:05'));
+    await w.relogin();
+    const x = (await w.admin.post('/api/expenses', { amount: 1000, reason: 'Soat oldinda', paymentMethod: 'CASH' })).id;
+    setClock(at('2026-10-15T15:05'));
+    await w.relogin();
+    expect((await w.admin.call('POST', `/api/expenses/${x}/reverse`, { note: 'Xato' })).status).toBe(200);
+
+    setClock(at('2026-10-15T11:00'));
+    await w.relogin();
+    const p = await preview();
+    const first = await close({ counted: n(p.expected), carryOver: 0, expectedSeen: n(p.expected) });
+    expect([first.status, first.body.error?.code ?? null, first.body.close?.day]).toEqual([201, null, '2026-10-15']);
   });
 });

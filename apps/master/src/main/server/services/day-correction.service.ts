@@ -107,6 +107,8 @@ export const dayCorrectionService = {
           {
             user: { connect: { id: input.actorUserId } },
             action: 'DAY_CORRECTED',
+            // The JS clock, as the money rows: the day report counts the day's corrections by it.
+            createdAt: new Date(),
             entityType: 'TradingDay',
             entityId: input.tradingDay,
             metadata: { ...record, after: null } as Prisma.InputJsonValue,
@@ -124,7 +126,7 @@ export const dayCorrectionService = {
       } catch (error) {
         console.error('[day-correction] the figure after the change was not recorded:', error);
       }
-      return { result, before, after };
+      return { result, before, after, auditId };
     });
     // After the commit and outside the serial section, so a slow Telegram never holds up the next
     // correction. alertService bounds the wait to 5 s and never throws; the catch is a second guard,
@@ -138,7 +140,7 @@ export const dayCorrectionService = {
         actorName: actor?.fullName ?? '-',
         before: done.before,
         after: done.after,
-      });
+      }, { auditId: done.auditId, userId: input.actorUserId });
     } catch (error) {
       console.error('[day-correction] owner message failed:', error);
     }
