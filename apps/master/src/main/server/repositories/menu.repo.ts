@@ -65,6 +65,15 @@ export const menuRepo = {
     return (tx ?? getPrisma()).menuItem.findUnique({ where: { id } });
   },
 
+  /** Whether the dish is on a closed bill (a line not cancelled): it has been sold. */
+  async hasSoldLines(id: string, tx?: Tx) {
+    const line = await (tx ?? getPrisma()).orderLine.findFirst({
+      where: { menuItemId: id, isCanceled: false, order: { status: 'CLOSED' } },
+      select: { id: true },
+    });
+    return line !== null;
+  },
+
   async listItems(includeInactive = false, tx?: Tx) {
     return (tx ?? getPrisma()).menuItem.findMany({
       where: includeInactive ? undefined : { isActive: true },

@@ -29,6 +29,7 @@ const alertsDuring = async (fn: () => Promise<unknown>, needle: string) => {
 
 describe('Large-expense alert (C46)', () => {
   it('control: a manual expense of 600 000 alerts the owner', async () => {
+    setClock(at(`${D1}T09:30`)); // entered at its own moment: an expense is never dated later than now
     const count = await alertsDuring(
       () => w.admin.post('/api/expenses', { amount: 600000, reason: 'Ijara', occurredAt: at(`${D1}T09:30`).toISOString() }),
       'Katta chiqim',
@@ -106,6 +107,7 @@ describe('Older data (before the 22.06.2026 fix)', () => {
         status: 'REVERSAL', reversedExpenseId: original.id, createdById: 'seed-admin',
       },
     });
+    setClock(at(`${D2}T11:00`)); // entered at its own moment: never dated later than now
     await w.admin.post('/api/expenses', { amount: 30000, reason: 'Gaz', occurredAt: at(`${D2}T11:00`).toISOString() });
     const list = await w.admin.get(`/api/expenses?date=${D2}`);
     const daily = await w.admin.get(`/api/finance/daily?date=${D2}`);

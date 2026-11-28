@@ -910,7 +910,11 @@ export const reportsService = {
     let totalRevenue = new Prisma.Decimal(0);
     let totalCogs = new Prisma.Decimal(0);
     let foodQty = 0;
+    // The range's Tan narx as the day and the month take it: every sold line's snapshot, whatever
+    // the dish's kind is today (a SERVICE line carries none).
+    let billsCogs = new Prisma.Decimal(0);
     for (const line of lines) {
+      billsCogs = billsCogs.plus(line.cogsSnapshot ?? new Prisma.Decimal(0));
       // P&L revenue is FOOD only — SERVICE-kind lines (xizmat haqi) are waiter
       // income, not restaurant revenue, and are excluded everywhere else
       // (daily netSales, owner meal table). Including them here was inflating
@@ -952,7 +956,10 @@ export const reportsService = {
     // discount), instead of ignoring discounts entirely.
     let rangeDiscount = new Prisma.Decimal(0);
     let serviceCharge = new Prisma.Decimal(0);
+    // Ovqat jami from the bills' snapshots, as ledgerForRange and the month read it.
+    let billsGross = new Prisma.Decimal(0);
     for (const o of closedOrders) {
+      billsGross = billsGross.plus(dec(o.subtotalSnapshot));
       rangeDiscount = rangeDiscount.plus(dec(o.discountAmountSnapshot));
       serviceCharge = serviceCharge.plus(dec(o.serviceChargeSnapshot));
       for (const p of o.payments) {
@@ -1118,10 +1125,12 @@ export const reportsService = {
     const operatingForPnl = operatingTotalAll.plus(writeOffLoss);
 
     // ─── Identity sums ───────────────────────────────────────────────────
-    // P&L revenue is net food (gross food − bill discount), matching daily
-    // netSales. P&L profit = netRevenue − COGS − operating (ingredient excluded).
-    const netFoodRevenue = totalRevenue.minus(rangeDiscount);
-    const pnlProfit = netFoodRevenue.minus(totalCogs).minus(operatingForPnl);
+    // Sotuv is the bills' subtotal less their discount (the snapshots), exactly as the day ledger
+    // and the month take it: a dish's kind edited later moves no past figure. The category table
+    // above keeps the dish's current kind (it is a table of dishes); its total is not Sotuv.
+    // P&L profit = Sotuv − Tan narx (every sold line's snapshot) − operating (ingredient excluded).
+    const netFoodRevenue = billsGross.minus(rangeDiscount);
+    const pnlProfit = netFoodRevenue.minus(billsCogs).minus(operatingForPnl);
 
     // Cash basis:
     //   totalIn  = cash sales + card sales + debt collections + expense returns
@@ -1170,9 +1179,9 @@ export const reportsService = {
       pnl: {
         expensesByCategory: expensesByCategoryPnl,
         revenue: netFoodRevenue.toFixed(0),
-        grossRevenue: totalRevenue.toFixed(0),
+        grossRevenue: billsGross.toFixed(0),
         discount: rangeDiscount.toFixed(0),
-        cogs: totalCogs.toFixed(0),
+        cogs: billsCogs.toFixed(0),
         writeOffLoss: writeOffLoss.toFixed(0),
         operatingExpense: operatingForPnl.toFixed(0),
         profit: pnlProfit.toFixed(0),

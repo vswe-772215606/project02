@@ -205,6 +205,10 @@ export const menuService = {
     return withEmitContext(async () => {
       const existing = await menuRepo.findItemById(id);
       if (!existing) throw Errors.NotFound('Menu item');
+      // A sold dish keeps its kind: the reports that read lines by kind would move past days' Sotuv.
+      if (data.kind !== undefined && data.kind !== existing.kind && (await menuRepo.hasSoldLines(id))) {
+        throw Errors.DishSoldKindLocked();
+      }
 
       const patch: Prisma.MenuItemUpdateInput = {};
       if (data.categoryId !== undefined) patch.category = { connect: { id: data.categoryId } };
