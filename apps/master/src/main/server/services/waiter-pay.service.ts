@@ -45,6 +45,22 @@ function sinceKey(): string {
   return fallback;
 }
 
+/**
+ * Whose rows Maoshlar shows: every WAITER, and anyone else who earned Xizmat haqi or was paid in
+ * these figures. An OWNER can take a bill; its Xizmat haqi is in the ledger and in Kassa, so it must
+ * be in someone's Ishlagan too (deactivated users included; the page marks them).
+ */
+async function earners(figures: Array<Map<string, Prisma.Decimal>>) {
+  const waiters = await userRepo.findByRole(UserRole.WAITER);
+  const listed = new Set(waiters.map((u) => u.id));
+  const others = new Set<string>();
+  for (const map of figures) {
+    for (const [id, amount] of map) if (!listed.has(id) && !amount.isZero()) others.add(id);
+  }
+  const rest = await userRepo.findByIds([...others]);
+  return [...waiters, ...rest].map((u) => ({ id: u.id, fullName: u.fullName, isActive: u.isActive }));
+}
+
 export const waiterPayService = {
   /**
    * Each waiter's Ishlagan, Berilgan and Qoldiq for a trading month. Qoldiq is one rule on both sides: Xizmat haqi
@@ -56,8 +72,7 @@ export const waiterPayService = {
     const since = sinceKey();
     const sinceStart = tradingDayRange(since).start;
 
-    const [waiters, monthEarned, monthPaid, sinceEarned, paidSince, payouts] = await Promise.all([
-      userRepo.findByRole(UserRole.WAITER),
+    const [monthEarned, monthPaid, sinceEarned, paidSince, payouts] = await Promise.all([
       waiterPayoutRepo.earnedByWaiter(range),
       waiterPayoutRepo.sumByWaiter(range),
       waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
@@ -65,8 +80,9 @@ export const waiterPayService = {
       waiterPayoutRepo.listForRange(range.start, range.end),
     ]);
 
+    const waiters = await earners([monthEarned.earned, monthPaid, sinceEarned.earned, paidSince]);
     const { rows, totals } = waiterPayRows({
-      waiters: waiters.map((u) => ({ id: u.id, fullName: u.fullName, isActive: u.isActive })),
+      waiters,
       monthEarned: monthEarned.earned,
       monthPaid,
       monthOrders: monthEarned.orders,
@@ -99,14 +115,13 @@ export const waiterPayService = {
   /** Qoldiq per waiter, non-zero rows only (the source for the day's money screens). */
   async owedByWaiter(): Promise<Array<{ waiterId: string; waiterName: string; owed: string }>> {
     const sinceStart = tradingDayRange(sinceKey()).start;
-    const [waiters, since, paidSince] = await Promise.all([
-      userRepo.findByRole(UserRole.WAITER),
+    const [since, paidSince] = await Promise.all([
       waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
       waiterPayoutRepo.sumByWaiter({ start: sinceStart }),
     ]);
     const empty = new Map<string, Prisma.Decimal>();
     const { rows } = waiterPayRows({
-      waiters: waiters.map((u) => ({ id: u.id, fullName: u.fullName, isActive: u.isActive })),
+      waiters: await earners([since.earned, paidSince]),
       monthEarned: empty,
       monthPaid: empty,
       monthOrders: new Map(),

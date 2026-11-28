@@ -40,6 +40,15 @@ export const userRepo = {
     });
   },
 
+  /** The users with these ids, deactivated ones included. */
+  async findByIds(ids: string[], tx?: Tx) {
+    if (ids.length === 0) return [];
+    return (tx ?? getPrisma()).user.findMany({
+      where: { id: { in: ids } },
+      orderBy: { createdAt: 'asc' },
+    });
+  },
+
   async findAll(includeInactive = false, tx?: Tx) {
     return (tx ?? getPrisma()).user.findMany({
       where: includeInactive ? undefined : { isActive: true },

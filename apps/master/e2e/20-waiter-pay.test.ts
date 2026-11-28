@@ -304,6 +304,7 @@ describe("Chiqimlar' Chiqim (D17)", () => {
     // the 12 000 and never the payout.
     await clock('2026-11-03T10:00');
     expect((await w.admin.call('POST', `/api/stock/${w.items.osh}/restock`, { qty: 2, paidUzs: 30000 })).status).toBe(201);
+    setClock(at('2026-11-03T10:30')); // the expense is entered at its own moment: never dated later than now
     expect((await w.admin.call('POST', '/api/expenses', { amount: 12000, reason: 'Gaz', occurredAt: at('2026-11-03T10:30').toISOString() })).status).toBe(201);
     expect((await pay({ waiterId: w.waiterIds.w1, amount: 8000 })).status).toBe(201);
     const d = await w.admin.get('/api/finance/daily?date=2026-11-03');
