@@ -133,7 +133,7 @@ export function ExpensesPage() {
         <Seam className="content-start">
           <Seam direction="row" columns="1fr 1fr 1fr" className="shrink-0">
             <MoneyField
-              label="Chiqim"
+              label={isSearching ? searchTile.label : 'Chiqim'}
               value={chiqim.value}
               note={chiqim.note}
             />
