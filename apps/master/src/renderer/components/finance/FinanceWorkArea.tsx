@@ -306,10 +306,10 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
       <WaiterPayoutLines ledger={data.ledger} />
 
       {/* ─── Nasiya (bugun) ────────────────────────────────────────── */}
-      <SectionHead title="Nasiya (bugun)" />
+      <SectionHead title="Nasiya (shu kun)" />
       <Row columns={DEBT_COLUMNS}>
         <span>
-          Bugun ochilgan
+          Shu kuni ochilgan
           <RowSub>{data.debtToday.openedCount} ta</RowSub>
         </span>
         <RowMoney className="text-owed-ink">+{formatMoney(data.debtToday.openedAmount)}</RowMoney>

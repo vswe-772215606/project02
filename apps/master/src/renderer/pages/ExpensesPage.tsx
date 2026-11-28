@@ -19,7 +19,7 @@ import { chiqimTile, expenseSideTiles, searchNet } from '@/lib/expense-tile';
 import { dayTileValue, expenseEmptyText } from '@/lib/chiqim-tile';
 import { financeApi } from '@/api/finance';
 import { PayoutRows } from '@/components/expenses/PayoutRows';
-import { tradingDayKey } from '@/lib/trading-day';
+import { dayWord, tradingDayKey } from '@/lib/trading-day';
 
 /**
  * Chiqimlar — the day's expenses and the repayable-avans lifecycle.
@@ -128,12 +128,12 @@ export function ExpensesPage() {
             <MoneyField
               label="Qaytishi kutilayotgan avans"
               value={formatMoney(sideTiles.pendingAvans)}
-              note={isSearching ? 'Qidiruv natijasidagi ochiq avanslar' : 'Bugungi ochiq avanslar'}
+              note={isSearching ? 'Qidiruv natijasidagi ochiq avanslar' : `${dayWord(date, tradingDayKey())} ochiq avanslar`}
             />
             <MoneyField
               label="Bekor qilingan"
               value={formatMoney(sideTiles.reversed)}
-              note={isSearching ? 'Qidiruv natijasida' : 'Bugun bekor qilingan chiqimlar'}
+              note={isSearching ? 'Qidiruv natijasida' : `${dayWord(date, tradingDayKey())} bekor qilingan chiqimlar`}
             />
           </Seam>
 
@@ -147,6 +147,7 @@ export function ExpensesPage() {
             onSelect={(item) => setSelectedId(item.id)}
             isLoading={listLoading}
             payoutCount={payoutCount}
+            day={date}
           />
           {!isSearching && daily ? <PayoutRows ledger={daily.ledger} /> : null}
         </Seam>

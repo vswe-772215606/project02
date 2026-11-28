@@ -424,7 +424,7 @@ export function OrderTicket({
             <MoneyField
               size="compact"
               tone={change.kind === 'change' ? 'settled' : 'owed'}
-              label={change.kind === 'change' ? 'Qaytim' : 'Yetmaydi'}
+              label={change.kind === 'change' ? 'Qaytim' : 'Olindi kam'}
               value={formatMoney(change.amount)}
               unit="so'm"
               className="shrink-0"
@@ -532,7 +532,7 @@ export function OrderTicket({
                 <span />
               ) : (
                 <span className={cn('flex min-w-0 items-baseline justify-end gap-2', change.kind === 'short' && 'text-owed-ink')}>
-                  <span className="text-[13px]">{change.kind === 'change' ? 'Qaytim' : 'Yetmaydi'}</span>
+                  <span className="text-[13px]">{change.kind === 'change' ? 'Qaytim' : 'Olindi kam'}</span>
                   <span className="text-[17px] font-semibold tabular-nums">{formatMoney(change.amount)}</span>
                 </span>
               )}

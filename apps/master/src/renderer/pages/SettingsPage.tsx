@@ -139,7 +139,7 @@ export function SettingsPage() {
                           onChange={(e) => handleChange('waiter_pay_since', e.target.value)}
                         />
                         <p className="text-[13px] text-muted-foreground">{WAITER_PAY_SINCE_NOTE}</p>
-                        {sinceError ? <p className="text-[13px] text-destructive">{sinceError}</p> : null}
+                        {sinceError ? <p className="text-[13px] text-destructive-ink">{sinceError}</p> : null}
                       </div>
                     </SettingField>
                   </SettingsGroup>
@@ -312,7 +312,7 @@ function PrinterSettingsGroup({
             placeholder="Printer tanlang yoki nomini kiriting"
           />
           {adminMissing ? (
-            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-destructive">
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-destructive-ink">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               <span>"{adminPrinter}" tizimda topilmadi</span>
             </div>

@@ -596,8 +596,8 @@ export const telegramBotService = {
 
     lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push(`📥 <b>Kirim</b>`);
-    lines.push(`  Naqd sotuv: <b>${formatMoney(L.cashflow.orderCash)}</b> so'm`);
-    lines.push(`  Karta sotuv: <b>${formatMoney(L.cashflow.orderCard)}</b> so'm`);
+    lines.push(`  Naqd to'lov: <b>${formatMoney(L.cashflow.orderCash)}</b> so'm`);
+    lines.push(`  Karta to'lov: <b>${formatMoney(L.cashflow.orderCard)}</b> so'm`);
     if (Number(L.cashflow.debtRepaidCash) > 0) {
       lines.push(`  Nasiya to'lovi (naqd): <b>${formatMoney(L.cashflow.debtRepaidCash)}</b> so'm`);
     }

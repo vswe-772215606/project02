@@ -127,7 +127,7 @@ export function ExpensePanel({
       <div className="flex min-h-0 flex-1 flex-col gap-seam overflow-auto">
         <div className="flex items-center justify-between bg-field px-pad py-2.5">
           <Chip tone={chip.tone}>{chip.label}</Chip>
-          <RowMoney className={item.status === 'REVERSAL' ? 'text-owed' : undefined}>
+          <RowMoney className={item.status === 'REVERSAL' ? 'text-owed-ink' : undefined}>
             {item.status === 'REVERSAL' ? '-' : ''}
             {formatMoney(item.amount)}
           </RowMoney>

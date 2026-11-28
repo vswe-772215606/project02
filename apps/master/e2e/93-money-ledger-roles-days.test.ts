@@ -586,7 +586,7 @@ describe(`Every surface reports the same day ${D}`, () => {
     // Kassa is the cash alone (D9): 175 000 here, not the 270 000 drawer movement that had card money inside.
     expect({
       closed: pick(msg, 'Yopilgan buyurtmalar'), canceled: pick(msg, 'Bekor qilinganlar'), gross: pick(msg, 'Ovqat jami'), discount: pick(msg, 'Chegirma'),
-      sotuv: pick(msg, 'Sotuv'), service: pick(msg, '✨ Xizmat haqi'), cash: pick(msg, 'Naqd sotuv'), card: pick(msg, 'Karta sotuv'),
+      sotuv: pick(msg, 'Sotuv'), service: pick(msg, '✨ Xizmat haqi'), cash: pick(msg, "Naqd to'lov"), card: pick(msg, "Karta to'lov"),
       debtSales: pick(msg, 'Nasiyaga sotildi'), repaid: (pick(msg, "Nasiya to'lovi (naqd)") || 0) + (pick(msg, "Nasiya to'lovi (karta)") || 0),
       kirim: pick(msg, 'Kirim'), chiqim: pick(msg, 'Chiqim'), tanNarx: pick(msg, 'Tan narx'), xarajat: pick(msg, 'Xarajat'),
       foyda: pick(msg, 'Foyda'), kassa: pick(msg, 'Kassa'), outstanding: pick(msg, "Qarz qoldig'i"),

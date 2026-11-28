@@ -97,7 +97,7 @@ describe('Telegram (D9, §4 33)', () => {
     expect({
       kirim: pick(msg, 'Kirim'),
       kassa: pick(msg, 'Kassa'),
-      kartaSotuv: pick(msg, 'Karta sotuv'),
+      kartaSotuv: pick(msg, "Karta to'lov"),
       kartaNasiya: pick(msg, "Nasiya to'lovi \\(karta\\)"),
       nasiyaInKirim: kirimBlock.includes('Nasiyaga sotildi'),
       nasiyaSold: pick(msg, 'Nasiyaga sotildi'),

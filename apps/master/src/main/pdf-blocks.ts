@@ -77,8 +77,8 @@ export function ledgerBlocks(ledger: PdfLedger): { foyda: KvBlock; sotuv: KvBloc
     kirim: {
       title: 'Kirim',
       rows: [
-        { label: 'Naqd sotuv', value: som(cashflow.orderCash) },
-        { label: 'Karta sotuv', value: som(cashflow.orderCard) },
+        { label: "Naqd to'lov", value: som(cashflow.orderCash) },
+        { label: "Karta to'lov", value: som(cashflow.orderCard) },
         { label: "Nasiya to'lovi (naqd)", value: som(cashflow.debtRepaidCash) },
         { label: "Nasiya to'lovi (karta)", value: som(cashflow.debtRepaidCard) },
         { label: 'Qaytgan avans', value: som(cashflow.expenseReturns) },

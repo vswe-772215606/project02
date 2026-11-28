@@ -27,7 +27,7 @@ describe('ledgerBlocks (money rules D17, issue 13)', () => {
   it('Kirim prints every line, zeros included, and they add up', () => {
     expect(b.kirim.rows.map((r) => r.value)).toEqual(["110 000 so'm", "50 000 so'm", "0 so'm", "0 so'm", "20 000 so'm", "180 000 so'm"]);
     expect(b.kirim.rows.slice(0, 5).reduce((s, r) => s + parse(r.value), 0)).toBe(parse(b.kirim.rows[5]!.value));
-    expect(b.kirim.rows.map((r) => r.label)).toEqual(['Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim']);
+    expect(b.kirim.rows.map((r) => r.label)).toEqual(["Naqd to'lov", "Karta to'lov", "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim']);
   });
 
   // An avans day (e2e/17): Kiritilgan 50 000 avans + 7 000 Servis (Karta) = 57 000; the Servis undone the
