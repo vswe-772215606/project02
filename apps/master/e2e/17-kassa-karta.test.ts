@@ -149,3 +149,45 @@ describe('Kunlik moliya (D9, D18)', () => {
     });
   });
 });
+
+describe('A reversal on the next day (D17: one word, one number)', () => {
+  // Own month in the same database: D1 = 2026-11-05, D2 = 2026-11-06, no sales.
+  //   D1: Gaz 20 000 Naqd (E) and Internet 12 000 Karta.        Chiqim Naqd 20 000, Karta 12 000, jami 32 000; Kassa -20 000.
+  //   D2: E is reversed (the row is stamped D2, its original is D1): the cash left on D1, so on D2 it counts 0
+  //       (same-trading-day rule): Chiqim 0, Kassa 0.
+  //   Range D1..D2 = D1 + D2: Chiqim Naqd 20 000, Karta 12 000, Kassa -20 000. The old range-widened rule
+  //   (original inside the range, so it subtracts) gave Naqd 0 and Kassa 0, which no day showed.
+  const D1 = '2026-11-05';
+  const D2 = '2026-11-06';
+  beforeAll(async () => {
+    // Rows go in through Prisma: the harness sessions are valid on the October clock only.
+    const row = { categoryId: 'seed-cat-operational', createdById: 'seed-admin' };
+    const e = await env.prisma.expense.create({ data: { ...row, amount: 20000, reason: 'Gaz', occurredAt: at(`${D1}T10:00`), status: 'REVERSED' } });
+    await env.prisma.expense.create({ data: { ...row, amount: 12000, reason: 'Internet', occurredAt: at(`${D1}T11:00`), paymentMethod: 'CARD' } });
+    await env.prisma.expense.create({
+      data: {
+        categoryId: 'seed-cat-operational', amount: 20000, reason: 'REVERSAL: Gaz', occurredAt: at(`${D2}T10:00`),
+        status: 'REVERSAL', reversedExpenseId: e.id, createdById: 'seed-admin',
+      },
+    });
+    setClock(at(`${D}T16:00`));
+  });
+  it('[D17] the range carries the sum of its days, and the month the same', async () => {
+    const d1 = moneyWords((await env.svc.reports.dailyLedger(D1)).money);
+    const d2 = moneyWords((await env.svc.reports.dailyLedger(D2)).money);
+    const range = moneyWords((await env.svc.reports.summary({ from: env.svc.time.tradingDayStart(D1), to: env.svc.time.tradingDayStart(D2) })).money);
+    const month = moneyWords((await w.owner.get(`/api/reports/monthly?month=${D1.slice(0, 7)}`)).totals.money);
+    const sum = {
+      sotuv: d1.sotuv + d2.sotuv, xizmatHaqi: d1.xizmatHaqi + d2.xizmatHaqi, tanNarx: d1.tanNarx + d2.tanNarx,
+      kirim: { naqd: d1.kirim.naqd + d2.kirim.naqd, karta: d1.kirim.karta + d2.kirim.karta, jami: d1.kirim.jami + d2.kirim.jami },
+      chiqim: { naqd: d1.chiqim.naqd + d2.chiqim.naqd, karta: d1.chiqim.karta + d2.chiqim.karta, jami: d1.chiqim.jami + d2.chiqim.jami },
+      xarajat: d1.xarajat + d2.xarajat, kassa: d1.kassa + d2.kassa, foyda: d1.foyda + d2.foyda,
+    };
+    expect({ d1: d1.chiqim, d2: d2.chiqim, kassa: [d1.kassa, d2.kassa] }).toEqual({
+      d1: { naqd: 20000, karta: 12000, jami: 32000 },
+      d2: { naqd: 0, karta: 0, jami: 0 },
+      kassa: [-20000, 0],
+    });
+    expect({ range, month }).toEqual({ range: sum, month: sum });
+  });
+});

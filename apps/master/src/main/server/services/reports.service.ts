@@ -980,6 +980,7 @@ export const reportsService = {
     // negative cash-out here would inflate the cash "Farq". Same-day rule as the
     // daily ledger, widened to the range. See docs/MOLIYA_KASSA_HISOBLASH_XATOSI.md.
     const idsInRange = new Set(expenses.map((e) => e.id));
+    const expenseDayById = new Map(expenses.map((e) => [e.id, tradingDayOf(e.occurredAt)]));
 
     for (const e of expenses) {
       const row = expCatMap.get(e.categoryId) ?? {
@@ -999,8 +1000,16 @@ export const reportsService = {
       }
       row.cashGross = row.cashGross.plus(cashDelta);
       cashOutTotal = cashOutTotal.plus(cashDelta);
-      if (e.paymentMethod === ExpensePaymentMethod.CARD) cashOutKarta = cashOutKarta.plus(cashDelta);
-      else cashOutNaqd = cashOutNaqd.plus(cashDelta);
+      // The Naqd/Karta split that feeds `money` follows the days' rule (same TRADING
+      // day, as monthly), so one word is one number over a range (money rules D17).
+      // `cashDelta` above stays as it was for cash.farq / cashOut.
+      let moneyDelta = cashDelta;
+      if (e.status === ExpenseStatus.REVERSAL) {
+        const originalDay = e.reversedExpenseId ? expenseDayById.get(e.reversedExpenseId) : undefined;
+        moneyDelta = originalDay === tradingDayOf(e.occurredAt) ? e.amount.neg() : new Prisma.Decimal(0);
+      }
+      if (e.paymentMethod === ExpensePaymentMethod.CARD) cashOutKarta = cashOutKarta.plus(moneyDelta);
+      else cashOutNaqd = cashOutNaqd.plus(moneyDelta);
 
       // Xarajat side: the one rule every surface uses (lib/expense-contribution).
       // A Keldi purchase is tan narx when the dish sells, never Xarajat; a
