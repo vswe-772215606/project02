@@ -1,0 +1,69 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Kassa is the drawer's cash; Karta is its own line; nasiya is neither (money rules D9, D10, D17).
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
+
+const printer = capturePrints();
+let env: Env;
+let w: World;
+const D = '2026-10-01';
+let made: { cash: any; card: any; refused: { status: number; body: any } };
+
+// Hand-computed truth for the day below.
+const TRUTH = {
+  sotuv: 114000, // Osh 2 × 45 000 + Somsa 3 × 8 000
+  xizmatHaqi: 10000, // Xizmat haqi 2 × 5 000
+  tanNarx: 62000, // Osh 2 × 25 000 + Somsa 3 × 4 000
+  kirim: { naqd: 60000, karta: 50000, jami: 110000 }, // Naqd 60 000; Karta 40 000 + nasiya to'lovi 10 000 by card
+  chiqim: { naqd: 30000, karta: 20000, jami: 50000 }, // Gaz 30 000 Naqd; Internet 20 000 Karta; 5 000 Karta undone the same day
+  xarajat: 50000,
+  kassa: 30000, // 60 000 − 30 000
+  foyda: 2000, // 114 000 − 62 000 − 50 000
+  nasiya: 24000, // in none of the above
+  drawerMovement: 60000, // ledger core, card included: 110 000 − 50 000
+};
+
+beforeAll(async () => {
+  setClock(at(`${D}T09:00`));
+  env = await boot('kassa');
+  w = await buildWorld(env.base);
+  setClock(at(`${D}T10:00`));
+  await sale(w, w.w1, [[w.items.osh, 2], [w.items.xizmat, 2]], {
+    payments: [{ method: 'CASH', amount: 60000 }, { method: 'CARD', amount: 40000 }],
+  });
+  setClock(at(`${D}T11:00`));
+  const b = await sale(w, w.w2, [[w.items.somsa, 3]], { payments: [{ method: 'DEBT', amount: 24000 }], debt: { debtorName: 'Olim' } });
+  setClock(at(`${D}T12:00`));
+  const debt = await env.prisma.debt.findFirstOrThrow({ where: { orderId: b.id } });
+  await w.admin.post(`/api/debts/${debt.id}/repayments`, { amount: 10000, method: 'CARD' });
+  setClock(at(`${D}T13:00`));
+  const when = at(`${D}T13:00`).toISOString();
+  const cash = await w.admin.post('/api/expenses', { amount: 30000, reason: 'Gaz', occurredAt: when });
+  const card = await w.admin.post('/api/expenses', { amount: 20000, reason: 'Internet', paymentMethod: 'CARD', occurredAt: when });
+  const wrong = await w.admin.post('/api/expenses', { amount: 5000, reason: 'Xato yozildi', paymentMethod: 'CARD', occurredAt: when });
+  await w.admin.post(`/api/expenses/${wrong.id}/reverse`, { note: 'Xato yozildi' });
+  const refused = await w.admin.call('POST', '/api/expenses', { amount: 1000, reason: 'Nasiya chiqim', paymentMethod: 'DEBT', occurredAt: when });
+  made = { cash, card, refused };
+  setClock(at(`${D}T16:00`));
+});
+afterAll(async () => {
+  printer.restore();
+  await env?.close();
+});
+
+describe('An expense is Naqd or Karta (D10)', () => {
+  it('[D10] an expense is Naqd unless Karta is chosen, and never Nasiya', () => {
+    expect({
+      cash: made.cash.paymentMethod,
+      card: made.card.paymentMethod,
+      refused: made.refused.status,
+      code: made.refused.body?.error?.code,
+    }).toEqual({ cash: 'CASH', card: 'CARD', refused: 400, code: 'VALIDATION' });
+  });
+
+  it('[D10] Chiqimlar splits the day\'s Chiqim into Naqd and Karta; an undo gives back its own method', async () => {
+    const day = await w.admin.get(`/api/expenses?date=${D}`);
+    expect({ cashOut: n(day.totals.cashOut), naqd: n(day.totals.cashOutNaqd), karta: n(day.totals.cashOutKarta) })
+      .toEqual({ cashOut: TRUTH.chiqim.jami, naqd: TRUTH.chiqim.naqd, karta: TRUTH.chiqim.karta });
+  });
+});
