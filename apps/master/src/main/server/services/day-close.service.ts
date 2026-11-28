@@ -149,8 +149,9 @@ export const dayCloseService = {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw Errors.DayAlreadyClosed();
       throw error;
     }
-    // Task 9 sends the owner's report here, after the commit, and returns its outcome.
-    return { close: await this.dto(saved), report: 'OFF' as const };
+    // Task 9 sends the owner's report here, after the commit, and returns its outcome. Until then
+    // nothing is sent, and the answer says so ('OFF' would claim the owner's report is switched off).
+    return { close: await this.dto(saved), report: 'NOT_SENT' as const };
   },
 
   /**
