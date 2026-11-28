@@ -108,3 +108,87 @@ describe('Debt write-off', () => {
     expect(await env.prisma.auditLog.count({ where: { action: 'DEBT_WRITTEN_OFF', entityId: ikki.id } })).toBe(1);
   });
 });
+
+// Karim aka (100 000, sold on S) is written off whole on W; Salim aka's write-off the same day is
+// already booked, so every check below is a difference against a reading taken just before.
+describe('Payment on an older write-off', () => {
+  const profitOf = async (day: string) => n((await ledger(day)).pnl.profit);
+  const cashInOf = async (day: string) => n((await ledger(day)).cashflow.realCashIn);
+  const corrections = () => env.prisma.auditLog.findMany({ where: { action: 'DAY_CORRECTED' }, orderBy: { createdAt: 'asc' } });
+  const pay = async (name: string, amount: number) => w.admin.call('POST', `/api/debts/${(await debtOf(name)).id}/repayments`, { amount, method: 'CASH' });
+  const messagesDuring = async (fn: () => Promise<unknown>) => {
+    const spy = vi.spyOn(env.svc.telegram, 'sendMessage');
+    try {
+      await fn();
+      return spy.mock.calls.map((c) => String(c[0])).filter((t) => t.includes("O'tgan kun tuzatildi"));
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it('[D24] a payment on an older write-off is Kirim that day, never its profit, and corrects the write-off day', async () => {
+    setClock(at(`${W}T14:00`));
+    await w.relogin();
+    const karim = await debtOf('Karim aka');
+    expect((await w.admin.call('POST', `/api/debts/${karim.id}/write-off`, { reason: 'Topilmadi' })).status).toBe(200);
+    setClock(at(`${P}T12:00`));
+    await w.relogin();
+    const [cashP, profitP, profitW, lossW, rows] = [await cashInOf(P), await profitOf(P), await profitOf(W), await expenseOf(W), (await corrections()).length];
+    let r: { status: number; body: any } | undefined;
+    const messages = await messagesDuring(async () => { r = await pay('Karim aka', 40000); });
+    expect(r!.status).toBe(201);
+    // Kirim on P, not P's profit; W's loss 40 000 smaller and W's profit 40 000 bigger.
+    expect(await cashInOf(P)).toBe(cashP + 40000);
+    expect(await profitOf(P)).toBe(profitP);
+    expect(await profitOf(W)).toBe(profitW + 40000);
+    expect(await expenseOf(W)).toBe(lossW - 40000);
+    expect({ status: r!.body.status, left: r!.body.remainingAmount }).toEqual({ status: 'WRITTEN_OFF', left: '60000' });
+    const all = await corrections();
+    expect(all).toHaveLength(rows + 1);
+    const row = all[all.length - 1]!;
+    expect(row.entityId).toBe(W);
+    expect(row.metadata).toMatchObject({ tradingDay: W, sourceEntityType: 'Debt', sourceEntityId: karim.id });
+    expect((row.metadata as any).what).toBe("Hisobdan chiqarilgan qarz to'landi: Karim aka, 40 000 so'm (25.10.2026)");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('10.10.2026');
+    expect(messages[0]).toContain('Karim aka');
+    // The payment's own audit row is saved with the change.
+    expect(await env.prisma.auditLog.count({ where: { action: 'DEBT_PAYMENT_RECORDED', entityId: karim.id } })).toBe(1);
+  });
+
+  it("[D24] the written-off debt stays out of Qarz qoldig'i, and Qarzlar' open balances still add up to it", async () => {
+    const list = await w.admin.call('GET', '/api/debts');
+    const rows: any[] = Array.isArray(list.body) ? list.body : list.body.items ?? list.body.data ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    const open = rows.filter((d) => d.status === 'OPEN' || d.status === 'PARTIAL').reduce((sum, d) => sum + n(d.remainingAmount), 0);
+    expect(n((await ledger(P)).debt.outstandingAsOfEod)).toBe(open);
+  });
+
+  it("[D24] paying the rest closes the debt and takes the write-off day's loss to 0", async () => {
+    setClock(at(`${P}T13:00`));
+    await w.relogin();
+    const [profitW, rows] = [await profitOf(W), (await corrections()).length];
+    const r = await pay('Karim aka', 60000);
+    expect(r.status).toBe(201);
+    expect({ status: r.body.status, left: r.body.remainingAmount }).toEqual({ status: 'PAID', left: '0' });
+    expect(await profitOf(W)).toBe(profitW + 60000);
+    expect((await corrections()).length).toBe(rows + 1);
+  });
+
+  it('[D24] a payment on the write-off own day is no correction', async () => {
+    setClock(at(`${P}T13:30`));
+    await w.relogin();
+    await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'DEBT', amount: 45000 }], debt: { debtorName: 'Bir kun' } });
+    setClock(at(`${P}T14:00`));
+    await w.relogin();
+    const bir = await debtOf('Bir kun');
+    expect((await w.admin.call('POST', `/api/debts/${bir.id}/write-off`, { reason: 'Topilmadi' })).status).toBe(200);
+    const rows = (await corrections()).length;
+    setClock(at(`${P}T15:00`));
+    await w.relogin();
+    expect((await pay('Bir kun', 10000)).status).toBe(201);
+    expect((await corrections()).length).toBe(rows);
+    // 45 000 written off, 10 000 paid back the same day: P's only loss is 35 000.
+    expect(await expenseOf(P)).toBe(35000);
+  });
+});
