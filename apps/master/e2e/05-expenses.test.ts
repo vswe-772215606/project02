@@ -307,6 +307,39 @@ describe('Day 2', () => {
     });
   });
 
+  it('[D13] the past-day entry is undone the same way, and the day comes back', async () => {
+    const entry = (await w.admin.get(`/api/expenses?date=${D1}`)).items.find((e: any) => e.reason === 'Qassobga (kecha uchun)' && e.status === 'ACTIVE');
+    const before = await ledger(D1);
+    const d2Before = await ledger(D2);
+    const silent = await w.admin.call('POST', `/api/expenses/${entry.id}/reverse`, { note: 'Ikki marta yozildi' });
+    let undo: any;
+    const messages = await messagesDuring(async () => {
+      undo = await w.admin.call('POST', `/api/expenses/${entry.id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+    });
+    const twice = await w.admin.call('POST', `/api/expenses/${entry.id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+    const after = await ledger(D1);
+    const d2After = await ledger(D2);
+    expect({
+      silent: [silent.status, silent.body?.error?.code],
+      undo: [undo.status, undo.body?.reversal?.occurredAt?.slice(0, 10) === entry.occurredAt.slice(0, 10)],
+      twice: twice.status,
+      d1Profit: n(after.pnl.profit) - n(before.pnl.profit),
+      d1Chiqim: n(after.cashflow.cashOut) - n(before.cashflow.cashOut),
+      d2: [n(d2After.cashflow.cashOut) - n(d2Before.cashflow.cashOut), n(d2After.pnl.profit) - n(d2Before.pnl.profit)],
+      d1BackToStart: n(after.pnl.profit) === n(d1Before.pnl.profit),
+      messages: messages.length,
+    }).toEqual({
+      silent: [409, 'PAST_DAY_NEEDS_CORRECTION'],
+      undo: [200, true],
+      twice: 409,
+      d1Profit: 300000,
+      d1Chiqim: -300000,
+      d2: [0, 0],
+      d1BackToStart: true,
+      messages: 1,
+    });
+  });
+
   it("[issue 18] writing off yesterday's avans books the loss today, not on the day it was given", async () => {
     const avans = (await w.admin.get(`/api/expenses?date=${D1}`)).items.find((e: any) => e.reason === 'Oshpazga avans');
     const d1Before = await ledger(D1);
@@ -411,5 +444,21 @@ describe('Corrections to a whole day (D11, D13, D23)', () => {
     const r = await w.admin.call('POST', '/api/expenses', { amount: 5000, reason: 'Ertaga', occurredAt: at('2026-10-02T12:00').toISOString() });
     expect({ status: r.status, code: r.body?.error?.code, written: (await env.prisma.expense.count()) - before })
       .toEqual({ status: 400, code: 'FUTURE_DAY', written: 0 });
+  });
+
+  it('[D23] the owner undoes the Gaz entry; the day is told, and nothing moves to today', async () => {
+    const gaz = (await w.owner.get(`/api/expenses?date=${D3}`)).items.find((e: any) => e.reason === 'Gaz' && e.status === 'ACTIVE');
+    let r: any;
+    const messages = await messagesDuring(async () => {
+      r = await w.owner.call('POST', `/api/expenses/${gaz.id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+    });
+    const d3 = await ledger(D3);
+    const d4 = await ledger(D4);
+    expect({ status: r.status, d3Profit: n(d3.pnl.profit), d4: [n(d4.cashflow.cashOut), n(d4.pnl.profit)], messages }).toEqual({
+      status: 200,
+      d3Profit: base - 10000,
+      d4: [0, 0],
+      messages: [`<b>O'tgan kun tuzatildi</b>\nKun: 30.09.2026\nNima: Chiqim bekor qilindi: Gaz — 30 000 so'm\nKim: Owner\nFoyda: ${fmt(base - 40000)} → ${fmt(base - 10000)} so'm`],
+    });
   });
 });

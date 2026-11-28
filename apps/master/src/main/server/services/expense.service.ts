@@ -11,7 +11,7 @@ import { stockService } from './stock.service';
 import { flushDeferredEmits, withEmitContext } from '../lib/socket-events';
 import { expenseDayRule } from '../lib/expense-day';
 import { formatUZS } from '../lib/format';
-import { isSameTradingDay, tradingDayOf, tradingDayRangeAt } from '../lib/time';
+import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
 import { dayCorrectionService } from './day-correction.service';
 
 type Tx = Prisma.TransactionClient;
@@ -535,6 +535,7 @@ export const expenseService = {
   async reverse(input: {
     expenseId: string;
     note: string;
+    correction?: boolean;
     actorUserId: string;
   }) {
     return withEmitContext(async () => {
@@ -548,14 +549,16 @@ export const expenseService = {
         }
         throw Errors.ExpenseReversalInvalid();
       }
-      if (!isSameTradingDay(original.occurredAt, new Date())) {
-        throw Errors.ExpenseReversalSameDayOnly();
-      }
       if (original.reversals.length > 0) {
         throw Errors.ExpenseAlreadyReversed();
       }
+      const day = tradingDayOf(original.occurredAt);
+      const closed = await dayCorrectionService.isClosedDay(day);
+      if (closed && !input.correction) {
+        throw Errors.PastDayNeedsCorrection();
+      }
 
-      const result = await getPrisma().$transaction(async (tx) => {
+      const write = async (tx: Tx) => {
         // Claim the expense first: the checks above ran outside the transaction, so another
         // undo may have got here before us. Only one of two simultaneous undos changes the row.
         if (!(await expenseRepo.markReversedIfActive(original.id, tx))) {
@@ -567,7 +570,10 @@ export const expenseService = {
           amount: original.amount,
           reason: `REVERSAL: ${original.reason}`,
           note: input.note.trim(),
-          occurredAt: new Date(),
+          // The original's own moment, always: an undo never moves money between days, so its
+          // day's cashOut nets it as a same-day reversal and no other day changes.
+          occurredAt: original.occurredAt,
+          createdAt: new Date(),
           status: ExpenseStatus.REVERSAL,
           // The undo takes back the same money the expense took: Naqd or Karta, as the original.
           paymentMethod: original.paymentMethod,
@@ -589,11 +595,23 @@ export const expenseService = {
             amount: original.amount.toFixed(0),
             note: input.note.trim(),
             keldi,
+            correction: closed ? { tradingDay: day } : null,
           },
         }, tx);
 
         return { originalId: original.id, reversalId: reversal.id };
-      });
+      };
+
+      const result = closed
+        ? (await dayCorrectionService.apply({
+            tradingDay: day,
+            actorUserId: input.actorUserId,
+            what: `Chiqim bekor qilindi: ${original.reason} — ${formatUZS(original.amount.toFixed(0))} so'm`,
+            entityType: 'Expense',
+            write,
+            entityIdOf: (r) => r.originalId,
+          })).result
+        : await getPrisma().$transaction(write);
 
       await flushDeferredEmits();
       return {
