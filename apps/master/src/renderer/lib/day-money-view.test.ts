@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DayMoney } from '@/api/reports';
-import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, xarajatSection } from './day-money-view';
+import { MEAL_TABLE_HEAD, bugunFigures, drawerFigures, financeTiles, signedKassa, signedOut, xarajatSection, xizmatRow, chegirmaRow } from './day-money-view';
 
 const NB = '\u00a0';
 // 07-day's day (money rules §3.9): Sotuv 165 000, Xizmat haqi 25 000, Tan narx 73 000, Kirim 180 000
@@ -46,13 +46,36 @@ describe('financeTiles', () => {
 });
 
 describe('drawerFigures', () => {
-  it('splits naqd Chiqim into Mahsulot xaridi and the rest, and keeps Karta out of Kassa', () => {
-    // 170 000 naqd Chiqim = Mahsulot xaridi 80 000 + boshqa 90 000.
+  it('splits naqd Chiqim into Mahsulot xaridi and Boshqa so the two add up to it, and keeps Karta out of Kassa', () => {
+    // 170 000 naqd Chiqim = Mahsulot xaridi 80 000 + Boshqa 90 000.
     const f = drawerFigures(day, 80000);
-    expect(f.chiqimSub).toBe(`Mahsulot xaridi 80${NB}000 · boshqa 90${NB}000`);
-    expect(f.kassa).toBe(`-40${NB}000`);
+    expect({ a: f.mahsulotXaridi, b: f.boshqa }).toEqual({ a: `80${NB}000`, b: `90${NB}000` });
+    expect(80000 + 90000).toBe(Number(day.chiqim.naqd));
     expect(f.kartaKirim).toBe(`50${NB}000`);
     expect(f.kartaChiqim).toBe('0');
+    expect('kassa' in f).toBe(false);
+  });
+});
+
+describe('signedOut', () => {
+  it('puts a minus before money paid out, and prints a quiet day as 0, never -0', () => {
+    expect([signedOut('170000'), signedOut('0'), signedOut(0)]).toEqual([`-170${NB}000`, '0', '0']);
+  });
+});
+
+describe('xizmatRow', () => {
+  it("is the waiters' money under a short name, with the count in the sub-line; none without Xizmat haqi", () => {
+    expect(xizmatRow({ qty: 5, amount: '25000' })).toEqual({ label: 'Xizmat haqi', sub: 'ofitsiantlarniki · 5 kishi', value: `25${NB}000` });
+    expect(xizmatRow({ qty: 0, amount: '0' })).toBeNull();
+  });
+});
+
+describe('chegirmaRow', () => {
+  it('reads the payload discount so Ovqat jami - Chegirma = Sotuv; no row without a discount', () => {
+    // 171 000 Ovqat jami - 6 000 Chegirma = 165 000 Sotuv (the day above).
+    expect(chegirmaRow('6000')).toEqual({ label: 'Chegirma', sub: 'Sotuv = Ovqat jami − Chegirma', value: `-6${NB}000` });
+    expect(171000 - 6000).toBe(Number(day.sotuv));
+    expect(chegirmaRow('0')).toBeNull();
   });
 });
 

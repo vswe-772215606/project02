@@ -5,7 +5,7 @@ import { formatMoney } from './format';
 /**
  * What Bugun and Kunlik moliya print, in the ledger's words (money rules D17).
  * Every figure is read from `money`; the only subtraction here is the panel's
- * "boshqa" sub-line, Chiqim (naqd) less Mahsulot xaridi.
+ * Boshqa row, Chiqim (naqd) less Mahsulot xaridi.
  */
 
 export type Figure = { label: string; value: string; note: string };
@@ -40,15 +40,35 @@ export function financeTiles(money: DayMoney, portions: number): Figure[] {
   ];
 }
 
-/** The drawer panel's figures that are not a plain read of one field. */
+/**
+ * The drawer panel's figures that are not a plain read of one field. Chiqim (naqd) is shown as two
+ * indented rows that add up to it: Mahsulot xaridi, and Boshqa (the rest of the naqd Chiqim).
+ */
 export function drawerFigures(money: DayMoney, purchasesTotal: number | string) {
   const other = Number(money.chiqim.naqd) - Number(purchasesTotal);
   return {
-    kassa: formatMoney(money.kassa),
-    chiqimSub: `Mahsulot xaridi ${formatMoney(purchasesTotal)} · boshqa ${formatMoney(other)}`,
+    mahsulotXaridi: formatMoney(purchasesTotal),
+    boshqa: formatMoney(other),
     kartaKirim: formatMoney(money.kirim.karta),
     kartaChiqim: formatMoney(money.chiqim.karta),
   };
+}
+
+/** Money paid out, shown with a minus; zero is a plain `0`, never `-0`. */
+export function signedOut(value: string | number): string {
+  return Number(value) > 0 ? `-${formatMoney(value)}` : formatMoney(value);
+}
+
+/** The Xizmat haqi row under the dish table: the waiters' money, not part of the food `Jami`. */
+export function xizmatRow(serviceLine: { qty: number; amount: string }): { label: string; sub: string; value: string } | null {
+  if (serviceLine.qty <= 0) return null;
+  return { label: 'Xizmat haqi', sub: `ofitsiantlarniki · ${serviceLine.qty} kishi`, value: formatMoney(serviceLine.amount) };
+}
+
+/** The Chegirma row between the dish `Jami` (gross food) and the Sotuv tile (net): read from the payload, on a discount day only. */
+export function chegirmaRow(discounts: string): { label: string; sub: string; value: string } | null {
+  if (!(Number(discounts) > 0)) return null;
+  return { label: 'Chegirma', sub: 'Sotuv = Ovqat jami − Chegirma', value: signedOut(discounts) };
 }
 
 export type XarajatWriteOffRow = { key: string; label: string; name: string; amount: string };

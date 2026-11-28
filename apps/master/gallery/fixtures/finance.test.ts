@@ -39,4 +39,22 @@ describe('gallery finance fixture, today', () => {
     expect(d.mealSales.some((m) => m.isService)).toBe(false);
     expect(n(d.mealSalesTotal.revenue)).toBe(d.mealSales.reduce((s, m) => s + n(m.revenue), 0));
   });
+
+  it('obeys the server rule for Xarajat: counted expense rows + write-off losses, and no avans still waiting', async () => {
+    const d = await day();
+    // x-10 (an avans, Kutilmoqda) is cash out but not Xarajat; the undone x-15 pair cancels; the write-off is a loss of today.
+    const counted = d.operatingExpenses
+      .filter((e) => !(e.repayable && e.repayStatus === 'PENDING'))
+      .reduce((sum, e) => sum + (e.status === 'REVERSAL' ? -n(e.amount) : n(e.amount)), 0);
+    const losses = d.writeOffs.reduce((sum, w) => sum + n(w.amount), 0);
+    expect({ xarajat: n(d.money.xarajat), section: n(d.operatingExpensesTotal.operating), pnl: n(d.pnl.operatingExpense) })
+      .toEqual({ xarajat: counted + losses, section: counted + losses, pnl: counted + losses });
+    expect(n(d.outflow.operatingExpense)).toBe(n(d.money.xarajat));
+  });
+
+  it('on a discount day Ovqat jami - Chegirma is the Sotuv tile', async () => {
+    const d = await day();
+    expect(n(d.sales.discounts)).toBeGreaterThan(0);
+    expect(n(d.mealSalesTotal.revenue) - n(d.sales.discounts)).toBe(n(d.money.sotuv));
+  });
 });

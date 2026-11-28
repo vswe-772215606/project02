@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { Chip, Field, FieldLabel, MoneyField, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
 import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
-import { MEAL_TABLE_HEAD, financeTiles, xarajatSection } from '@/lib/day-money-view';
+import { MEAL_TABLE_HEAD, chegirmaRow, financeTiles, xarajatSection, xizmatRow } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
 
 type MealRowDisplay =
@@ -11,7 +11,7 @@ type MealRowDisplay =
 
 const MEAL_COLUMNS = '1fr 56px 112px 112px 112px';
 const PURCHASE_COLUMNS = '120px 1fr 120px 130px';
-const EXPENSE_COLUMNS = '1fr 120px 130px';
+const EXPENSE_COLUMNS = '1fr 170px 130px';
 const DEBT_COLUMNS = '1fr 140px';
 
 const REPAY_CHIP: Record<FinanceDaily['operatingExpenses'][number]['repayStatus'], { tone: ChipTone; label: string } | null> = {
@@ -67,6 +67,8 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
 
   const tiles = financeTiles(data.money, data.mealSalesTotal.qty);
   const xarajat = xarajatSection(data);
+  const chegirma = chegirmaRow(data.sales.discounts);
+  const xizmat = xizmatRow(data.serviceLine);
 
   return (
     <Seam className="content-start">
@@ -123,14 +125,26 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           <RowMoney>{formatMoney(data.mealSalesTotal.profit)}</RowMoney>
         </Row>
       ) : null}
-      {data.serviceLine.qty > 0 ? (
+      {chegirma ? (
         <Row columns={MEAL_COLUMNS}>
           <span className="min-w-0 truncate">
-            Xizmat haqi (ofitsiantlarniki)
-            <RowSub>{data.serviceLine.qty} kishi</RowSub>
+            {chegirma.label}
+            <RowSub>{chegirma.sub}</RowSub>
           </span>
           <span />
-          <RowMoney>{formatMoney(data.serviceLine.amount)}</RowMoney>
+          <RowMoney className="text-owed">{chegirma.value}</RowMoney>
+          <span />
+          <span />
+        </Row>
+      ) : null}
+      {xizmat ? (
+        <Row inert columns={MEAL_COLUMNS} className="mt-1">
+          <span className="min-w-0 truncate">
+            {xizmat.label}
+            <RowSub>{xizmat.sub}</RowSub>
+          </span>
+          <span />
+          <RowMoney>{xizmat.value}</RowMoney>
           <span />
           <span />
         </Row>
@@ -183,17 +197,14 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
               <Row key={expense.id} columns={EXPENSE_COLUMNS}>
                 <span className="min-w-0 truncate">
                   {expense.reason}
-                  {expense.paymentMethod === 'CARD' ? (
-                    <>
-                      {' '}
-                      <Chip tone="inert">Karta</Chip>
-                    </>
-                  ) : null}
                   <RowSub>
                     {formatDateTime(expense.occurredAt)} · {expense.categoryName}
                   </RowSub>
                 </span>
-                <span>{chip ? <Chip tone={chip.tone}>{chip.label}</Chip> : null}</span>
+                <span className="flex items-center gap-1.5">
+                  {expense.paymentMethod === 'CARD' ? <Chip tone="inert">Karta</Chip> : null}
+                  {chip ? <Chip tone={chip.tone}>{chip.label}</Chip> : null}
+                </span>
                 <RowMoney className={expense.status === 'REVERSAL' ? 'text-owed' : undefined}>
                   {expense.status === 'REVERSAL' ? '-' : ''}
                   {formatMoney(expense.amount)}

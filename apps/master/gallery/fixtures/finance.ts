@@ -144,8 +144,9 @@ const writeOffs: FinanceDaily['writeOffs'] = [
   { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
 ];
 const writeOffLoss = sum(writeOffs.map((w) => w.amount));
-// Xarajat as the ledger counts it: the expense rows plus the day's write-off losses.
-const xarajatToday = operatingExpenseNet + writeOffLoss;
+// Xarajat as the ledger counts it (lib/expense-contribution): the expense rows less the avans still
+// waiting to come back (x-10 is cash out, not Xarajat), plus the day's write-off losses.
+const xarajatToday = operatingExpenseNet - pendingRepayable + writeOffLoss;
 
 const purchasesTotal = 100000; // matches stock.ts's se-13 restock — today's only ingredient buy
 const purchasesCount = 1;
