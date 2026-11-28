@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Seam } from '@/components/blocks';
+import type { ExpensePaymentMethod } from '@/lib/expense-tile';
 
 export function ExpenseCreateDialog({
   open,
@@ -32,6 +34,7 @@ export function ExpenseCreateDialog({
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [repayable, setRepayable] = useState(false);
+  const [method, setMethod] = useState<ExpensePaymentMethod>('CASH');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,6 +43,7 @@ export function ExpenseCreateDialog({
       setReason('');
       setNote('');
       setRepayable(false);
+      setMethod('CASH');
       setError(null);
     }
   }, [open]);
@@ -52,6 +56,7 @@ export function ExpenseCreateDialog({
       note: note || undefined,
       occurredAt: new Date(`${date}T12:00:00`).toISOString(),
       repayable,
+      paymentMethod: method,
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
@@ -79,9 +84,9 @@ export function ExpenseCreateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Yangi xarajat</DialogTitle>
+          <DialogTitle>Yangi chiqim</DialogTitle>
           <DialogDescription>
-            Kunlik chiqimni ro&apos;yxatga olish. &quot;Qaytariladi&quot; belgilangan bo&apos;lsa, keyinroq qaytim qo&apos;shish mumkin.
+            Kunlik chiqimni ro&apos;yxatga olish. &quot;Qaytariladi&quot; belgilangan bo&apos;lsa, keyinroq qaytgan avansni yozish mumkin.
           </DialogDescription>
         </DialogHeader>
 
@@ -98,6 +103,21 @@ export function ExpenseCreateDialog({
               autoFocus
               className="tabular-nums"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>To&apos;lov</Label>
+            <Seam direction="row" columns="1fr 1fr">
+              <Button type="button" aria-pressed={method === 'CASH'} variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
+                Naqd
+              </Button>
+              <Button type="button" aria-pressed={method === 'CARD'} variant={method === 'CARD' ? 'default' : 'secondary'} onClick={() => setMethod('CARD')}>
+                Karta
+              </Button>
+            </Seam>
+            <p className="text-[13px] text-muted-foreground">
+              Karta bilan to&apos;langan chiqim kassadan chiqmaydi, lekin foydani kamaytiradi.
+            </p>
           </div>
 
           <div className="space-y-1.5">
@@ -130,7 +150,7 @@ export function ExpenseCreateDialog({
             <div className="space-y-0.5">
               <div className="text-sm font-medium">Qaytariladi</div>
               <p className="text-xs text-muted-foreground">
-                Avans, zalog, vaqtinchalik qarz — keyinroq qaytim yoki yo&apos;qotish belgilanadi.
+                Avans, zalog, vaqtinchalik qarz — keyinroq qaytgan avans yoki yo&apos;qotish belgilanadi.
               </p>
             </div>
           </label>

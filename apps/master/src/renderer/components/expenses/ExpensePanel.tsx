@@ -1,6 +1,7 @@
 import { ActionBar, Chip, Field, Row, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
 import { Panel } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
+import { paymentMethodLabel } from '@/lib/expense-tile';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import type { ExpenseItem, ExpenseRepayStatus } from '@/api/expenses';
 import type { ReturnTarget } from '@/components/expenses/ExpenseReturnDialog';
@@ -48,7 +49,7 @@ const REPAY_TONE: Record<ExpenseRepayStatus, ChipTone> = {
 /**
  * The selected expense and its actions.
  *
- * `Qaytim` and `Yo'qotish` used to be 28px buttons 4px apart with opposite
+ * `Avans qaytdi` and `Yo'qotish` used to be 28px buttons 4px apart with opposite
  * outcomes. Here they sit in an `ActionBar`, so the destructive one — the
  * write-off — always gets the 16px moat, structurally, not by convention.
  */
@@ -103,7 +104,7 @@ export function ExpensePanel({
                   onReturn({ id: item.id, reason: item.reason, remainingAmount: item.remainingAmount ?? '0' })
                 }
               >
-                Qaytim
+                Avans qaytdi
               </Button>
             </ActionBar>
           </Field>
@@ -128,6 +129,13 @@ export function ExpensePanel({
             {item.status === 'REVERSAL' ? '-' : ''}
             {formatMoney(item.amount)}
           </RowMoney>
+        </div>
+
+        <div className="flex items-center justify-between bg-field px-pad py-2">
+          <span className="text-[12px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+            To&apos;lov
+          </span>
+          <span className="text-[15px] font-semibold">{paymentMethodLabel(item.paymentMethod)}</span>
         </div>
 
         {item.purchaseId ? (
@@ -162,7 +170,7 @@ export function ExpensePanel({
         {item.repayable && item.returns.length > 0 ? (
           <Seam className="content-start">
             <div className="bg-field-raised px-pad py-1.5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-              Qaytimlar
+              Qaytgan avanslar
             </div>
             {item.returns.map((r) => (
               <Row key={r.id} columns="1fr 130px">

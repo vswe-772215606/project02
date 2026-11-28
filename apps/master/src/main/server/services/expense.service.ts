@@ -119,7 +119,7 @@ export const expenseService = {
     let cashOutNaqd = new Prisma.Decimal(0);
     let cashOutKarta = new Prisma.Decimal(0);
 
-    // Xarajat (operating) and Kutilayotgan qaytim (pending) for the P&L: one
+    // Xarajat (operating) and Qaytishi kutilayotgan avans (pending) for the P&L: one
     // rule per row, as of this day's end — lib/expense-contribution.ts. The
     // loss of anything written off today is added after the loop.
     let operating = new Prisma.Decimal(0);
@@ -350,7 +350,7 @@ export const expenseService = {
 
     const amount = new Prisma.Decimal(input.amount);
     if (amount.lte(0)) {
-      throw Errors.Validation('Qaytim summasi 0 dan katta bo\'lishi kerak');
+      throw Errors.Validation('Qaytgan summa 0 dan katta bo\'lishi kerak');
     }
 
     // Sum of existing returns must not exceed the original amount.
@@ -361,7 +361,7 @@ export const expenseService = {
     const remaining = original.amount.minus(returned);
     if (amount.gt(remaining)) {
       throw Errors.Validation(
-        `Qaytim qoldiqdan oshib ketmasligi kerak (qoldiq: ${remaining.toFixed(0)})`,
+        `Qaytgan summa qoldiqdan oshib ketmasligi kerak (qoldiq: ${remaining.toFixed(0)})`,
       );
     }
 

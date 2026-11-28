@@ -30,6 +30,7 @@ export type ExpenseItem = {
   categoryName: string;
   amount: string;
   signedAmount: string;
+  paymentMethod: 'CASH' | 'CARD';
   reason: string;
   note: string | null;
   occurredAt: string;
@@ -55,7 +56,14 @@ export const expensesApi = {
   getByDate: (date: string) => api.get<{
     date: string;
     items: ExpenseItem[];
-    totals: { gross: string; reversal: string; net: string };
+    totals: {
+      gross: string;
+      reversal: string;
+      net: string;
+      cashOut: string;
+      cashOutNaqd: string;
+      cashOutKarta: string;
+    };
     byCategory: Array<{ categoryId: string; categoryName: string; amount: string }>;
   }>(`/api/expenses?date=${date}`),
   create: (data: {
@@ -65,6 +73,7 @@ export const expensesApi = {
     note?: string;
     occurredAt: string;
     repayable?: boolean;
+    paymentMethod?: 'CASH' | 'CARD';
   }) => api.post<ExpenseItem>('/api/expenses', data),
   reverse: (id: string, note: string) =>
     api.post<{ original: ExpenseItem; reversal: ExpenseItem }>(`/api/expenses/${id}/reverse`, { note }),
