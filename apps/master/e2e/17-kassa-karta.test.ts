@@ -1,15 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Kassa is the drawer's cash; Karta is its own line; nasiya is neither (money rules D9, D10, D17).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
+import { at, boot, buildWorld, capturePrints, moneyWords, n, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
 let w: World;
 const D = '2026-10-01';
+let ledger: any;
 let made: { cash: any; card: any; refused: { status: number; body: any } };
 
-// Hand-computed truth for the day below.
+// Hand-computed truth for the day below, worked out line by line:
+//   Sotuv 114 000 = Osh 2 x 45 000 + Somsa 3 x 8 000 (food only, no Xizmat haqi); Xizmat haqi 10 000; Tan narx 62 000.
+//   Kirim: Naqd 60 000 (sale paid in cash); Karta 40 000 (sale paid by card) + 10 000 (nasiya repaid by card) = 50 000; jami 110 000.
+//   Chiqim: Naqd 30 000 (Gaz); Karta 20 000 (Internet) + 5 000 (Xato yozildi) - 5 000 (undone the same day) = 20 000; jami 50 000.
+//   Xarajat 30 000 + 20 000 = 50 000. Kassa = Naqd Kirim 60 000 - Naqd Chiqim 30 000 = 30 000 (card money is not in the drawer).
+//   Foyda = 114 000 - 62 000 - 50 000 = 2 000. Nasiya 24 000 is in none of Kirim/Chiqim/Kassa today.
+//   Drawer movement (ledger core, card included) = 110 000 - 50 000 = 60 000.
 const TRUTH = {
   sotuv: 114000, // Osh 2 × 45 000 + Somsa 3 × 8 000
   xizmatHaqi: 10000, // Xizmat haqi 2 × 5 000
@@ -45,6 +52,7 @@ beforeAll(async () => {
   const refused = await w.admin.call('POST', '/api/expenses', { amount: 1000, reason: 'Nasiya chiqim', paymentMethod: 'DEBT', occurredAt: when });
   made = { cash, card, refused };
   setClock(at(`${D}T16:00`));
+  ledger = await env.svc.reports.dailyLedger(D);
 });
 afterAll(async () => {
   printer.restore();
@@ -74,5 +82,22 @@ describe('Telegram (D9, §4 33)', () => {
     const report = await env.svc.reports.daily(anchor);
     const msg: string = env.svc.telegram.formatReportMessage(anchor, report);
     expect({ commas: /\d,\d{3}/.test(msg), nbsp: /\d\u00a0\d{3}/.test(msg), spaced: /\d \d{3}/.test(msg) }, msg).toEqual({ commas: false, nbsp: false, spaced: true });
+  });
+});
+
+describe('The day ledger (D9, D10, D17)', () => {
+  it('[D9] Kassa is the cash alone, Karta is its own line, and nasiya is in neither', () => {
+    expect({
+      money: moneyWords(ledger.money),
+      nasiya: n(ledger.sales.debtSales),
+      drawerMovement: n(ledger.cashflow.drawerMovement),
+    }).toEqual({
+      money: {
+        sotuv: TRUTH.sotuv, xizmatHaqi: TRUTH.xizmatHaqi, tanNarx: TRUTH.tanNarx,
+        kirim: TRUTH.kirim, chiqim: TRUTH.chiqim, xarajat: TRUTH.xarajat, kassa: TRUTH.kassa, foyda: TRUTH.foyda,
+      },
+      nasiya: TRUTH.nasiya,
+      drawerMovement: TRUTH.drawerMovement,
+    });
   });
 });

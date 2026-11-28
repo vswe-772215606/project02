@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // One ordinary trading day, then every surface that reports it (area 5, 6, 7).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { at, boot, buildWorld, capturePrints, n, sale, setClock, type Env, type World } from './harness';
+import { at, boot, buildWorld, capturePrints, moneyWords, n, sale, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -72,6 +72,19 @@ describe('The day ledger (C29–C39)', () => {
     };
     const { physicalCash: _p, foodPortions: _f, ...expected } = TRUTH;
     expect(got).toEqual(expected);
+  });
+
+  it('control: the day in the ledger\'s words — Sotuv, Xizmat haqi, Kirim, Chiqim, Xarajat, Kassa, Foyda (§3.9)', () => {
+    expect(moneyWords(ledger.money)).toEqual({
+      sotuv: 165000,
+      xizmatHaqi: 25000,
+      tanNarx: 73000,
+      kirim: { naqd: 130000, karta: 50000, jami: 180000 }, // cash 110 000 + avans back 20 000; card 50 000
+      chiqim: { naqd: 170000, karta: 0, jami: 170000 }, // Keldi 80 000 + gas 40 000 + avans 50 000, all from the till
+      xarajat: 40000,
+      kassa: -40000, // TRUTH.physicalCash
+      foyda: 52000,
+    });
   });
 
   it('control: owner daily, admin daily, the month and the period report agree on the day', async () => {

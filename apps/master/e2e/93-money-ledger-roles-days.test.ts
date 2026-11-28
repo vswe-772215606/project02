@@ -177,6 +177,9 @@ function diff(before: any, after: any): Record<string, number | string> {
     const x = a[key];
     const y = b[key];
     if (x === y) continue;
+    // `money` only restates the sums above in the ledger's words (money rules 3.9); it moves exactly
+    // when they do. It is pinned against hand-computed days in 07-day and 17-kassa-karta.
+    if (key.startsWith('money.')) continue;
     const nx = Number(x);
     const ny = Number(y);
     moved[key] = x !== undefined && y !== undefined && Number.isFinite(nx) && Number.isFinite(ny) ? ny - nx : `${String(x)} → ${String(y)}`;

@@ -275,3 +275,15 @@ export async function itemState(env: Env, id: string) {
   const row = await env.prisma.menuItem.findUniqueOrThrow({ where: { id }, select: { stockCount: true, costPrice: true } });
   return { stock: row.stockCount, cost: row.costPrice === null ? null : Number(row.costPrice) };
 }
+
+/** A `DayMoney` as numbers, for one `toEqual` against hand-computed truth. */
+export const moneyWords = (m: any) => ({
+  sotuv: n(m.sotuv),
+  xizmatHaqi: n(m.xizmatHaqi),
+  tanNarx: n(m.tanNarx),
+  kirim: { naqd: n(m.kirim.naqd), karta: n(m.kirim.karta), jami: n(m.kirim.jami) },
+  chiqim: { naqd: n(m.chiqim.naqd), karta: n(m.chiqim.karta), jami: n(m.chiqim.jami) },
+  xarajat: n(m.xarajat),
+  kassa: n(m.kassa),
+  foyda: n(m.foyda),
+});

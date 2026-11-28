@@ -1,6 +1,7 @@
 import { ExpenseStatus, OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { expenseService } from './expense.service';
 import { writeOffService, type WriteOffLoss } from './write-off.service';
+import { dayMoney } from '../lib/day-money';
 import { expenseContribution } from '../lib/expense-contribution';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
 import { getPrisma } from '../lib/prisma';
@@ -1102,6 +1103,7 @@ export const reportsService = {
    *                      never Xarajat; an avans is a receivable until written
    *                      off) plus the losses written off ON this day (D14)
    *   profit           = revenue − cogs − operatingExpense
+   * `money` is the day in the vocabulary of money rules §3.9 — read it, don't recompute it.
    */
   async dailyLedger(localDay: string) {
     const { start: dayStart, end: dayEnd } = tradingDayRange(localDay);
@@ -1307,6 +1309,27 @@ export const reportsService = {
 
     const profit = netSales.minus(cogs).minus(operatingExpense);
 
+    // The day in the words every surface shows (money rules D17). Inputs are the
+    // sums above, unchanged; dayMoney only groups them (Kassa = naqd Kirim -
+    // naqd Chiqim) and is the one place that grouping exists.
+    // The naqd and karta parts of cashOut (money rules D10). Any cash outflow the
+    // ledger learns later joins one of these, so Kassa follows it.
+    const cashOutNaqd = new Prisma.Decimal(expenseSummary.totals.cashOutNaqd);
+    const cashOutKarta = new Prisma.Decimal(expenseSummary.totals.cashOutKarta);
+    const money = dayMoney({
+      netSales: decStr(netSales),
+      serviceCharge: decStr(serviceCharge),
+      cogs: decStr(cogs),
+      operatingExpense: decStr(operatingExpense),
+      orderCash: decStr(orderCash),
+      orderCard: decStr(orderCard),
+      debtRepaidCash: decStr(debtRepaidCash),
+      debtRepaidCard: decStr(debtRepaidCard),
+      expenseReturns: decStr(expenseReturnsTotal),
+      cashOutNaqd: decStr(cashOutNaqd),
+      cashOutKarta: decStr(cashOutKarta),
+    });
+
     // ─── Line items for drill-down ─────────────────────────────────────
     const ordersTable = closedOrders.map((order) => {
       const payments = paymentBreakdown(order.payments);
@@ -1370,6 +1393,7 @@ export const reportsService = {
         operatingExpense: decStr(operatingExpense),
         profit: decStr(profit),
       },
+      money,
       debt: {
         openedTodayCount: debtsOpenedAgg._count,
         openedTodayAmount: decStr(debtsOpenedAgg._sum.originalAmount ?? new Prisma.Decimal(0)),

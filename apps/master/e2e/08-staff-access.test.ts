@@ -116,19 +116,18 @@ describe('Who sees profit (D18, D22)', () => {
     expect(statuses).toEqual([403, 403]);
   });
 
-  // The brief compares `money.foyda`; `money` reaches the DTOs with Tasks 4-6 (not built on this branch),
-  // so this pins the same agreement through the figures that exist today: pnl.profit and results.salesBasedProfit.
   it('[D18] ADMIN receives the same Foyda the owner sees, and its terms', async () => {
     await sale(w, w.w1, [[w.items.osh, 2]], { payments: [{ method: 'CASH', amount: 90000 }] });
     const day = env.svc.time.tradingDayOf();
     const admin = await w.admin.get(`/api/finance/daily?date=${day}`);
     const owner = await w.owner.get(`/api/reports/daily?date=${day}`);
+    const foyda = n(owner.ledger.money.foyda);
     expect({
-      admin: n(admin.pnl.profit),
-      ownerSales: n(owner.results.salesBasedProfit),
-      terms: n(admin.pnl.revenue) - n(admin.pnl.cogs) - n(admin.pnl.operatingExpense),
+      admin: n(admin.ledger.money.foyda),
+      owner: foyda,
+      terms: n(admin.ledger.money.sotuv) - n(admin.ledger.money.tanNarx) - n(admin.ledger.money.xarajat),
       dishes: admin.mealSales.length > 0 && admin.mealSales.every((r: any) => r.profit !== undefined),
-    }).toEqual({ admin: n(owner.results.salesBasedProfit), ownerSales: n(owner.results.salesBasedProfit), terms: n(owner.results.salesBasedProfit), dishes: true });
+    }).toEqual({ admin: foyda, owner: foyda, terms: foyda, dishes: true });
   });
 });
 
