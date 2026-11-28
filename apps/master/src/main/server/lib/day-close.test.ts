@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeFigures, closeInputError, reportDaysDue } from './day-close';
+import { closeFigures, closeInputError, reportDaysDue, stampWithin } from './day-close';
 
 describe('closeFigures (money rules §3.3)', () => {
   it('a shortage: 200 000 in the morning, 110 000 in, 40 000 out, 250 000 counted', () => {
@@ -81,5 +81,30 @@ describe('reportDaysDue (D21 catch-up)', () => {
   });
   it('a very old lastDone is still cheap and still gives the 7 latest', () => {
     expect(reportDaysDue('2000-01-01', '2026-09-30')).toHaveLength(7);
+  });
+});
+
+describe('stampWithin (a correction is booked inside its count and its day)', () => {
+  const closedAt = new Date('2026-09-28T23:10:00+05:00');
+  const windowStart = new Date('2026-09-28T05:00:00+05:00');
+  const dayStart = new Date('2026-09-28T05:00:00+05:00');
+  it('a moment before the count stays as it is', () => {
+    const at = new Date('2026-09-28T12:00:00+05:00');
+    expect(stampWithin({ at, closedAt, windowStart, dayStart })).toBe(at);
+  });
+  it('at or after the count it moves to one millisecond before it', () => {
+    expect(stampWithin({ at: closedAt, closedAt, windowStart, dayStart }).getTime()).toBe(closedAt.getTime() - 1);
+    expect(stampWithin({ at: new Date('2026-09-28T23:50:00+05:00'), closedAt, windowStart, dayStart }).getTime()).toBe(closedAt.getTime() - 1);
+  });
+  it('a count in the first second of the day cannot push the stamp before the window start', () => {
+    const early = new Date(dayStart.getTime() + 500);
+    expect(stampWithin({ at: new Date('2026-09-28T12:00:00+05:00'), closedAt: early, windowStart, dayStart }).getTime()).toBe(early.getTime() - 1);
+    const tiny = new Date(dayStart.getTime() + 1);
+    expect(stampWithin({ at: new Date('2026-09-28T12:00:00+05:00'), closedAt: tiny, windowStart, dayStart }).getTime()).toBe(dayStart.getTime());
+  });
+  it('a window that began before the day never lets the stamp leave the day', () => {
+    const wide = new Date('2026-09-27T23:00:00+05:00');
+    const first = new Date(dayStart.getTime());
+    expect(stampWithin({ at: new Date('2026-09-28T12:00:00+05:00'), closedAt: first, windowStart: wide, dayStart }).getTime()).toBe(dayStart.getTime());
   });
 });

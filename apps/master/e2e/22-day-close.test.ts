@@ -210,9 +210,9 @@ describe('Corrections', () => {
     const c = await env.prisma.dayClose.findUniqueOrThrow({ where: { day: D1 } });
     expect(row.occurredAt.getTime()).toBeLessThan(c.closedAt.getTime());
     expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(c.windowStart.getTime());
-    // A stamp at or after the count (a morning count, or 23:50 here) moves to one second before it.
+    // A stamp at or after the count (a morning count, or 23:50 here) moves to one millisecond before it.
     const moved = await env.svc.dayClose.stampInsideClose(D1, at(`${D1}T23:50`));
-    expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1000).toISOString());
+    expect(moved.toISOString()).toBe(new Date(at(`${D1}T23:10`).getTime() - 1).toISOString());
   });
 
   it('[D12] the latest close can be corrected; an older one cannot', async () => {
@@ -379,7 +379,7 @@ describe('Money inside a counted window', () => {
 
 // Two closes on either side of 05:00 that read the same previous close: the first (04:59, the
 // evening's trading day) waits outside its transaction while the second (05:00, the new day) is
-// saved. Different days, so no unique constraint fires: only the re-check inside the transaction
+// saved. Different days, so the unique day cannot fire; previousCloseId is unique, and without the re-check inside the transaction the answer would be DAY_ALREADY_CLOSED, not DAY_CLOSE_STALE: only the re-check
 // refuses the first, as stale.
 describe('Closes on either side of 05:00', () => {
   it('[D12] the one that read a close since replaced is refused with DAY_CLOSE_STALE', async () => {

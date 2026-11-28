@@ -11,7 +11,7 @@
  * global client), and inside the transaction only `tx` is used.
  */
 import { Prisma } from '@prisma/client';
-import { closeFigures, closeInputError } from '../lib/day-close';
+import { closeFigures, closeInputError, stampWithin } from '../lib/day-close';
 import { Errors } from '../lib/errors';
 import { getPrisma } from '../lib/prisma';
 import { tradingDayOf, tradingDayRange } from '../lib/time';
@@ -204,15 +204,15 @@ export const dayCloseService = {
 
   /**
    * A correction to day N lands in the close that counted N's cash. If N was
-   * closed and the stamp falls at or after the count, it moves to one second
-   * before it. A day with no close of its own lies wholly inside the next
+   * closed and the stamp falls at or after the count, it moves to one
+   * millisecond before it (`stampWithin`). A day with no close of its own lies wholly inside the next
    * close's window, so its stamps need nothing. A past day never gains a close
    * later (a close is always of the day it is made on), so this cannot race one.
    */
   async stampInsideClose(day: string, at: Date): Promise<Date> {
     const c = await dayCloseRepo.findByDay(day);
-    if (!c || at.getTime() < c.closedAt.getTime()) return at;
-    return new Date(c.closedAt.getTime() - 1000);
+    if (!c) return at;
+    return stampWithin({ at, closedAt: c.closedAt, windowStart: c.windowStart, dayStart: tradingDayRange(day).start });
   },
 
   /** Kutilgan and Farq of the close whose window holds the moment; null when no count covers it. Global client. */
