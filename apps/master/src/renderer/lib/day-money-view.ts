@@ -89,7 +89,7 @@ export type XarajatRow = {
   id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
   amount: string; cancelled: boolean;
 };
-/** An avans row at its full amount (Chiqim); `CANCELLED` when it was undone, which counts 0 in the block. */
+/** An avans row at what it counts in the block: its full amount (Chiqim), or 0 when it was undone the same day (`CANCELLED`). */
 export type AvansRow = {
   id: string; reason: string; occurredAt: string; categoryName: string; paymentMethod: 'CASH' | 'CARD';
   amount: string; status: XarajatExpense['repayStatus'] | 'CANCELLED';
@@ -126,7 +126,8 @@ export function xarajatSection(data: {
       const cancelled = e.status !== 'ACTIVE';
       const counts = e.status === 'ACTIVE' || (e.status === 'REVERSED' && !undoneToday.has(e.id));
       if (counts) avansTotal += Number(e.amount);
-      avansRows.push({ ...base, amount: e.status === 'REVERSAL' ? '0' : e.amount, status: cancelled ? 'CANCELLED' : e.repayStatus });
+      // The row shows what it counts: an avans undone the same day (or an undo row) is 0, like a cancelled expense row.
+      avansRows.push({ ...base, amount: counts ? e.amount : '0', status: cancelled ? 'CANCELLED' : e.repayStatus });
       continue;
     }
     if (undoneToday.has(e.id)) rows.push({ ...base, amount: '0', cancelled: true });

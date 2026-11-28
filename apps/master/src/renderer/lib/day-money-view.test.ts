@@ -131,8 +131,17 @@ describe('xarajatSection', () => {
     const ar = exp({ id: 'ar', amount: '90000', operating: '0', status: 'REVERSAL', isAvans: true, reversedExpenseId: 'a' });
     const s = xarajatSection({ money: { ...day, xarajat: '0' }, operatingExpenses: [a, ar], writeOffs: [] });
     expect(s.rows).toEqual([]);
-    expect(s.avansRows.map((r) => [r.id, r.status])).toEqual([['a', 'CANCELLED']]);
+    // C6: the row shows what it counts, 0, like the same-day cancelled expense row; rows add up to the total.
+    expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '0', 'CANCELLED']]);
     expect(s.avansTotal).toBe('0');
+    expect(s.avansRows.reduce((sum, r) => sum + Number(r.amount), 0)).toBe(Number(s.avansTotal));
+  });
+
+  it('an avans undone on a later day still counts in full today (the money did leave), and its row says so', () => {
+    const a = exp({ id: 'a', amount: '90000', operating: '0', repayable: true, repayStatus: 'PENDING', status: 'REVERSED', isAvans: true });
+    const s = xarajatSection({ money: { ...day, xarajat: '0' }, operatingExpenses: [a], writeOffs: [] });
+    expect(s.avansRows.map((r) => [r.id, r.amount, r.status])).toEqual([['a', '90000', 'CANCELLED']]);
+    expect(s.avansTotal).toBe('90000');
   });
 
   it('a same-day cancelled expense is one struck row contributing 0; the sum still equals Xarajat', () => {
