@@ -1,6 +1,6 @@
-import type { DailyReport, MonthlyDayRow, MonthlyReport, SummaryReport } from '@/api/reports';
+import type { DailyReport, DayMoney, MonthlyDayRow, MonthlyReport, SummaryReport } from '@/api/reports';
 import { debts } from './debts';
-import { buildDailyLedger, dayFacts, isToday, syntheticDayNumbers } from './finance';
+import { buildDailyLedger, dayFacts, isToday, moneyOfDay, syntheticDayNumbers } from './finance';
 import { dayKey, json, splitPath, sum, type RouteHandler } from './util';
 
 const f = dayFacts;
@@ -149,7 +149,7 @@ function buildDailyReport(date: string): DailyReport {
       items: f.operatingExpenses.map((e) => ({
         id: e.id, categoryId: 'seed-cat-operational', categoryName: e.categoryName, amount: e.amount,
         signedAmount: e.status === 'REVERSAL' ? String(-Number(e.amount)) : e.amount, reason: e.reason, note: null,
-        occurredAt: e.occurredAt, status: e.status, reversedExpenseId: null, createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: e.occurredAt,
+        occurredAt: e.occurredAt, status: e.status, paymentMethod: f.methodOf(e.id.replace(/r$/, '')), reversedExpenseId: null, createdById: 'u-admin', createdByName: 'Kamola Rashidova', createdAt: e.occurredAt,
       })),
     },
     results: { salesBasedProfit: String(profit), cashflowBasedNet: String(f.drawerMovement) },
@@ -259,21 +259,44 @@ function eachDayKey(from: string, to: string): string[] {
   return keys.length > 0 ? keys : [from];
 }
 
+/** A period's money: every word is the sum of its days' (money rules D17). */
+function sumDayMoney(days: DayMoney[]): DayMoney {
+  const add = (pick: (m: DayMoney) => string) => sum(days.map(pick));
+  const split = (pick: (m: DayMoney) => DayMoney['kirim']) => ({
+    naqd: String(add((m) => pick(m).naqd)),
+    karta: String(add((m) => pick(m).karta)),
+    jami: String(add((m) => pick(m).jami)),
+  });
+  return {
+    sotuv: String(add((m) => m.sotuv)),
+    xizmatHaqi: String(add((m) => m.xizmatHaqi)),
+    tanNarx: String(add((m) => m.tanNarx)),
+    kirim: split((m) => m.kirim),
+    chiqim: split((m) => m.chiqim),
+    xarajat: String(add((m) => m.xarajat)),
+    kassa: String(add((m) => m.kassa)),
+    foyda: String(add((m) => m.foyda)),
+  };
+}
+
 function buildSummaryReport(from: string, to: string): SummaryReport {
   const days = eachDayKey(from, to).map(syntheticDayNumbers);
   const grossRevenue = sum(days.map((d) => d.gross));
   const discount = sum(days.map((d) => d.discounts));
   const revenue = grossRevenue - discount;
-  const cogs = sum(days.map((d) => d.cogs));
-  const operatingExpense = sum(days.map((d) => d.operating));
-  const profit = revenue - cogs - operatingExpense;
+  const money = sumDayMoney(eachDayKey(from, to).map(moneyOfDay));
+  // The legacy P&L and cash fields follow the ledger's words, so the preview agrees with itself.
+  const operatingExpense = Number(money.xarajat);
+  const profit = Number(money.foyda);
   const cash = sum(days.map((d) => d.cash));
   const card = sum(days.map((d) => d.card));
   const debtRepaid = sum(days.map((d) => d.debtRepay));
   const expenseReturns = sum(days.map((d) => d.expenseReturn));
   const salesInflow = cash + card;
-  const totalIn = salesInflow + debtRepaid + expenseReturns;
-  const totalOut = operatingExpense;
+  const totalIn = Number(money.kirim.jami);
+  const totalOut = Number(money.chiqim.jami);
+  // Mahsulot xaridi is the Keldi share of Chiqim; the rest is Operatsion. Together they are Chiqim.
+  const purchases = Math.round(totalOut * 0.28);
 
   // Category proportions borrowed from today's actual mix, scaled to the
   // range's revenue — categories stay realistic without a full recompute.
@@ -316,14 +339,19 @@ function buildSummaryReport(from: string, to: string): SummaryReport {
       revenue: String(revenue),
       grossRevenue: String(grossRevenue),
       discount: String(discount),
-      cogs: String(cogs),
+      cogs: String(money.tanNarx),
       operatingExpense: String(operatingExpense),
       profit: String(profit),
     },
+    money,
+    chiqimByCategory: [
+      { categoryName: 'Mahsulot xaridi', amount: String(purchases) },
+      { categoryName: 'Operatsion', amount: String(totalOut - purchases) },
+    ],
     cash: {
       expensesByCategory: [
-        { categoryId: 'seed-cat-ingredients', categoryName: "Mahsulot xaridi", amount: String(Math.round(operatingExpense * 0.28)) },
-        { categoryId: 'seed-cat-operational', categoryName: 'Operatsion', amount: String(operatingExpense) },
+        { categoryId: 'seed-cat-ingredients', categoryName: "Mahsulot xaridi", amount: String(purchases) },
+        { categoryId: 'seed-cat-operational', categoryName: 'Operatsion', amount: String(totalOut - purchases) },
       ],
       salesInflow: String(salesInflow),
       debtRepaid: String(debtRepaid),

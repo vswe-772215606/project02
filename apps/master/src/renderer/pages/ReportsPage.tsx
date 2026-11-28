@@ -122,15 +122,9 @@ function Collapsible({ title, count, children }: { title: string; count: string;
  * Kunlik tab and the monthly drill-down dialog, exactly as before.
  */
 function DailyView({ report }: { report: DailyReport }) {
-  const pnl = report.ledger.pnl;
   return (
     <div className="flex flex-col gap-pad p-pad">
-      <PnlSummaryTiles
-        revenue={pnl.revenue}
-        cogs={pnl.cogs}
-        operatingExpense={pnl.operatingExpense}
-        profit={pnl.profit}
-      />
+      <PnlSummaryTiles money={report.ledger.money} />
 
       <div className="flex flex-col gap-4">
         <ResultsSection report={report} />
@@ -432,12 +426,7 @@ function CashBreakdownCard({ report }: { report: SummaryReport }) {
 function SummaryReportView({ report }: { report: SummaryReport }) {
   return (
     <div className="flex flex-col gap-pad p-pad">
-      <PnlSummaryTiles
-        revenue={report.pnl.revenue}
-        cogs={report.pnl.cogs}
-        operatingExpense={report.pnl.operatingExpense}
-        profit={report.pnl.profit}
-      />
+      <PnlSummaryTiles money={report.money} />
 
       <IncomesByCategory report={report} />
 

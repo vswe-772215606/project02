@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+
+import type { DailyReport } from '@/api/reports';
+import { cashflowView, expenseSummaryRows, foydaRows, grandSummaryGroups, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+
+const NB = ' ';
+// The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
+// Kirim: Naqd 60 000; Karta 40 000 + nasiya to'lovi 10 000 = 50 000; jami 110 000.
+// Chiqim: entered 55 000 (Gaz 30 000 Naqd, Internet 20 000 Karta, Xato 5 000 Karta), 5 000 undone the same day = 50 000
+// (Naqd 30 000, Karta 20 000). Xarajat 50 000, Kassa 60 000 - 30 000 = 30 000, Foyda 114 000 - 62 000 - 50 000 = 2 000.
+const report = {
+  ledger: {
+    money: {
+      sotuv: '114000', xizmatHaqi: '10000', tanNarx: '62000',
+      kirim: { naqd: '60000', karta: '50000', jami: '110000' },
+      chiqim: { naqd: '30000', karta: '20000', jami: '50000' },
+      xarajat: '50000', kassa: '30000', foyda: '2000',
+    },
+  },
+  sales: { closedOrders: 2, canceledOrders: 0, grossSales: '114000', discounts: '0', netSales: '114000', debtSales: '24000', serviceCharge: '10000' },
+  cashflow: { orderCash: '60000', orderCard: '40000', debtRepaymentsCash: '0', debtRepaymentsCard: '10000', expenseReturns: '0', realCashIn: '110000', cashOut: '50000' },
+  expenses: { gross: '55000', byCategory: [{ categoryId: 'c', categoryName: 'Operatsion', amount: '50000' }] },
+  checks: {
+    salesVsPayments: { billedTotal: '124000' },
+    expenses: { recordedExpense: '55000', sameDayReversalAmount: '5000' },
+  },
+  debtSnapshot: { openedTodayCount: 1, openedTodayAmount: '24000', repaidTodayAmount: '10000', repayments: [{}], outstandingTotal: '14000' },
+} as unknown as DailyReport;
+
+const n = (s: string) => Number(s);
+
+describe('pnlTiles', () => {
+  it('Sotuv, Tan narx, Xarajat, Foyda from money, with the Foyda note', () => {
+    expect(pnlTiles(report.ledger.money)).toEqual([
+      { label: 'Sotuv', value: `114${NB}000` },
+      { label: 'Tan narx', value: `62${NB}000` },
+      { label: 'Xarajat', value: `50${NB}000` },
+      { label: 'Foyda', value: `2${NB}000`, note: 'Sotuv − Tan narx − Xarajat' },
+    ]);
+  });
+});
+
+describe('foydaRows', () => {
+  it('shows the terms of Foyda so 114 000 - 62 000 - 50 000 = 2 000, with Xizmat haqi apart', () => {
+    const rows = foydaRows(report.ledger.money);
+    expect(rows.map((r) => [r.label, r.value])).toEqual([
+      ['Sotuv', '114000'], ['− Tan narx', '-62000'], ['− Xarajat', '-50000'], ['Foyda', '2000'], ['Xizmat haqi (ofitsiantlarniki)', '10000'],
+    ]);
+    expect(n(rows[0]!.value) + n(rows[1]!.value) + n(rows[2]!.value)).toBe(n(rows[3]!.value));
+  });
+});
+
+describe('cashflowView', () => {
+  const v = cashflowView(report);
+  it('Kirim lines add up to Kirim and Chiqim Naqd + Karta to Chiqim', () => {
+    expect(v.kirim.map((r) => r.label)).toEqual([
+      'Naqd sotuv', 'Karta sotuv', "Nasiya to'lovi (naqd)", "Nasiya to'lovi (karta)", 'Qaytgan avans', 'Kirim',
+    ]);
+    const lines = v.kirim.slice(0, -1).reduce((s, r) => s + n(r.value), 0);
+    expect(lines).toBe(n(v.kirim.at(-1)!.value));
+    expect(v.chiqim.map((r) => [r.label, r.value])).toEqual([['Naqd', '30000'], ['Karta', '20000'], ['Chiqim', '50000']]);
+    expect(n(v.chiqim[0]!.value) + n(v.chiqim[1]!.value)).toBe(n(v.chiqim[2]!.value));
+  });
+  it('explains Chiqim in a muted line: 55 000 entered - 5 000 undone the same day = 50 000', () => {
+    expect(v.chiqimNote).toBe(`Kiritilgan 55${NB}000, shu kun bekor qilingan 5${NB}000`);
+    expect(55000 - 5000).toBe(n(v.chiqim[2]!.value));
+  });
+  it('Kassa is the signed cash-only figure and Karta has its own strip', () => {
+    expect(v.kassa).toEqual({ label: 'Kassa', value: `+30${NB}000`, tone: 'good' });
+    expect(v.karta).toBe(`Karta: kirim 50${NB}000 · chiqim 20${NB}000`);
+  });
+  it('a negative Kassa keeps its ASCII minus', () => {
+    const low = { ...report, ledger: { money: { ...report.ledger.money, kassa: '-40000' } } } as unknown as DailyReport;
+    expect(cashflowView(low).kassa).toEqual({ label: 'Kassa', value: `-40${NB}000`, tone: 'danger' });
+  });
+});
+
+describe('grandSummaryGroups', () => {
+  const groups = grandSummaryGroups(report);
+  const byTitle = (t: string) => groups.find((g) => g.title === t)!.rows;
+  it('has the six groups in order', () => {
+    expect(groups.map((g) => g.title)).toEqual(['Sotuv', 'Kirim', 'Chiqim', 'Nasiya holati', 'Buyurtmalar soni', 'Yakuniy natija']);
+  });
+  it('Sotuv: Ovqat jami - Chegirma = Sotuv, Xizmat haqi apart, then Chek summasi', () => {
+    const r = byTitle('Sotuv');
+    expect(r.map((x) => [x.label, x.value])).toEqual([
+      ['Ovqat jami', '114000'], ['Chegirma', '0'], ['Sotuv', '114000'], ['Xizmat haqi (ofitsiantlarniki)', '10000'], ['Chek summasi', '124000'],
+    ]);
+  });
+  it('Kirim ends with Kirim, and Nasiyaga sotildi sits after it with its hint', () => {
+    const r = byTitle('Kirim');
+    expect(r.slice(-2).map((x) => [x.label, x.value, x.hint])).toEqual([
+      ['Kirim', '110000', undefined], ['Nasiyaga sotildi', '24000', "Kirim emas: hali to'lanmagan"],
+    ]);
+  });
+  it('Chiqim: Kiritilgan, Bekor qilingan (shu kun), Naqd, Karta, Chiqim, then the categories', () => {
+    expect(byTitle('Chiqim').map((x) => [x.label, x.value])).toEqual([
+      ['Kiritilgan', '55000'], ['Bekor qilingan (shu kun)', '-5000'], ['Naqd', '30000'], ['Karta', '20000'], ['Chiqim', '50000'], ['  • Operatsion', '50000'],
+    ]);
+  });
+  it('Nasiya holati renames the repaid line; Yakuniy natija ends Foyda then Kassa (cash only)', () => {
+    expect(byTitle('Nasiya holati')[1]!.label).toBe("Bugungi nasiya to'lovi");
+    expect(byTitle('Yakuniy natija').map((x) => [x.label, x.value])).toEqual([
+      ['Sotuv', '114000'], ['− Tan narx', '-62000'], ['− Xarajat', '-50000'], ['Foyda', '2000'], ['Kassa', '30000'],
+    ]);
+  });
+});
+
+describe('expenseSummaryRows', () => {
+  it('Kiritilgan, Bekor qilingan (shu kun), Naqd, Karta, Chiqim: the Chiqim is money.chiqim.jami', () => {
+    expect(expenseSummaryRows(report).map((r) => [r.label, r.value])).toEqual([
+      ['Kiritilgan', `55${NB}000`], ['Bekor qilingan (shu kun)', `5${NB}000`], ['Naqd', `30${NB}000`], ['Karta', `20${NB}000`], ['Chiqim', `50${NB}000`],
+    ]);
+  });
+});
+
+describe('paymentLabel', () => {
+  it('names the To\'lov column', () => {
+    expect([paymentLabel('CASH'), paymentLabel('CARD')]).toEqual(['Naqd', 'Karta']);
+  });
+});
+
+describe('a quiet day', () => {
+  it('prints a zero deduction as 0, never -0', () => {
+    const quiet = { ...report, ledger: { money: { ...report.ledger.money, tanNarx: '0', xarajat: '0' } }, checks: { ...report.checks, expenses: { ...report.checks.expenses, sameDayReversalAmount: '0' } } } as unknown as DailyReport;
+    const all = grandSummaryGroups(quiet).flatMap((g) => g.rows).concat(foydaRows(quiet.ledger.money));
+    expect(all.filter((r) => r.value === '-0')).toEqual([]);
+  });
+});
+
+describe('rowValue', () => {
+  it('groups money with spaces, keeps the minus of a deduction, and leaves text alone', () => {
+    expect([
+      rowValue({ label: 'a', value: '114000' }),
+      rowValue({ label: 'b', value: '-62000' }),
+      rowValue({ label: 'c', value: '-40000' }),
+      rowValue({ label: 'd', value: '12', kind: 'text' }),
+    ]).toEqual([`114${NB}000`, `-62${NB}000`, `-40${NB}000`, '12']);
+  });
+});

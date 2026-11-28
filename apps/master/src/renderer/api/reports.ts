@@ -133,6 +133,8 @@ export interface ExpenseReportItem {
   note: string | null;
   occurredAt: string;
   status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+  /** Naqd or Karta (money rules D10). An undo carries its original's method. */
+  paymentMethod: 'CASH' | 'CARD';
   reversedExpenseId: string | null;
   createdById: string;
   createdByName: string;
@@ -379,6 +381,10 @@ export interface SummaryReport {
     operatingExpense: string;
     profit: string;
   };
+  /** The period in the day's words (money rules D17); every figure on the range view is read from here. */
+  money: DayMoney;
+  /** The Chiqim line's breakdown, on the same rule as `money.chiqim`: it adds up to `money.chiqim.jami`. */
+  chiqimByCategory: Array<{ categoryName: string; amount: string }>;
   cash: {
     expensesByCategory: Array<{
       categoryId: string;

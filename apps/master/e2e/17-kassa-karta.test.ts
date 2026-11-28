@@ -81,6 +81,15 @@ describe('An expense is Naqd or Karta (D10)', () => {
   });
 });
 
+describe('Hisobot kunlik (D10)', () => {
+  it("[D10] each Chiqimlar row carries its To'lov (Naqd or Karta); the undo row carries its original's", async () => {
+    const r = await w.owner.get(`/api/reports/daily?date=${D}`);
+    expect(r.expenses.items.map((e: any) => [e.reason, e.status, e.paymentMethod]).sort()).toEqual([
+      ['Gaz', 'ACTIVE', 'CASH'], ['Internet', 'ACTIVE', 'CARD'], ['REVERSAL: Xato yozildi', 'REVERSAL', 'CARD'], ['Xato yozildi', 'REVERSED', 'CARD'],
+    ].sort());
+  });
+});
+
 describe('Telegram (D9, §4 33)', () => {
   it('[D9] /bugun: Kirim 110 000 with its Karta lines, Kassa 30 000, and the nasiya sale outside Kirim', async () => {
     const msg: string = env.svc.telegram.formatReportMessage(env.svc.time.tradingDayStart(D), await env.svc.reports.daily(env.svc.time.tradingDayStart(D)));

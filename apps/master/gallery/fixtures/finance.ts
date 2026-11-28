@@ -296,6 +296,11 @@ export function syntheticDayNumbers(dateKey: string): SyntheticDayNumbers {
   };
 }
 
+/** The day in the ledger's words for any date: today's own ledger, or the synthetic day's top-line numbers. */
+export function moneyOfDay(dateKey: string): DayMoney {
+  return isToday(dateKey) ? todayMoney : thinMoney(syntheticDayNumbers(dateKey));
+}
+
 function thinMoney(d: SyntheticDayNumbers): DayMoney {
   return moneyWords({
     sotuv: d.net, xizmat: d.service, tanNarx: d.cogs, xarajat: d.operating, foyda: d.net - d.cogs - d.operating,
@@ -575,6 +580,7 @@ export const dayFacts = {
   expensesReversal,
   expensesSameDayReversal,
   operatingExpenseNet,
+  methodOf,
   xarajatToday,
   writeOffLoss,
   pendingRepayable,

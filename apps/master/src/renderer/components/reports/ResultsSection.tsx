@@ -2,7 +2,8 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { DailyReport } from '@/api/reports';
 import { FieldLabel } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
-import { Row, Section } from './report-helpers';
+import { foydaRows, rowValue, type RowSpec } from '@/lib/report-day-view';
+import { Row, Section, type Tone } from './report-helpers';
 import { cn } from '@/lib/utils';
 
 type ProfitProps = {
@@ -44,35 +45,25 @@ function ProfitHeadline({ label, value, prominent }: ProfitProps & { prominent?:
   );
 }
 
-export function ResultsSection({ report }: { report: DailyReport }) {
-  const pnl = report.ledger.pnl;
-  const salesProfit = Number(pnl.profit);
-  const salesTone = salesProfit > 0 ? 'good' : salesProfit < 0 ? 'danger' : 'neutral';
+const ROW_TONE: Partial<Record<NonNullable<RowSpec['tone']>, Tone>> = { muted: 'muted', good: 'good', danger: 'danger' };
 
+export function ResultsSection({ report }: { report: DailyReport }) {
+  const money = report.ledger.money;
   const paymentDiff = Number(report.checks.salesVsPayments.difference);
 
   return (
     <Section title="Bugungi natija">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <ProfitHeadline
-          label="Sof foyda"
-          value={pnl.profit}
-          prominent
-        />
-        <ProfitHeadline
-          label="Kassa o'zgarishi"
-          value={report.results.cashflowBasedNet}
-        />
+        <ProfitHeadline label="Foyda" value={money.foyda} prominent />
+        <ProfitHeadline label="Kassa" value={money.kassa} />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <FieldLabel className="mb-1">Foyda hisobi</FieldLabel>
-          <Row label="Sotuv" value={formatMoney(pnl.revenue)} />
-          <Row label="− Tan narxi" value={`-${formatMoney(pnl.cogs)}`} tone="muted" />
-          <Row label="− Chiqim" value={`-${formatMoney(pnl.operatingExpense)}`} tone="muted" />
-          <Row label="Sof foyda" value={formatMoney(pnl.profit)} bold tone={salesTone} />
-          <Row label="Xizmat haqi (ofitsiantlarga)" value={formatMoney(report.sales.serviceCharge)} tone="muted" />
+          {foydaRows(money).map((r) => (
+            <Row key={r.label} label={r.label} value={rowValue(r)} bold={r.emphasis === 'bold'} tone={r.tone ? ROW_TONE[r.tone] : undefined} />
+          ))}
         </div>
 
         <div>
