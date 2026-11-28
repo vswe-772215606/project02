@@ -251,7 +251,9 @@ export interface DailyReport {
     repaidToday: string;
     totalRepaid: string;
     remainingAmount: string;
-    status: 'OPEN' | 'PARTIAL' | 'PAID';
+    status: 'OPEN' | 'PARTIAL' | 'PAID' | 'WRITTEN_OFF';
+    /** What the write-off still holds as of the day's end (0 when not written off). */
+    writtenOffAmount: string;
     lastRepaymentAt: string | null;
     openedToday: boolean;
   }>;

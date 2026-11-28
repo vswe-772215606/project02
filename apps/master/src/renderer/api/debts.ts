@@ -13,6 +13,11 @@ export type DebtListItem = {
   openedAt: string;
   closedAt: string | null;
   status: 'OPEN' | 'PARTIAL' | 'PAID' | 'WRITTEN_OFF';
+  writtenOffAt: string | null;
+  /** What the write-off took off the books; null when never written off. */
+  writtenOffAmount: string | null;
+  writtenOffReason: string | null;
+  writtenOffByName: string | null;
 };
 
 export type DebtDetail = {
@@ -28,6 +33,11 @@ export type DebtDetail = {
   openedAt: string;
   closedAt: string | null;
   status: 'OPEN' | 'PARTIAL' | 'PAID' | 'WRITTEN_OFF';
+  writtenOffAt: string | null;
+  /** What the write-off took off the books; null when never written off. */
+  writtenOffAmount: string | null;
+  writtenOffReason: string | null;
+  writtenOffByName: string | null;
   repayments: Array<{
     id: string;
     amount: string;
@@ -58,4 +68,5 @@ export const debtsApi = {
   getById: (id: string) => api.get<DebtDetail>(`/api/debts/${id}`),
   repay: (id: string, data: { amount: number; method: 'CASH' | 'CARD'; paidAt?: string; note?: string }) =>
     api.post<DebtDetail>(`/api/debts/${id}/repayments`, data),
+  writeOff: (id: string, reason: string) => api.post<DebtDetail>(`/api/debts/${id}/write-off`, { reason }),
 };

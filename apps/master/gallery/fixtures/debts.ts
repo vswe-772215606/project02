@@ -16,6 +16,11 @@ type Seed = {
   openedAt: string;
   closedAt: string | null;
   status: DebtListItem['status'];
+  writtenOffAt?: string | null;
+  /** What the write-off took off the books. */
+  writtenOffAmount?: number | null;
+  writtenOffReason?: string | null;
+  writtenOffByName?: string | null;
   repayments: Repayment[];
   order: OrderRef;
 };
@@ -80,6 +85,14 @@ const SEEDS: Seed[] = [
     originalAmount: 900000, repaidAmount: 0, openedAt: daysAgo(10, 20, 0), closedAt: null, status: 'OPEN', repayments: [],
     order: { id: 'ord-hist-akmal', orderNumber: 'E15C60', closedAt: daysAgo(10, 20, 0), totalSnapshot: '900000', waiterName: 'Botir Nazarov', tableName: 'Xona 4' },
   },
+  {
+    // Written off on a past day, part of it paid since: it stays Hisobdan chiqarildi, 60 000 payable (D24).
+    id: 'debt-nodir', orderId: 'ord-hist-nodir', debtorName: 'Nodir Hasanov', debtorPhone: '+998 90 888 12 34', note: null,
+    originalAmount: 150000, repaidAmount: 90000, openedAt: daysAgo(12, 19, 0), closedAt: null, status: 'WRITTEN_OFF',
+    writtenOffAt: daysAgo(6, 11, 0), writtenOffAmount: 150000, writtenOffReason: 'Shahardan ketgan', writtenOffByName: 'Kamola Rashidova',
+    repayments: [{ id: 'rp-5', amount: '90000', method: 'CASH', paidAt: daysAgo(1, 15, 0), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
+    order: { id: 'ord-hist-nodir', orderNumber: 'G58D02', closedAt: daysAgo(12, 19, 0), totalSnapshot: '150000', waiterName: 'Aziza Karimova', tableName: 'Stol 3' },
+  },
 ];
 
 function toListItem(s: Seed): DebtListItem {
@@ -96,6 +109,10 @@ function toListItem(s: Seed): DebtListItem {
     openedAt: s.openedAt,
     closedAt: s.closedAt,
     status: s.status,
+    writtenOffAt: s.writtenOffAt ?? null,
+    writtenOffAmount: s.writtenOffAmount == null ? null : String(s.writtenOffAmount),
+    writtenOffReason: s.writtenOffReason ?? null,
+    writtenOffByName: s.writtenOffByName ?? null,
   };
 }
 
@@ -123,7 +140,7 @@ export const debtsRoutes: RouteHandler = (path, method, body) => {
     const id = repayMatch[1] as string;
     const target = debts.find((d) => d.id === id);
     if (!target) return errorJson('NOT_FOUND', 'Qarz topilmadi', 404);
-    if (target.status === 'PAID' || target.status === 'WRITTEN_OFF') {
+    if (target.status === 'PAID') {
       return errorJson('ILLEGAL_STATE', 'Bu qarz allaqachon yopilgan');
     }
     const amount = Number(body.amount ?? 0);
@@ -136,7 +153,8 @@ export const debtsRoutes: RouteHandler = (path, method, body) => {
     const updated: Seed = {
       ...target,
       repaidAmount: newRepaid,
-      status: closed ? 'PAID' : 'PARTIAL',
+      // Paid in full is PAID; a balance left on a written-off debt keeps it written off (D24).
+      status: closed ? 'PAID' : target.status === 'WRITTEN_OFF' ? 'WRITTEN_OFF' : 'PARTIAL',
       closedAt: closed ? nowIso : target.closedAt,
       repayments: [
         ...target.repayments,
@@ -150,6 +168,28 @@ export const debtsRoutes: RouteHandler = (path, method, body) => {
           receivedByName: 'Dilshod Yusupov',
         },
       ],
+    };
+    debts = debts.map((d) => (d.id === id ? updated : d));
+    const detail: DebtDetail = { ...toListItem(updated), repayments: updated.repayments, order: updated.order };
+    return json(detail);
+  }
+
+  const writeOffMatch = /^\/api\/debts\/([^/]+)\/write-off$/.exec(base);
+  if (method === 'POST' && writeOffMatch) {
+    const id = writeOffMatch[1] as string;
+    const target = debts.find((d) => d.id === id);
+    if (!target) return errorJson('NOT_FOUND', 'Qarz topilmadi', 404);
+    if (target.writtenOffAt) return errorJson('DEBT_ALREADY_WRITTEN_OFF', 'Bu qarz allaqachon hisobdan chiqarilgan');
+    if (target.status === 'PAID') return errorJson('DEBT_NOT_OPEN', 'Qarz allaqachon yopilgan yoki mavjud emas');
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!reason) return errorJson('VALIDATION', "Yo'qotish sababini yozish kerak");
+    const updated: Seed = {
+      ...target,
+      status: 'WRITTEN_OFF',
+      writtenOffAt: new Date().toISOString(),
+      writtenOffAmount: target.originalAmount - target.repaidAmount,
+      writtenOffReason: reason,
+      writtenOffByName: 'Kamola Rashidova',
     };
     debts = debts.map((d) => (d.id === id ? updated : d));
     const detail: DebtDetail = { ...toListItem(updated), repayments: updated.repayments, order: updated.order };

@@ -8,17 +8,11 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
 import { DebtList } from '@/components/debts/DebtList';
+import { DEBT_STATUS_FILTERS } from '@/lib/debt-view';
+import { DebtWriteOffDialog, type DebtWriteOffTarget } from '@/components/debts/DebtWriteOffDialog';
 import { DebtPanel, type DebtPanelData } from '@/components/debts/DebtPanel';
 
-type DebtStatusFilter = '' | 'OPEN' | 'PARTIAL' | 'PAID' | 'WRITTEN_OFF';
-
-const STATUS_FILTERS: Array<{ value: DebtStatusFilter; label: string }> = [
-  { value: '', label: 'Barchasi' },
-  { value: 'OPEN', label: 'Ochiq' },
-  { value: 'PARTIAL', label: 'Qisman' },
-  { value: 'PAID', label: 'Yopilgan' },
-  { value: 'WRITTEN_OFF', label: "Yo'qotilgan" },
-];
+type DebtStatusFilter = (typeof DEBT_STATUS_FILTERS)[number]['value'];
 
 /**
  * Qarzlar — the debt list and the repay loop.
@@ -35,6 +29,7 @@ export function DebtsPage() {
   const [search, setSearch] = useState('');
   const [selectedDebtId, setSelectedDebtId] = useState<string | null>(null);
   const [repayVersion, setRepayVersion] = useState(0);
+  const [writeOffTarget, setWriteOffTarget] = useState<DebtWriteOffTarget | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['debts', status],
@@ -52,7 +47,7 @@ export function DebtsPage() {
 
   const selectedSummary = items.find((item) => item.id === selectedDebtId) ?? null;
 
-  const { data: detail } = useQuery({
+  const { data: detail, refetch: refetchDetail } = useQuery({
     queryKey: ['debts', 'detail', selectedDebtId],
     queryFn: () => debtsApi.getById(selectedDebtId as string),
     enabled: !!selectedDebtId,
@@ -65,6 +60,8 @@ export function DebtsPage() {
       debtsApi.repay(selectedDebtId as string, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['debts'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
+      void refetchDetail();
       toast.success("To'lov qabul qilindi");
       // Force the panel to remount with a clean amount/note — the same debt
       // usually stays selected (a partial repayment doesn't close it).
@@ -73,6 +70,7 @@ export function DebtsPage() {
     onError: (err: Error) => {
       // The balance may have moved (another till repaid it): refetch the list and the panel's detail.
       queryClient.invalidateQueries({ queryKey: ['debts'] });
+      void refetchDetail();
       toast.error(err.message || "Qarz to'lovini saqlab bo'lmadi");
     },
   });
@@ -91,7 +89,7 @@ export function DebtsPage() {
       title="Qarzlar"
       status={
         <>
-          {STATUS_FILTERS.map((filter) => (
+          {DEBT_STATUS_FILTERS.map((filter) => (
             <Button
               key={filter.value || '__all__'}
               size="sm"
@@ -114,6 +112,9 @@ export function DebtsPage() {
               reprinting={reprintMutation.isPending}
               onRepay={(body) => repayMutation.mutate(body)}
               onReprint={(orderId) => reprintMutation.mutate(orderId)}
+              onWriteOff={() =>
+                setWriteOffTarget({ id: panelDebt.id, debtorName: panelDebt.debtorName, remainingAmount: panelDebt.remainingAmount })
+              }
             />
           ) : (
             <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">
@@ -127,6 +128,15 @@ export function DebtsPage() {
         )
       }
     >
+      <DebtWriteOffDialog
+        target={writeOffTarget}
+        onClose={() => setWriteOffTarget(null)}
+        onDone={() => {
+          // The panel's balance, status and notices come from the detail: reload it, and start the keypad clean.
+          void refetchDetail();
+          setRepayVersion((v) => v + 1);
+        }}
+      />
       <DebtList
         items={filteredItems}
         search={search}

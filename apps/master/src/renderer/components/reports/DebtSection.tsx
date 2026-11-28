@@ -77,7 +77,12 @@ export function DebtSection({ report }: { report: DailyReport }) {
     {
       key: 'status',
       header: 'Holat',
-      cell: (row) => <ReportStatusBadge status={row.status} />,
+      cell: (row) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <ReportStatusBadge status={row.status} />
+          {Number(row.writtenOffAmount) !== 0 ? <RowSub>{formatMoney(row.writtenOffAmount)}</RowSub> : null}
+        </div>
+      ),
     },
   ];
 

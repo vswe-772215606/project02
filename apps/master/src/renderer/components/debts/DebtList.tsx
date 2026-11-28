@@ -1,16 +1,10 @@
-import { Chip, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
+import { Chip, Row, RowHeader, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { Input } from '@/components/ui/input';
+import { debtStatusChip } from '@/lib/debt-view';
 import { formatDate, formatMoney } from '@/lib/format';
 import type { DebtListItem } from '@/api/debts';
 
-const COLUMNS = '1fr 120px 140px';
-
-const STATUS_CHIP: Record<DebtListItem['status'], { tone: ChipTone; label: string }> = {
-  OPEN: { tone: 'owed', label: 'Ochiq' },
-  PARTIAL: { tone: 'live', label: 'Qisman' },
-  PAID: { tone: 'settled', label: 'Yopilgan' },
-  WRITTEN_OFF: { tone: 'owed', label: "Yo'qotilgan" },
-};
+const COLUMNS = '1fr 170px 140px';
 
 /**
  * The debt list.
@@ -55,7 +49,7 @@ export function DebtList({
         </div>
       ) : (
         items.map((item) => {
-          const chip = STATUS_CHIP[item.status];
+          const chip = debtStatusChip(item);
           return (
             <Row
               key={item.id}
@@ -70,8 +64,9 @@ export function DebtList({
                   {item.debtorPhone ? ` · ${item.debtorPhone}` : ''}
                 </RowSub>
               </span>
-              <span>
+              <span className="min-w-0">
                 <Chip tone={chip.tone}>{chip.label}</Chip>
+                {chip.note ? <RowSub>{chip.note}</RowSub> : null}
               </span>
               <RowMoney>{formatMoney(item.remainingAmount)}</RowMoney>
             </Row>
