@@ -3,7 +3,7 @@ import type { DailyLedger, DayMoney } from '@/api/reports';
 import { categoryName, items } from './menu';
 import { orders } from './orders';
 import { todayStats } from './users';
-import { dayKey, errorJson, hoursAgo, json, pseudoRange, splitPath, sum, type RouteHandler } from './util';
+import { dayKey, errorJson, hoursAgo, json, pseudoRange, splitPath, sum, tradingDayAt, type RouteHandler } from './util';
 
 function parseDayKey(key: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
@@ -117,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'counted' | 'reversedExpenseId'>;
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod' | 'operating' | 'isAvans' | 'counted' | 'reversedExpenseId' | 'kind' | 'folded'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -149,7 +149,7 @@ const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
 // Kassa and cashOut do not change. The same rows are the ledger's `lines.writeOffs` and the panel's `writeOffs`.
 const writeOffs: FinanceDaily['writeOffs'] = [
   { kind: 'AVANS', id: 'x-3', name: 'Kuryerga avans', reason: 'Qaytarmadi', amount: '60000', writtenOffAt: hoursAgo(1), writtenOffByName: 'Kamola Rashidova' },
-  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: hoursAgo(5), writtenOffByName: 'Kamola Rashidova' },
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '110000', writtenOffAmount: '150000', writtenOffAt: tradingDayAt(5, 30), writtenOffByName: 'Kamola Rashidova' },
 ];
 const writeOffLoss = sum(writeOffs.map((w) => w.amount));
 const debtWriteOffsToday = sum(writeOffs.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
@@ -565,6 +565,9 @@ function buildFinanceDaily(date: string): FinanceDaily {
       isAvans: e.repayable,
       // The server's share of the Avans block: the open avans counts in full (the only avans here, given today, not undone).
       counted: e.repayable ? e.amount : null,
+      // The server's row kind: x-15 was undone the same day and its undo row x-15r is folded into it.
+      kind: e.id === 'x-15' || e.id === 'x-15r' ? ('CANCELLED_SAME_DAY' as const) : ('ACTIVE' as const),
+      folded: e.id === 'x-15r',
     })),
     avansTotal: String(pendingRepayable), // the one open avans (x-10), given today and not undone
     operatingExpensesTotal: {

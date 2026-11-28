@@ -1,6 +1,6 @@
 import type { DebtDetail, DebtListItem } from '@/api/debts';
 import { orders } from './orders';
-import { daysAgo, errorJson, hoursAgo, json, splitPath, type RouteHandler } from './util';
+import { daysAgo, errorJson, hoursAgo, json, splitPath, tradingDayAt, type RouteHandler } from './util';
 
 type Repayment = DebtDetail['repayments'][number];
 type OrderRef = DebtDetail['order'];
@@ -98,8 +98,8 @@ const SEEDS: Seed[] = [
     // zarar hozir 110 000, the same story as Hisobot's NASIYA row and Kunlik moliya's Xarajat row (lossNow 110 000).
     id: 'debt-karim', orderId: 'ord-hist-karim', debtorName: 'Karim aka', debtorPhone: '+998 91 456 78 90', note: null,
     originalAmount: 150000, repaidAmount: 40000, openedAt: daysAgo(9, 20, 0), closedAt: null, status: 'WRITTEN_OFF',
-    writtenOffAt: hoursAgo(5), writtenOffAmount: 150000, writtenOffReason: 'Shahardan ketgan', writtenOffByName: 'Kamola Rashidova',
-    repayments: [{ id: 'rp-6', amount: '40000', method: 'CASH', paidAt: hoursAgo(1), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
+    writtenOffAt: tradingDayAt(5, 30), writtenOffAmount: 150000, writtenOffReason: 'Shahardan ketgan', writtenOffByName: 'Kamola Rashidova',
+    repayments: [{ id: 'rp-6', amount: '40000', method: 'CASH', paidAt: tradingDayAt(6, 0), note: null, receivedById: 'u-admin', receivedByName: 'Kamola Rashidova' }],
     order: { id: 'ord-hist-karim', orderNumber: 'K20F17', closedAt: daysAgo(9, 20, 0), totalSnapshot: '150000', waiterName: 'Botir Nazarov', tableName: 'Stol 5' },
   },
 ];

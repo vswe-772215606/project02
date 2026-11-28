@@ -79,6 +79,18 @@ describe('debtLedgerRow', () => {
     expect(row.totalRepaid.plus(row.writtenOff).toNumber()).toBe(100000);
   });
 
+  // Written off at 11:00, 40 000 paid at 12:00 the same day: the day's end figure (100 000 - 40 000 = 60 000) equals the loss
+  // now (the debt still owes 60 000). The write-off day's row sends lossNow anyway because a payment reduced it.
+  it("the write-off day sends lossNow when a same-day payment reduced it, also when it equals the day's end figure", () => {
+    const { start, end } = day('2026-10-10');
+    const row = debtLedgerRow({ ...karim, remainingAmount: d(60000), repayments: [{ amount: d(40000), paidAt: at('2026-10-10T12:00') }] }, start, end);
+    expect(row.writtenOff.toNumber()).toBe(60000);
+    expect(lossNow(row)).toBe(60000);
+    // The next day it is no longer the write-off day.
+    const next = day('2026-10-11');
+    expect(lossNow(debtLedgerRow({ ...karim, remainingAmount: d(60000), repayments: [{ amount: d(40000), paidAt: at('2026-10-10T12:00') }] }, next.start, next.end))).toBeNull();
+  });
+
   it('a debt never written off: 45 000 with 5 000 paid is PARTIAL with 40 000 left', () => {
     const { start, end } = day('2026-10-05');
     const row = debtLedgerRow(

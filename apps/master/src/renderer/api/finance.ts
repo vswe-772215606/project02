@@ -157,6 +157,10 @@ export type FinanceDaily = {
     isAvans: boolean;
     /** An avans row's share of the Avans block (what it counts: full, or 0 when undone the same day / an undo row); null for any other row. */
     counted: string | null;
+    /** What the server says the row is; the screen only maps it to words. */
+    kind: 'ACTIVE' | 'CANCELLED_SAME_DAY' | 'UNDONE_LATER' | 'EARLIER_DAY_UNDO';
+    /** The undo row of a row given the same day: folded into that row, not listed. */
+    folded: boolean;
   }>;
   /** The Avans block's total, each avans at what it counts (0 when undone the same day). */
   avansTotal: string;

@@ -91,7 +91,9 @@ export function debtLedgerSubLines(row: {
 }): string[] {
   if (row.status !== 'WRITTEN_OFF') return [];
   const lines = [`hisobdan chiqarilgan: ${formatMoney(row.writtenOffAtWriteOff ?? row.writtenOffAmount)} so'm`];
-  if (row.writtenOffAtWriteOff !== undefined) lines.push(`kun oxirida: ${formatMoney(row.writtenOffAmount)} so'm`);
+  // `kun oxirida` is the day-end figure; on the write-off day, when the loss now is the same figure, `zarar hozir` says it.
+  const sameAsLoss = row.lossNow !== undefined && Number(row.lossNow) === Number(row.writtenOffAmount);
+  if (row.writtenOffAtWriteOff !== undefined && !sameAsLoss) lines.push(`kun oxirida: ${formatMoney(row.writtenOffAmount)} so'm`);
   const loss = lossNowLine(row.lossNow);
   if (loss) lines.push(loss);
   return lines;

@@ -212,6 +212,21 @@ export function ordersTotals(report: DailyReport): { gross: string; discount: st
 }
 
 /**
+ * The seven figures of the Buyurtmalar ro'yxati totals strip, in the strip's order. Each is a column of the table (the
+ * same label as the strip's), except Chegirma, which is folded under Ovqat jami as a labelled sub-line so the table
+ * fits its panel: the closed rows of each key add up to the strip's figure of the same name.
+ */
+export const ORDERS_FIGURES = [
+  { key: 'gross', label: 'Ovqat jami' },
+  { key: 'discount', label: 'Chegirma', foldedUnder: 'gross' },
+  { key: 'net', label: 'Chegirmadan keyin' },
+  { key: 'service', label: 'Xizmat haqi' },
+  { key: 'cash', label: 'Naqd' },
+  { key: 'card', label: 'Karta' },
+  { key: 'debt', label: 'Nasiya' },
+] as const satisfies ReadonlyArray<{ key: keyof ReturnType<typeof ordersTotals>; label: string; foldedUnder?: string }>;
+
+/**
  * One money cell of a Buyurtmalar ro'yxati row. A cancelled bill is not money (the totals under the table count closed
  * bills only), so every money cell of it is a dash; a closed bill shows its figure.
  */
