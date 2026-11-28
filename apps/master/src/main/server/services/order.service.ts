@@ -13,7 +13,7 @@ import { orderLineRepo } from '../repositories/orderLine.repo';
 import { orderRepo } from '../repositories/order.repo';
 import { paymentRepo } from '../repositories/payment.repo';
 import { tableRepo } from '../repositories/table.repo';
-import { localDayRange } from '../lib/time';
+import { tradingDayRangeAt } from '../lib/time';
 import { STALE_DRAFT_REASON } from '../lib/stale-draft';
 import { auditService } from './audit.service';
 import { billingService } from './billing.service';
@@ -196,13 +196,13 @@ export const orderService = {
       // `date=1999-01-01` and `date=today` gave byte-identical results. The
       // Buyurtmalar history tab is that request, so it was labelled as a day
       // and was in fact unbounded, unpaginated history.
-      const { start, end } = localDayRange(input.date);
+      const { start, end } = tradingDayRangeAt(input.date);
       orders = await orderRepo.listByStatusAndDateRange(input.status, start, end);
     } else if (input.status) {
       orders = await orderRepo.listByStatus(input.status);
     } else if (input.date) {
       // Bucket by Tashkent calendar day, regardless of server TZ.
-      const { start, end } = localDayRange(input.date);
+      const { start, end } = tradingDayRangeAt(input.date);
       orders = await orderRepo.listByDateRange(start, end);
     } else {
       orders = await orderRepo.listActive();

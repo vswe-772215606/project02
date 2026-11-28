@@ -19,7 +19,7 @@ describe('harness', () => {
     const { id, closed } = await sale(w, w.w1, [[w.items.osh, 1]], { payments: [{ method: 'CASH', amount: 45000 }] });
     expect(closed.status).toBe('CLOSED');
     expect(printer.billFor(id).umumiy).toBe(45000);
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const report = await w.owner.get(`/api/reports/daily?date=${day}`);
     expect(n(report.ledger.sales.netSales)).toBe(45000);
     expect(n(report.ledger.pnl.cogs)).toBe(25000);

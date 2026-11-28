@@ -87,7 +87,7 @@ describe('Waiter pay and line edits', () => {
   it('control: Xodimlar maoshi adds up each waiter\'s Xizmat haqi', async () => {
     await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 55000 }] });
     await sale(w, w.w2, [[w.items.osh, 1], [w.items.xizmat, 4]], { payments: [{ method: 'CARD', amount: 65000 }] });
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const m = await w.admin.get(`/api/finance/service-charge?from=${day}&to=${day}`);
     const byName = Object.fromEntries(m.waiters.map((r: any) => [r.waiterName, n(r.total)]));
     expect(byName).toEqual({ Aziz: 10000, Bekzod: 20000 });
@@ -101,14 +101,14 @@ describe('Waiter pay and line edits', () => {
 
 describe('Who sees profit (D18, D22)', () => {
   it('[D22] ADMIN opens the whole Hisobot: kunlik, oylik and umumiy', async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const paths = [`/api/reports/daily?date=${day}`, `/api/reports/monthly?month=${day.slice(0, 7)}`, `/api/reports/summary?from=${day}&to=${day}`];
     const statuses = await Promise.all(paths.map(async (p) => (await w.admin.call('GET', p)).status));
     expect(statuses).toEqual([200, 200, 200]);
   });
 
   it('control: a waiter opens neither Hisobot nor Kunlik moliya', async () => {
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const statuses = [
       (await w.w1.call('GET', `/api/reports/daily?date=${day}`)).status,
       (await w.w1.call('GET', `/api/finance/daily?date=${day}`)).status,
@@ -120,7 +120,7 @@ describe('Who sees profit (D18, D22)', () => {
   // so this pins the same agreement through the figures that exist today: pnl.profit and results.salesBasedProfit.
   it('[D18] ADMIN receives the same Foyda the owner sees, and its terms', async () => {
     await sale(w, w.w1, [[w.items.osh, 2]], { payments: [{ method: 'CASH', amount: 90000 }] });
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const admin = await w.admin.get(`/api/finance/daily?date=${day}`);
     const owner = await w.owner.get(`/api/reports/daily?date=${day}`);
     expect({

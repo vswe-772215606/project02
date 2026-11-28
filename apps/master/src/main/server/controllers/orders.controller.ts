@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { orderService } from '../services/order.service';
 import { localDaySchema } from '../lib/local-day';
 import { somAmountOrZero } from '../lib/money-input';
-import { parseLocalDay } from '../lib/time';
+import { tradingDayStart } from '../lib/time';
 
 const createSchema = z.object({
   orderType: z.enum(['DINE_IN', 'TAKEAWAY']),
@@ -89,7 +89,7 @@ export const ordersController = {
         requestingUser: requester(req),
         status: query.status,
         mine: query.mine === 'true',
-        date: query.date ? parseLocalDay(query.date) : undefined,
+        date: query.date ? tradingDayStart(query.date) : undefined,
       });
       res.json(orders);
     } catch (error) {

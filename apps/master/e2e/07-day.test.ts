@@ -128,8 +128,8 @@ describe('Reports on the till (area 6)', () => {
 
 describe("Owner's Telegram (area 7)", () => {
   it('[issue 13] /bugun "Kassaga kelgan pul" lines add up to "Jami kelgan"', async () => {
-    const report = await env.svc.reports.daily(env.svc.time.parseLocalDay(D));
-    const msg: string = env.svc.telegram.formatReportMessage(env.svc.time.parseLocalDay(D), report);
+    const report = await env.svc.reports.daily(env.svc.time.tradingDayStart(D));
+    const msg: string = env.svc.telegram.formatReportMessage(env.svc.time.tradingDayStart(D), report);
     const block = msg.split('Kassaga kelgan pul')[1]!.split('Jami kelgan')[0]!;
     const listed = [...block.matchAll(/<b>([^<]+)<\/b> so'm/g)].map((m) => money(m[1]!));
     const total = pick(msg, '📥 Jami kelgan');
@@ -137,13 +137,13 @@ describe("Owner's Telegram (area 7)", () => {
   });
 
   it('[issue 9] /hafta "Sotuv" is the same Sof sotuv as /bugun', async () => {
-    const report = await env.svc.reports.daily(env.svc.time.parseLocalDay(D));
-    const msg: string = env.svc.telegram.formatWeekSummary([{ date: env.svc.time.parseLocalDay(D), report }]);
+    const report = await env.svc.reports.daily(env.svc.time.tradingDayStart(D));
+    const msg: string = env.svc.telegram.formatWeekSummary([{ date: env.svc.time.tradingDayStart(D), report }]);
     expect(pick(msg, 'Sotuv'), `/hafta Sotuv vs Sof sotuv ${TRUTH.netSales} (Xizmat haqi ${TRUTH.service})`).toBe(TRUTH.netSales);
   });
 
   it('[issue 12] /oylik shows the terms of "Sof foyda" so the owner can check it', async () => {
-    const month = await env.svc.reports.monthly(env.svc.time.parseLocalDay(D));
+    const month = await env.svc.reports.monthly(env.svc.time.tradingDayStart(D));
     const msg: string = env.svc.telegram.formatMonthlyMessage(month);
     expect(msg).toMatch(/Tan narxi/);
   });

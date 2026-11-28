@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { debtService } from '../services/debt.service';
 import { localDaySchema } from '../lib/local-day';
 import { somAmount } from '../lib/money-input';
-import { parseLocalDay } from '../lib/time';
+import { tradingDayStart } from '../lib/time';
 
 const debtListQuery = z.object({
   status: z.nativeEnum(DebtStatus).optional(),
@@ -28,7 +28,7 @@ export const debtController = {
       const query = debtListQuery.parse(req.query);
       res.json(await debtService.list({
         status: query.status,
-        date: query.date ? parseLocalDay(query.date) : undefined,
+        date: query.date ? tradingDayStart(query.date) : undefined,
       }));
     } catch (error) {
       next(error);

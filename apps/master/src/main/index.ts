@@ -38,6 +38,7 @@ import { APP_IDENTITY } from './app-identity';
 import { bootstrapPackagedWindowsSqlite } from './sqlite-bootstrap';
 import { saveFinancePdf } from './print-pdf';
 import { generateDailyReportPdf } from './pdf-report';
+import { tradingDayStart } from './server/lib/time';
 import {
   createFileLogger,
   createStartupLogger,
@@ -381,6 +382,14 @@ if (singleInstanceLockAcquired) {
     if (!payload?.date || !/^\d{4}-\d{2}-\d{2}$/.test(payload.date)) {
       return { saved: false, error: 'invalid-date' as const };
     }
+    // The key names a trading day: the report covers 05:00 to 05:00 Tashkent.
+    // A well-formed key that is no real day ("2026-02-30") is an invalid date.
+    let date: Date;
+    try {
+      date = tradingDayStart(payload.date);
+    } catch {
+      return { saved: false, error: 'invalid-date' as const };
+    }
     const { dialog } = await import('electron');
     const { homedir } = await import('os');
     const { join } = await import('path');
@@ -394,10 +403,6 @@ if (singleInstanceLockAcquired) {
       return { saved: false, canceled: true as const };
     }
     try {
-      // Parse YYYY-MM-DD as local-time midnight so the day boundaries match
-      // what the renderer/reports service expect for daily aggregations.
-      const [y, m, d] = payload.date.split('-').map(Number);
-      const date = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, 0, 0, 0, 0);
       runtimeLogger.info(`[pdf-report] start date=${payload.date} out=${result.filePath}`);
       await generateDailyReportPdf({ date, outputPath: result.filePath });
       const { statSync } = await import('fs');

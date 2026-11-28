@@ -1,6 +1,6 @@
 import { PaymentMethod, Prisma } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
-import { localDayRange } from '../lib/time';
+import { tradingDayRangeAt } from '../lib/time';
 
 type Tx = Prisma.TransactionClient;
 
@@ -48,7 +48,7 @@ export const paymentRepo = {
   },
 
   async aggregateByMethodForDate(date: Date, tx?: Tx) {
-    const { start, end } = localDayRange(date);
+    const { start, end } = tradingDayRangeAt(date);
     const rows = await (tx ?? getPrisma()).payment.groupBy({
       by: ['method'],
       where: {

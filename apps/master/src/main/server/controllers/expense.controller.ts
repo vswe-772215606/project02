@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { expenseService } from '../services/expense.service';
 import { localDaySchema } from '../lib/local-day';
 import { somAmount } from '../lib/money-input';
-import { localDayRangeFor, parseLocalDay } from '../lib/time';
+import { tradingDayRange, tradingDayStart } from '../lib/time';
 
 const createExpenseSchema = z.object({
   categoryId: z.string().min(1).optional(),
@@ -54,7 +54,7 @@ export const expenseController = {
   async list(req: Request, res: Response, next: NextFunction) {
     try {
       const { date } = listExpensesQuery.parse(req.query);
-      res.json(await expenseService.listByDate(parseLocalDay(date)));
+      res.json(await expenseService.listByDate(tradingDayStart(date)));
     } catch (error) {
       next(error);
     }
@@ -69,8 +69,8 @@ export const expenseController = {
           repayable: q.repayable ? q.repayable === 'true' : undefined,
           openRepayable: q.openRepayable === 'true',
           // search range is half-open: [from-day-start, to-day-end-exclusive)
-          from: q.from ? parseLocalDay(q.from) : undefined,
-          to: q.to ? localDayRangeFor(q.to).end : undefined,
+          from: q.from ? tradingDayStart(q.from) : undefined,
+          to: q.to ? tradingDayRange(q.to).end : undefined,
           limit: q.limit,
         }),
       });

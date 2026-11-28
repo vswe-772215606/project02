@@ -130,7 +130,7 @@ describe('Stock and food cost', () => {
 
   it('[issue 4] selling a dish with no tan narx books its food cost, not a 100% margin', async () => {
     await sale(w, w.w1, [[w.items.salat, 2]], { payments: [{ method: 'CASH', amount: 40000 }] });
-    const ledger = await env.svc.reports.dailyLedger(env.svc.time.localDayKey());
+    const ledger = await env.svc.reports.dailyLedger(env.svc.time.tradingDayOf());
     const row = ledger.lines.mealSales.find((r: any) => r.menuItemId === w.items.salat)!;
     expect(n(row.cogs), `Achichuk sold for ${row.grossRevenue}; food cost booked ${row.cogs}; margin counted ${row.profit}`).toBeGreaterThan(0);
   });
@@ -217,8 +217,7 @@ describe('Cleanup cancels are not cancelled orders (D27)', () => {
     ];
     setClock(new Date(Date.now() + 13 * 60 * 60 * 1000));
     await w.relogin();
-    // P2 replaces this with env.svc.time.tradingDayOf() (Assumes; Task 16 Step 5).
-    const day = env.svc.time.localDayKey();
+    const day = env.svc.time.tradingDayOf();
     const counts = async () => ({
       waiter: (await w.w2.get(`/api/me/today-stats?date=${day}`)).ordersCanceled,
       dayReport: (await env.svc.reports.dailyLedger(day)).sales.canceledCount,
