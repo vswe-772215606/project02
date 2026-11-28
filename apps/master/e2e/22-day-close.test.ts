@@ -435,7 +435,8 @@ describe('A clock that went backwards', () => {
     expect({ status: back.status, code: back.body.error?.code, message: back.body.error?.message, saved: (await env.prisma.dayClose.count()) - before })
       .toEqual({
         status: 409, code: 'DAY_CLOSE_CLOCK', saved: 0,
-        message: "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring.",
+        // K9: it says until when (the latest close is the 12:00 one above).
+        message: "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring. Oxirgi yopilish vaqti: 04.10 12:00. Kompyuter vaqti undan oldin.",
       });
 
     setClock(at('2026-10-05T20:00'));
@@ -675,5 +676,26 @@ describe('A forgotten expense entered for a day counted in the morning', () => {
     const r = await w.admin.call('POST', `/api/expenses/${id}/reverse`, { note: 'Xato', correction: true });
     expect(r.status).toBe(200);
     expect(await both()).toEqual(start);
+  });
+});
+
+// K9: the till's clock ran 5 hours ahead while an expense was undone, then was set right. The undo
+// row's createdAt (15:00) lies after every close made at the real time, and its moment (10:05, the
+// original's) lies inside the open window. The ledger read already holds it: it must not make every
+// close answer DAY_CLOSE_STALE until real time passes 15:00.
+describe('A clock that ran ahead and was set right', () => {
+  it('[K9] a row created under the wrong clock does not make every close stale', async () => {
+    setClock(at('2026-10-15T10:05'));
+    await w.relogin();
+    const x = (await w.admin.post('/api/expenses', { amount: 1000, reason: 'Soat oldinda', paymentMethod: 'CASH' })).id;
+    setClock(at('2026-10-15T15:05'));
+    await w.relogin();
+    expect((await w.admin.call('POST', `/api/expenses/${x}/reverse`, { note: 'Xato' })).status).toBe(200);
+
+    setClock(at('2026-10-15T11:00'));
+    await w.relogin();
+    const p = await preview();
+    const first = await close({ counted: n(p.expected), carryOver: 0, expectedSeen: n(p.expected) });
+    expect([first.status, first.body.error?.code ?? null, first.body.close?.day]).toEqual([201, null, '2026-10-15']);
   });
 });

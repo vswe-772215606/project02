@@ -13,6 +13,7 @@
 import { Prisma } from '@prisma/client';
 import { closeDayFor, closeFigures, closeInputError } from '../lib/day-close';
 import { Errors } from '../lib/errors';
+import { formatDayMonthTimeUZ } from '../lib/format';
 import { getPrisma } from '../lib/prisma';
 import { shiftTradingDay, tradingDayOf, tradingDayRange } from '../lib/time';
 import { auditRepo } from '../repositories/audit.repo';
@@ -119,7 +120,9 @@ export const dayCloseService = {
     if (previous?.day === day) throw Errors.DayAlreadyClosed();
     // A clock set back after the last count would date this one before it: its window would end
     // before it starts and every later close would chain from a wrong moment. Nothing is written.
-    if (previous && (closedAt.getTime() <= previous.closedAt.getTime() || day < previous.day)) throw Errors.DayCloseClock();
+    if (previous && (closedAt.getTime() <= previous.closedAt.getTime() || day < previous.day)) {
+      throw Errors.DayCloseClock(formatDayMonthTimeUZ(previous.closedAt));
+    }
     const firstClose = !previous;
     const error = closeInputError({ counted: input.counted, carryOver: input.carryOver, opening: input.opening, firstClose });
     if (error) throw Errors.Validation(error);
@@ -158,7 +161,13 @@ export const dayCloseService = {
         // already in flight at the stamp was waited for by the ledger read; its own `createdAt`,
         // set inside its transaction, can at worst give a false alarm, never a missed row.
         // The row is not in the ledger read above, so the new Kutilgan is not known here.
-        if ((await expenseRepo.countBackDated({ windowStart, closedAt }, tx)) > 0) throw Errors.DayCloseStale();
+        // Bounded to rows created within a minute of the stamp: a row whose createdAt lies further
+        // ahead was written under a clock that ran ahead and has since been set right; it was already
+        // committed, so the ledger read above holds it, and counting it would refuse every close
+        // until real time passed it (K9).
+        if ((await expenseRepo.countBackDated({ windowStart, closedAt, createdBefore: new Date(closedAt.getTime() + 60_000) }, tx)) > 0) {
+          throw Errors.DayCloseStale();
+        }
         // The constraints back the check: a second close that read the same
         // `previous` fails on the unique previousCloseId; two first closes fail on the unique day.
         const row = await dayCloseRepo.create({

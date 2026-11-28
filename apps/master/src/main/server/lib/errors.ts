@@ -87,6 +87,12 @@ export const Errors = {
       : new AppError('DAY_CLOSE_STALE', 409, `Kassa o'zgardi: Kutilgan endi ${formatUZS(expected)}. Qayta tekshiring.`, { expected }),
   DayCloseNotLatest: () =>
     new AppError('DAY_CLOSE_NOT_LATEST', 409, 'Faqat oxirgi yopishni tuzatish mumkin'),
-  DayCloseClock: () =>
-    new AppError('DAY_CLOSE_CLOCK', 409, "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring."),
+  /** `lastClosedAt`: the latest close's moment, "30.11 23:10" (Tashkent), so the admin sees until when. */
+  DayCloseClock: (lastClosedAt?: string) =>
+    new AppError(
+      'DAY_CLOSE_CLOCK',
+      409,
+      "Kompyuter vaqti noto'g'ri: oxirgi yopilishdan oldingi vaqt ko'rsatilmoqda. Sana va vaqtni tekshiring."
+        + (lastClosedAt ? ` Oxirgi yopilish vaqti: ${lastClosedAt}. Kompyuter vaqti undan oldin.` : ''),
+    ),
 };
