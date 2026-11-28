@@ -304,6 +304,7 @@ export const orderService = {
         // price, so the bill charges what the menu says now (money rules §4, 35).
         const candidates = await tx.orderLine.findMany({
           where: { orderId: input.orderId, menuItemId: input.menuItemId, isCanceled: false, comboGroupId: null },
+          orderBy: { createdAt: 'asc' },
         });
         const existingMergeable = candidates.find((line) => line.unitPriceSnapshot.equals(item.price)) ?? null;
 

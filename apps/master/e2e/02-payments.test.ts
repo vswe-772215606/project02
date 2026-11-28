@@ -213,6 +213,48 @@ describe('A bill that changes while it closes', () => {
     }).toEqual({ confirm: 200, add: 409, addMessage: 'Bu hisob allaqachon yopilgan', liveLines: 1, charged: 8000, portionsTaken: 1 });
   });
 
+  it('[PRD 14 §2] a set added as the bill closes never lands on the closed bill', async () => {
+    const combo = await w.admin.post('/api/menu/combos', {
+      name: 'Somsa to\'plami',
+      components: [{ menuItemId: w.items.somsa, quantity: 2 }],
+    });
+    const before = (await itemState(env, w.items.somsa)).stock!;
+    const id = await sentOrder([[w.items.somsa, 1]]); // 8 000
+    const { menuRepo } = await import('../src/main/server/repositories/menu.repo');
+    const original = menuRepo.findComboById.bind(menuRepo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atGate = new Promise<void>((resolve) => { reached = resolve; });
+    let held = false;
+    // The add passes its status check, then waits here — outside any transaction — while the bill closes.
+    const spy = vi.spyOn(menuRepo, 'findComboById').mockImplementation(async (comboId: string, tx?: any) => {
+      if (!held && !tx && comboId === combo.id) { held = true; reached(); await gate; }
+      return original(comboId, tx);
+    });
+    let add;
+    let confirm;
+    try {
+      const adding = w.w1.call('POST', `/api/orders/${id}/combos`, { comboId: combo.id });
+      await atGate;
+      confirm = await w.admin.call('POST', `/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 8000 }] });
+      release();
+      add = await adding;
+    } finally {
+      spy.mockRestore();
+    }
+    const o = await env.prisma.order.findUniqueOrThrow({ where: { id }, include: { lines: true } });
+    const live = o.lines.filter((l) => !l.isCanceled);
+    expect({
+      confirm: confirm.status,
+      add: add.status,
+      addMessage: add.body?.error?.message,
+      liveLines: live.length,
+      charged: Number(o.totalSnapshot),
+      portionsTaken: before - (await itemState(env, w.items.somsa)).stock!,
+    }).toEqual({ confirm: 200, add: 409, addMessage: 'Bu hisob allaqachon yopilgan', liveLines: 1, charged: 8000, portionsTaken: 1 });
+  });
+
   it('[PRD 14 §2] removing the same line twice at once returns its portions once', async () => {
     const id = await sentOrder([[w.items.somsa, 3]]);
     const line = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id } });

@@ -376,6 +376,37 @@ describe('Day 2', () => {
     });
   });
 
+  it('[D13] two stations undoing the same past-day expense as a correction: one succeeds, one is refused, one reversal and one DAY_CORRECTED row', async () => {
+    const booked = await w.admin.call('POST', '/api/expenses', { amount: 70000, reason: 'Poyga (kecha)', occurredAt: at(`${D1}T12:30`).toISOString(), correction: true });
+    expect(booked.status).toBe(201);
+    const id = booked.body.id as string;
+    const correctionsBefore = await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } });
+    const { expenseRepo } = await import('../src/main/server/repositories/expense.repo');
+    const original = expenseRepo.findById.bind(expenseRepo);
+    // Both requests read the expense as active (outside any transaction) before either writes.
+    let readers = 0;
+    let open!: () => void;
+    const bothRead = new Promise<void>((resolve) => { open = resolve; });
+    const spy = vi.spyOn(expenseRepo, 'findById').mockImplementation(async (rowId: string, tx?: any) => {
+      const row = await original(rowId, tx);
+      if (!tx && rowId === id && readers < 2) { readers += 1; if (readers === 2) open(); await bothRead; }
+      return row;
+    });
+    let answers;
+    try {
+      const undo = () => w.admin.call('POST', `/api/expenses/${id}/reverse`, { note: 'Ikki marta yozildi', correction: true });
+      answers = await Promise.all([undo(), undo()]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect({
+      outcomes: answers.map((a) => (a.status < 300 ? 'ok' : `${a.status} ${a.body?.error?.code}`)).sort(),
+      reversals: await env.prisma.expense.count({ where: { reversedExpenseId: id, status: 'REVERSAL' } }),
+      originalStatus: (await env.prisma.expense.findUniqueOrThrow({ where: { id } })).status,
+      correctionRows: (await env.prisma.auditLog.count({ where: { action: 'DAY_CORRECTED' } })) - correctionsBefore,
+    }).toEqual({ outcomes: ['409 EXPENSE_ALREADY_REVERSED', 'ok'], reversals: 1, originalStatus: 'REVERSED', correctionRows: 1 });
+  });
+
   it("[issue 18] writing off yesterday's avans books the loss today, not on the day it was given", async () => {
     const avans = (await w.admin.get(`/api/expenses?date=${D1}`)).items.find((e: any) => e.reason === 'Oshpazga avans');
     const d1Before = await ledger(D1);

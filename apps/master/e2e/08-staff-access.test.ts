@@ -84,6 +84,51 @@ describe('Waiter pay and line edits', () => {
     });
   });
 
+  const LINE_ROWS = ['ORDER_LINE_ADDED', 'ORDER_LINE_CHANGED', 'ORDER_LINE_REMOVED'] as any;
+  const lineRows = async (id: string) =>
+    (await env.prisma.auditLog.findMany({ where: { entityId: id, action: { in: LINE_ROWS } } })).map((r) => {
+      const m = r.metadata as any;
+      return { action: r.action, itemName: m.itemName, quantityBefore: m.quantityBefore, quantityAfter: m.quantityAfter, amountChange: m.amountChange };
+    });
+
+  it('[D8] a repeat add that merges into a line on a sent bill writes one row: before > 0, after = the sum, so\'m change = added x price', async () => {
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1]]);
+    await sendOrder(w.w1, id);
+    await w.admin.post(`/api/orders/${id}/items`, { menuItemId: w.items.osh, quantity: 2 });
+    const lines = await env.prisma.orderLine.findMany({ where: { orderId: id, menuItemId: w.items.osh, isCanceled: false } });
+    expect({ liveLines: lines.length, quantity: lines[0]?.quantity, rows: await lineRows(id) }).toEqual({
+      liveLines: 1,
+      quantity: 3,
+      rows: [{ action: 'ORDER_LINE_ADDED', itemName: 'Osh', quantityBefore: 1, quantityAfter: 3, amountChange: 90000 }],
+    });
+  });
+
+  it('[D8] a set added to a sent bill writes ONE row for the set, at the set\'s price', async () => {
+    const combo = await w.admin.post('/api/menu/combos', {
+      name: 'Osh + Choy (audit)',
+      components: [{ menuItemId: w.items.osh, quantity: 1 }, { menuItemId: w.items.choy, quantity: 1 }],
+    });
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.somsa, 1]]);
+    await sendOrder(w.w1, id);
+    const before = await lineRows(id);
+    const r = await w.admin.call('POST', `/api/orders/${id}/combos`, { comboId: combo.id });
+    expect(r.status).toBe(201);
+    expect({ before, rows: await lineRows(id) }).toEqual({
+      before: [],
+      rows: [{ action: 'ORDER_LINE_ADDED', itemName: 'Osh + Choy (audit)', quantityBefore: 0, quantityAfter: 1, amountChange: 50000 }],
+    });
+  });
+
+  it('[D8] a quantity change and a cancel on a DRAFT write no rows', async () => {
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.somsa, 2]]);
+    const osh = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.osh } });
+    const somsa = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.somsa } });
+    const changed = await w.w1.call('PATCH', `/api/orders/${id}/lines/${osh.id}/quantity`, { quantity: 3 });
+    const canceled = await w.w1.call('POST', `/api/orders/${id}/lines/${somsa.id}/cancel`, {});
+    const status = (await env.prisma.order.findUniqueOrThrow({ where: { id } })).status;
+    expect({ changed: changed.status, canceled: canceled.status, status, rows: await lineRows(id) }).toEqual({ changed: 200, canceled: 200, status: 'DRAFT', rows: [] });
+  });
+
   it('control: Xodimlar maoshi adds up each waiter\'s Xizmat haqi', async () => {
     await sale(w, w.w1, [[w.items.osh, 1], [w.items.xizmat, 2]], { payments: [{ method: 'CASH', amount: 55000 }] });
     await sale(w, w.w2, [[w.items.osh, 1], [w.items.xizmat, 4]], { payments: [{ method: 'CARD', amount: 65000 }] });
