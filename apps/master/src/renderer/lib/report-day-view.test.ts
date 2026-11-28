@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DailyReport } from '@/api/reports';
-import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, orderMoneyText, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
+import { cashflowView, expenseCategoryRows, expenseSummaryNote, expenseSummaryRows, foydaRows, grandSummaryGroups, orderMoneyText, ORDERS_FIGURES, ordersTotals, paymentLabel, pnlTiles, rowValue } from './report-day-view';
 
 const NB = ' ';
 // The day of e2e/17-kassa-karta: Sotuv 114 000 (Osh 2 x 45 000 + Somsa 3 x 8 000), Xizmat haqi 10 000, Tan narx 62 000.
@@ -222,6 +222,31 @@ describe('ordersTotals', () => {
     const drift = { ...day, sales: { ...day.sales, serviceCharge: '7000' } } as unknown as DailyReport;
     expect(ordersTotals(drift).service).toBe('7000');
     expect(day.ordersTable.reduce((s, r) => s + Number(r.service), 0)).toBe(8000); // rows incl. cancelled; neither 7 000 nor 5 000
+  });
+});
+
+describe('ORDERS_FIGURES: the table shows every figure the strip counts', () => {
+  const day = {
+    ledger: { money: { sotuv: '95000' } },
+    sales: { grossSales: '100000', discounts: '5000', debtSales: '20000', serviceCharge: '5000' },
+    cashflow: { orderCash: '60000', orderCard: '20000' },
+    ordersTable: [
+      { status: 'CLOSED', gross: '60000', discount: '5000', net: '55000', service: '5000', cash: '60000', card: '0', debt: '0' },
+      { status: 'CANCELED', gross: '30000', discount: '0', net: '30000', service: '3000', cash: '0', card: '0', debt: '0' },
+      { status: 'CLOSED', gross: '40000', discount: '0', net: '40000', service: '0', cash: '0', card: '20000', debt: '20000' },
+    ],
+  } as unknown as DailyReport;
+
+  it('lists the strip labels in order, Xizmat haqi among them', () => {
+    expect(ORDERS_FIGURES.map((f) => f.label)).toEqual(['Ovqat jami', 'Chegirma', 'Chegirmadan keyin', 'Xizmat haqi', 'Naqd', 'Karta', 'Nasiya']);
+  });
+
+  it('per column, the sum of the closed rows is the strip figure', () => {
+    const t = ordersTotals(day);
+    const closed = day.ordersTable.filter((r) => r.status === 'CLOSED');
+    for (const f of ORDERS_FIGURES) {
+      expect(closed.reduce((s, r) => s + Number(r[f.key]), 0), f.label).toBe(Number(t[f.key]));
+    }
   });
 });
 
