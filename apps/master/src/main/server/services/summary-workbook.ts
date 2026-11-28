@@ -23,7 +23,8 @@ export type WorkbookSummary = {
     totals: { qty: number; revenue: string; cogs: string };
   };
   pnl: { expensesByCategory: Array<{ categoryName: string; amount: string }>; grossRevenue: string; discount: string };
-  cash: { expensesByCategory: Array<{ categoryName: string; amount: string }> };
+  /** The Chiqim line's breakdown; adds up to `money.chiqim.jami`. */
+  chiqimByCategory: Array<{ categoryName: string; amount: string }>;
   money: DayMoney;
 };
 
@@ -79,7 +80,7 @@ export async function buildSummaryWorkbook(report: WorkbookSummary) {
   money(kc, 'Kirim (karta)', m.kirim.karta);
   money(kc, 'Kirim', m.kirim.jami, { bold: true });
   kc.addRow([]);
-  for (const r of report.cash.expensesByCategory) money(kc, r.categoryName, r.amount);
+  for (const r of report.chiqimByCategory) money(kc, r.categoryName, r.amount);
   money(kc, 'Chiqim (naqd)', m.chiqim.naqd);
   money(kc, 'Chiqim (karta)', m.chiqim.karta);
   money(kc, 'Chiqim', m.chiqim.jami, { bold: true });

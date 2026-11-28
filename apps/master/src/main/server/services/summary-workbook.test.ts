@@ -14,7 +14,7 @@ const DAY: WorkbookSummary = {
     totals: { qty: 13, revenue: '171000', cogs: '73000' },
   },
   pnl: { expensesByCategory: [{ categoryName: 'Operatsion', amount: '40000' }], grossRevenue: '171000', discount: '6000' },
-  cash: { expensesByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }] },
+  chiqimByCategory: [{ categoryName: 'Mahsulot xaridi', amount: '80000' }, { categoryName: 'Operatsion', amount: '90000' }],
   money: {
     sotuv: '165000', xizmatHaqi: '25000', tanNarx: '73000',
     kirim: { naqd: '130000', karta: '50000', jami: '180000' },

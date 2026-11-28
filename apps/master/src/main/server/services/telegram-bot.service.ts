@@ -680,7 +680,7 @@ export const telegramBotService = {
     lines.push('<b>Kirim va chiqim</b>');
     lines.push(splitLine('Kirim', money.kirim));
     lines.push(splitLine('Chiqim', money.chiqim));
-    for (const r of report.cash.expensesByCategory) {
+    for (const r of report.chiqimByCategory) {
       lines.push(`    • ${esc(r.categoryName)}: ${formatMoney(r.amount)} so'm`);
     }
     lines.push(`  💵 Kassa: <b>${formatMoney(money.kassa)}</b> so'm (naqd)`);

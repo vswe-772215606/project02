@@ -10,7 +10,10 @@
  *   Sotuv       = food after Chegirma; never Xizmat haqi
  *   Xizmat haqi = the waiters' money, always its own line
  *   Kirim       = every so'm received, split Naqd / Karta   (jami = realCashIn)
- *   Chiqim      = every so'm paid out, split Naqd / Karta   (jami = cashOut)
+ *   Chiqim      = every so'm paid out, split Naqd / Karta   (jami = cashOut for a day; for a
+ *                 range or month the sum of its days, because a reversal gives money back only on
+ *                 its original's trading day, see lib/reversal-day, so it can differ from the
+ *                 range-widened `cash.totalOut`)
  *   Xarajat     = what reduces profit (operating expense)
  *   Kassa       = naqd Kirim − naqd Chiqim: the drawer, cash only
  *   Foyda       = Sotuv − Tan narx − Xarajat               (= profit)
