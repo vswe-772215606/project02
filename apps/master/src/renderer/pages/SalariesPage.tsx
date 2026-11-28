@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { financeApi } from '@/api/finance';
@@ -6,160 +6,106 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { Screen } from '@/components/layout/Screen';
 import { Field } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { formatMoney } from '@/lib/format';
-import { tradingDayKey } from '@/lib/trading-day';
-import { WaiterSummaryTable } from '@/components/salaries/WaiterSummaryTable';
+import { tradingMonthKey } from '@/lib/trading-day';
+import { monthLabel, shiftMonth, signedMoney, sinceNote } from '@/lib/waiter-pay-view';
+import { WaiterPayTable } from '@/components/salaries/WaiterPayTable';
+import { WaiterPayPanel } from '@/components/salaries/WaiterPayPanel';
 import { DailyMatrix } from '@/components/salaries/DailyMatrix';
 
-function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${dd}`;
-}
-
-type PresetKey = 'today' | 'this-week' | 'this-month' | 'last-month' | 'last-30';
-
-function shortcut(name: PresetKey): { from: string; to: string } {
-  // Local midnight of the trading day; the presets below count from it.
-  const today = new Date(`${tradingDayKey()}T00:00:00`);
-  switch (name) {
-    case 'today':
-      return { from: isoDate(today), to: isoDate(today) };
-    case 'this-week': {
-      // Week starts Monday (Uzbek workweek)
-      const dow = today.getDay(); // 0=Sun
-      const diff = (dow + 6) % 7; // days since Monday
-      const monday = new Date(today);
-      monday.setDate(today.getDate() - diff);
-      return { from: isoDate(monday), to: isoDate(today) };
-    }
-    case 'this-month': {
-      const start = new Date(today.getFullYear(), today.getMonth(), 1);
-      return { from: isoDate(start), to: isoDate(today) };
-    }
-    case 'last-month': {
-      const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-      const end = new Date(today.getFullYear(), today.getMonth(), 0);
-      return { from: isoDate(start), to: isoDate(end) };
-    }
-    case 'last-30': {
-      const start = new Date(today);
-      start.setDate(today.getDate() - 29);
-      return { from: isoDate(start), to: isoDate(today) };
-    }
-  }
-}
-
-const PRESETS: Array<{ key: PresetKey; label: string }> = [
-  { key: 'today', label: 'Bugun' },
-  { key: 'this-week', label: 'Shu hafta' },
-  { key: 'this-month', label: 'Shu oy' },
-  { key: 'last-month', label: "O'tgan oy" },
-  { key: 'last-30', label: 'Oxirgi 30 kun' },
-];
-
-/** Same zero-as-dash convention as the tables below. Grouping delegates to the shared formatter. */
-function fmtMoney(value: string | number): string {
-  const n = typeof value === 'string' ? Number(value) : value;
-  if (!Number.isFinite(n) || n === 0) return '—';
-  return formatMoney(n);
-}
-
 /**
- * Xodimlar maoshi — rebuilt full-width on Blocks C1.
+ * Xodimlar maoshi — each waiter's month (money rules D25).
  *
- * The per-waiter summary is the primary content now; the day-by-day matrix
- * (the page's known layout problem — see `DailyMatrix`) sits collapsed
- * beneath it instead of loading open by default.
+ * The month is the unit: Ishlagan and Berilgan for the month shown, Qoldiq for
+ * all time since the pay start. The page opens on the trading month, steps back
+ * and forward by month, and keeps only the selected waiter; the payout itself is
+ * `WaiterPayPanel`. The day-by-day matrix stays below, collapsed.
  */
 export function SalariesPage() {
   usePageTitle('Xodimlar maoshi');
-  const [range, setRange] = useState(() => shortcut('this-month'));
+  // null = the month the server calls current; the trading month until it answers.
+  const [month, setMonth] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const currentMonth = useRef(tradingMonthKey());
 
-  const { data: matrix, isLoading } = useQuery({
-    queryKey: ['finance', 'service-charge', range.from, range.to],
-    queryFn: () => financeApi.serviceChargeMatrix({ from: range.from, to: range.to }),
+  const { data, isLoading } = useQuery({
+    queryKey: ['finance', 'waiter-pay', month],
+    queryFn: () => financeApi.waiterPay(month ?? undefined),
     refetchInterval: 60_000,
   });
+  if (month === null && data) currentMonth.current = data.month;
+
+  const shown = data?.month ?? month ?? currentMonth.current;
+  const onCurrent = shown === currentMonth.current;
+
+  const { data: matrix, isLoading: matrixLoading } = useQuery({
+    queryKey: ['finance', 'service-charge', 'month', data?.month],
+    queryFn: () => financeApi.serviceChargeMatrix({ month: data?.month }),
+    enabled: !!data,
+    refetchInterval: 60_000,
+  });
+
+  const step = (delta: number) => {
+    const next = shiftMonth(shown, delta);
+    setMonth(next === currentMonth.current ? null : next);
+  };
+
+  const summary = (label: string, value: string) => (
+    <span>
+      {label}: <span className="text-[17px] font-semibold tabular-nums text-foreground">{signedMoney(Number(value))} so&apos;m</span>
+    </span>
+  );
 
   return (
     <Screen
       title="Xodimlar maoshi"
       status={
         <>
-          {PRESETS.map((p) => {
-            const preset = shortcut(p.key);
-            const active = preset.from === range.from && preset.to === range.to;
-            return (
-              <Button
-                key={p.key}
-                size="sm"
-                variant={active ? 'default' : 'secondary'}
-                onClick={() => setRange(preset)}
-              >
-                {p.label}
-              </Button>
-            );
-          })}
+          <Button size="sm" variant="secondary" aria-label="Oldingi oy" onClick={() => step(-1)}>
+            ‹
+          </Button>
+          <span className="px-2 text-[15px] font-semibold">{monthLabel(shown)}</span>
+          <Button size="sm" variant="secondary" aria-label="Keyingi oy" disabled={onCurrent} onClick={() => step(1)}>
+            ›
+          </Button>
+          <Button size="sm" variant={onCurrent ? 'default' : 'secondary'} onClick={() => setMonth(null)}>
+            Shu oy
+          </Button>
         </>
+      }
+      panel={
+        selectedId ? (
+          <WaiterPayPanel key={selectedId} waiterId={selectedId} month={data?.month}
+            onDone={() => {}}
+            onClose={() => setSelectedId(null)}
+            onGoToCurrentMonth={() => setMonth(null)}
+          />
+        ) : (
+          <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[14px] text-muted-foreground">
+            Pul berish uchun ofitsiantni tanlang
+          </div>
+        )
       }
     >
       <div className="flex flex-col gap-pad p-pad">
-        <Field className="flex flex-wrap items-center gap-x-8 gap-y-3">
-          <div className="flex items-center gap-2">
-            <label
-              htmlFor="salary-from"
-              className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
-            >
-              Aniq davr
-            </label>
-            <Input
-              id="salary-from"
-              type="date"
-              value={range.from}
-              onChange={(e) => setRange((r) => ({ ...r, from: e.target.value || r.from }))}
-              className="w-[168px]"
-            />
-            <span className="text-muted-foreground">—</span>
-            <Input
-              id="salary-to"
-              type="date"
-              value={range.to}
-              onChange={(e) => setRange((r) => ({ ...r, to: e.target.value || r.to }))}
-              className="w-[168px]"
-            />
+        {data ? (
+          <Field className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] text-muted-foreground">
+            {summary('Ishlagan', data.totals.earned)}
+            <span aria-hidden="true">·</span>
+            {summary('Berilgan', data.totals.paid)}
+            <span aria-hidden="true">·</span>
+            {summary('Qoldiq (jami)', data.totals.owed)}
+          </Field>
+        ) : null}
+
+        <WaiterPayTable data={data} isLoading={isLoading} selectedId={selectedId} onSelect={setSelectedId} />
+
+        {data ? (
+          <div className="text-[13px] text-muted-foreground">
+            Ishlagan va Berilgan — tanlangan oy uchun. {sinceNote(data.since)}
           </div>
+        ) : null}
 
-          {matrix ? (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] text-muted-foreground">
-              <span>
-                Kunlar: <span className="font-semibold text-foreground tabular-nums">{matrix.days}</span>
-              </span>
-              <span>
-                Ofitsiantlar:{' '}
-                <span className="font-semibold text-foreground tabular-nums">{matrix.waiters.length}</span>
-              </span>
-              <span>
-                Jami buyurtmalar:{' '}
-                <span className="font-semibold text-foreground tabular-nums">
-                  {matrix.waiters.reduce((s, w) => s + w.orderCount, 0)}
-                </span>
-              </span>
-              <span>
-                Jami xizmat haqi:{' '}
-                <span className="font-semibold text-foreground tabular-nums">
-                  {fmtMoney(matrix.grandTotal)} so'm
-                </span>
-              </span>
-            </div>
-          ) : null}
-        </Field>
-
-        <WaiterSummaryTable matrix={matrix} isLoading={isLoading} />
-
-        <DailyMatrix matrix={matrix} isLoading={isLoading} />
+        <DailyMatrix matrix={matrix} isLoading={matrixLoading} />
       </div>
     </Screen>
   );

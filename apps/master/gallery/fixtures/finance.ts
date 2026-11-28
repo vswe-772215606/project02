@@ -1,9 +1,9 @@
-import type { FinanceDaily, ServiceChargeMatrix } from '@/api/finance';
-import type { DailyLedger } from '@/api/reports';
+import type { FinanceDaily, ServiceChargeMatrix, WaiterPayMonth, WaiterPayout } from '@/api/finance';
+import type { DailyLedger, DayMoney } from '@/api/reports';
 import { categoryName, items } from './menu';
 import { orders } from './orders';
 import { todayStats } from './users';
-import { dayKey, hoursAgo, json, pseudoRange, splitPath, sum, type RouteHandler } from './util';
+import { dayKey, errorJson, hoursAgo, json, pseudoRange, splitPath, sum, type RouteHandler } from './util';
 
 function parseDayKey(key: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
@@ -65,6 +65,16 @@ function buildMealFacts(): MealFact[] {
 }
 
 const mealFacts = buildMealFacts();
+// Kunlik moliya's dish tables are food only (money rules D17): the Xizmat haqi rows are their own line.
+const foodFacts = mealFacts.filter((f) => !f.isService);
+const serviceFacts = mealFacts.filter((f) => f.isService);
+const serviceLine = { qty: sum(serviceFacts.map((f) => f.qty)), amount: sum(serviceFacts.map((f) => f.revenue)) };
+const foodSalesTotal = {
+  qty: sum(foodFacts.map((f) => f.qty)),
+  revenue: sum(foodFacts.map((f) => f.revenue)),
+  cogs: sum(foodFacts.map((f) => f.cogs)),
+  profit: sum(foodFacts.map((f) => f.profit)),
+};
 const mealSalesTotal = {
   qty: sum(mealFacts.map((f) => f.qty)),
   revenue: sum(mealFacts.map((f) => f.revenue)),
@@ -72,9 +82,9 @@ const mealSalesTotal = {
   profit: sum(mealFacts.map((f) => f.profit)),
 };
 
-function mealSalesByCategoryRows() {
+function mealSalesByCategoryRows(facts: MealFact[]) {
   const byCategory = new Map<string, { categoryId: string; categoryName: string; qty: number; revenue: number; cogs: number; profit: number }>();
-  for (const f of mealFacts) {
+  for (const f of facts) {
     const row = byCategory.get(f.categoryId) ?? { categoryId: f.categoryId, categoryName: f.categoryName, qty: 0, revenue: 0, cogs: 0, profit: 0 };
     row.qty += f.qty;
     row.revenue += f.revenue;
@@ -107,7 +117,7 @@ const orderCash = sum(closedToday.map((o) => paymentSplit(o).cash));
 const orderCard = sum(closedToday.map((o) => paymentSplit(o).card));
 
 // ─── Expenses today — not modeled off orders.ts, hand-set but self-summing ──
-type ExpenseRow = FinanceDaily['operatingExpenses'][number];
+type ExpenseRow = Omit<FinanceDaily['operatingExpenses'][number], 'paymentMethod'>;
 const operatingExpenses: ExpenseRow[] = [
   { id: 'x-10', occurredAt: hoursAgo(9), reason: 'Oshpazga avans', amount: '200000', categoryName: 'Operatsion', repayable: true, repayStatus: 'PENDING', status: 'ACTIVE' },
   { id: 'x-11', occurredAt: hoursAgo(8), reason: 'Elektr energiyasi to\'lovi', amount: '180000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'ACTIVE' },
@@ -118,6 +128,9 @@ const operatingExpenses: ExpenseRow[] = [
   { id: 'x-15', occurredAt: hoursAgo(7), reason: "Taksi puli (xato kiritilgan)", amount: '20000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'REVERSED' },
   { id: 'x-15r', occurredAt: hoursAgo(7), reason: "Taksi puli (xato kiritilgan) — bekor qilindi", amount: '20000', categoryName: 'Operatsion', repayable: false, repayStatus: 'NOT_REPAYABLE', status: 'REVERSAL' },
 ];
+// Which of those rows were paid by card (x-12 only; the rest Naqd), as in expenses.ts.
+const cardExpenseIds = new Set(['x-12']);
+const methodOf = (id: string): 'CASH' | 'CARD' => (cardExpenseIds.has(id) ? 'CARD' : 'CASH');
 const operatingExpensesActive = operatingExpenses.filter((e) => e.status !== 'REVERSAL');
 const operatingExpensesReversals = operatingExpenses.filter((e) => e.status === 'REVERSAL');
 const expensesGross = sum(operatingExpensesActive.map((e) => e.amount));
@@ -126,18 +139,63 @@ const expensesSameDayReversal = expensesReversal;
 const operatingExpenseNet = expensesGross - expensesReversal;
 const pendingRepayable = 200000; // x-10, still fully outstanding
 
+// Waiter payouts today (naqd Chiqim, never Xarajat): Botir paid 50 000, Aziza gave 10 000 back.
+const waiterPayoutRows: DailyLedger['lines']['waiterPayouts'] = [
+  { id: 'wp-1', waiterId: 'u-waiter-botir', waiterName: 'Botir Nazarov', amount: '50000', note: 'Avans', paidAt: hoursAgo(3) },
+  { id: 'wp-2', waiterId: 'u-waiter-aziza', waiterName: 'Aziza Karimova', amount: '-10000', note: 'Qaytarib oldi', paidAt: hoursAgo(1) },
+];
+const waiterPayoutsTotal = sum(waiterPayoutRows.map((p) => p.amount));
+// One nasiya written off today: a loss of today, Xarajat (inside operatingExpense), no cash moves.
+const writeOffRows: DailyLedger['lines']['writeOffs'] = [
+  { kind: 'NASIYA', id: 'wo-1', name: 'Karim aka', reason: 'Shahardan ketgan', amount: '150000', writtenOffAt: hoursAgo(4), writtenOffByName: 'Kamola Rashidova' },
+];
+const debtWriteOffsToday = sum(writeOffRows.filter((r) => r.kind === 'NASIYA').map((r) => r.amount));
+const avansWriteOffsToday = sum(writeOffRows.filter((r) => r.kind === 'AVANS').map((r) => r.amount));
+// Xarajat of the day: the expense rows' operating figure plus today's write-off losses.
+const xarajatToday = operatingExpenseNet + debtWriteOffsToday + avansWriteOffsToday;
+
 const purchasesTotal = 100000; // matches stock.ts's se-13 restock — today's only ingredient buy
 const purchasesCount = 1;
-const cashOut = operatingExpenseNet + purchasesTotal;
+const cashOut = operatingExpenseNet + purchasesTotal + waiterPayoutsTotal;
 
 const debtRepaidCash = 260000;
 const debtRepaidCard = 0;
 const expenseReturns = 40000;
 
+const cashOutKarta = sum(operatingExpensesActive.filter((e) => methodOf(e.id) === 'CARD').map((e) => e.amount))
+  - sum(operatingExpensesReversals.filter((e) => methodOf(e.id.replace(/r$/, '')) === 'CARD').map((e) => e.amount));
+const cashOutNaqd = cashOut - cashOutKarta;
+
 const totalIn = sum([orderCash, orderCard, debtRepaidCash, debtRepaidCard, expenseReturns]);
-const totalOut = sum([purchasesTotal, operatingExpenseNet]);
+const totalOut = sum([purchasesTotal, operatingExpenseNet, waiterPayoutsTotal]);
 const realCashIn = sum([orderCash, debtRepaidCash, expenseReturns]);
 const drawerMovement = totalIn - totalOut;
+
+/**
+ * The day in the ledger's words, from the numbers above. Kassa is the drawer's
+ * cash alone (naqd Kirim - naqd Chiqim); Foyda is the profit figure.
+ */
+function moneyWords(p: {
+  sotuv: number; xizmat: number; tanNarx: number; xarajat: number; foyda: number;
+  kirimNaqd: number; kirimKarta: number; chiqimNaqd: number; chiqimKarta: number;
+}): DayMoney {
+  return {
+    sotuv: String(p.sotuv),
+    xizmatHaqi: String(p.xizmat),
+    tanNarx: String(p.tanNarx),
+    kirim: { naqd: String(p.kirimNaqd), karta: String(p.kirimKarta), jami: String(p.kirimNaqd + p.kirimKarta) },
+    chiqim: { naqd: String(p.chiqimNaqd), karta: String(p.chiqimKarta), jami: String(p.chiqimNaqd + p.chiqimKarta) },
+    xarajat: String(p.xarajat),
+    kassa: String(p.kirimNaqd - p.chiqimNaqd),
+    foyda: String(p.foyda),
+  };
+}
+const todayMoney = moneyWords({
+  sotuv: netSales, xizmat: serviceCharge, tanNarx: mealSalesTotal.cogs, xarajat: xarajatToday,
+  foyda: netSales - mealSalesTotal.cogs - xarajatToday,
+  kirimNaqd: orderCash + debtRepaidCash + expenseReturns, kirimKarta: orderCard + debtRepaidCard,
+  chiqimNaqd: cashOutNaqd, chiqimKarta: cashOutKarta,
+});
 const lifetimeOutstandingDebt = 1940000;
 
 type DebtRepaymentRow = DailyLedger['lines']['debtRepayments'][number];
@@ -216,7 +274,7 @@ export function syntheticDayNumbers(dateKey: string): SyntheticDayNumbers {
   if (isToday(dateKey)) {
     return {
       gross: grossSales, discounts, net: netSales, service: serviceCharge, cogs: mealSalesTotal.cogs,
-      operating: operatingExpenseNet, cash: orderCash, card: orderCard, debtSales: debtSalesToday,
+      operating: xarajatToday, cash: orderCash, card: orderCard, debtSales: debtSalesToday,
       debtRepay: debtRepaidCash + debtRepaidCard, expenseReturn: expenseReturns,
       closedOrders: closedToday.length, canceledOrders: canceledToday.length,
       outstanding: lifetimeOutstandingDebt,
@@ -244,6 +302,13 @@ export function syntheticDayNumbers(dateKey: string): SyntheticDayNumbers {
   };
 }
 
+function thinMoney(d: SyntheticDayNumbers): DayMoney {
+  return moneyWords({
+    sotuv: d.net, xizmat: d.service, tanNarx: d.cogs, xarajat: d.operating, foyda: d.net - d.cogs - d.operating,
+    kirimNaqd: d.cash + d.debtRepay + d.expenseReturn, kirimKarta: d.card, chiqimNaqd: d.operating, chiqimKarta: 0,
+  });
+}
+
 /** A day this preview has no line-item detail for: real top-line numbers, empty drill-down lists. */
 function buildThinDailyLedger(date: string): DailyLedger {
   const d = syntheticDayNumbers(date);
@@ -251,6 +316,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
   const dayRealCashIn = d.cash + d.debtRepay + d.expenseReturn;
   return {
     date,
+    money: thinMoney(d),
     sales: {
       closedCount: d.closedOrders, canceledCount: d.canceledOrders,
       gross: String(d.gross), discount: String(d.discounts), netSales: String(d.net),
@@ -263,7 +329,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
     },
     outflow: {
       expenseGross: String(d.operating), expenseReversal: '0', expenseSameDayReversal: '0', expenseNet: String(d.operating),
-      operatingExpense: String(d.operating), pendingRepayable: '0', ingredientPurchases: '0', ingredientPurchasesCount: 0,
+      operatingExpense: String(d.operating), pendingRepayable: '0', waiterPayouts: '0', avansWriteOffs: '0', debtWriteOffs: '0', ingredientPurchases: '0', ingredientPurchasesCount: 0,
     },
     pnl: { revenue: String(d.net), cogs: String(d.cogs), operatingExpense: String(d.operating), profit: String(profit) },
     debt: {
@@ -272,7 +338,7 @@ function buildThinDailyLedger(date: string): DailyLedger {
     },
     perWaiter: [],
     incidents: { cancellations: [] },
-    lines: { closedOrders: [], mealSales: [], debtRepayments: [] },
+    lines: { closedOrders: [], mealSales: [], debtRepayments: [], waiterPayouts: [], writeOffs: [] },
   };
 }
 
@@ -280,6 +346,7 @@ export function buildDailyLedger(date: string): DailyLedger {
   if (!isToday(date)) return buildThinDailyLedger(date);
   return {
     date,
+    money: todayMoney,
     sales: {
       closedCount: closedToday.length,
       canceledCount: canceledToday.length,
@@ -304,16 +371,19 @@ export function buildDailyLedger(date: string): DailyLedger {
       expenseReversal: String(expensesReversal),
       expenseSameDayReversal: String(expensesSameDayReversal),
       expenseNet: String(operatingExpenseNet),
-      operatingExpense: String(operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
       pendingRepayable: String(pendingRepayable),
+      waiterPayouts: String(waiterPayoutsTotal),
+      avansWriteOffs: String(avansWriteOffsToday),
+      debtWriteOffs: String(debtWriteOffsToday),
       ingredientPurchases: String(purchasesTotal),
       ingredientPurchasesCount: purchasesCount,
     },
     pnl: {
       revenue: String(netSales),
       cogs: String(mealSalesTotal.cogs),
-      operatingExpense: String(operatingExpenseNet),
-      profit: String(netSales - mealSalesTotal.cogs - operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
+      profit: String(netSales - mealSalesTotal.cogs - xarajatToday),
     },
     debt: {
       openedTodayCount: closedToday.filter((o) => o.debt).length,
@@ -327,6 +397,8 @@ export function buildDailyLedger(date: string): DailyLedger {
       closedOrders: ledgerClosedOrders,
       mealSales: ledgerMealSales,
       debtRepayments,
+      waiterPayouts: waiterPayoutRows,
+      writeOffs: writeOffRows,
     },
   };
 }
@@ -336,8 +408,11 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
   const d = syntheticDayNumbers(date);
   const profit = d.net - d.cogs - d.operating;
   const dayRealCashIn = d.cash + d.debtRepay + d.expenseReturn;
+  const money = thinMoney(d);
   return {
     date,
+    money,
+    serviceLine: { qty: 0, amount: '0' },
     sales: {
       closedOrders: d.closedOrders, grossSales: String(d.gross),
       discounts: String(d.discounts), netFood: String(d.net), serviceCharge: String(d.service),
@@ -353,7 +428,7 @@ function buildThinFinanceDaily(date: string): FinanceDaily {
       expensesSameDayReversal: '0', expensesNet: String(d.operating), operatingExpense: String(d.operating),
       pendingRepayable: '0', cashOut: String(d.operating), totalOut: String(d.operating),
     },
-    drawer: { movement: String(dayRealCashIn - d.operating), outstandingDebts: String(d.outstanding) },
+    drawer: { movement: money.kassa, outstandingDebts: String(d.outstanding) },
     purchases: [],
     expensesItems: [],
     closedOrders: [],
@@ -377,6 +452,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
   if (!isToday(date)) return buildThinFinanceDaily(date);
   return {
     date,
+    money: todayMoney,
+    serviceLine: { qty: serviceLine.qty, amount: String(serviceLine.amount) },
     sales: {
       closedOrders: closedToday.length,
       grossSales: String(grossSales),
@@ -401,13 +478,13 @@ function buildFinanceDaily(date: string): FinanceDaily {
       expensesReversal: String(expensesReversal),
       expensesSameDayReversal: String(expensesSameDayReversal),
       expensesNet: String(operatingExpenseNet),
-      operatingExpense: String(operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
       pendingRepayable: String(pendingRepayable),
       cashOut: String(cashOut),
       totalOut: String(totalOut),
     },
     drawer: {
-      movement: String(drawerMovement),
+      movement: todayMoney.kassa,
       outstandingDebts: String(lifetimeOutstandingDebt),
     },
     purchases: [
@@ -423,6 +500,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       repayStatus: e.repayStatus,
       purchaseId: null,
       status: e.status,
+      paymentMethod: methodOf(e.id),
     })),
     closedOrders: closedToday.map((o) => ({
       id: o.id,
@@ -431,7 +509,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       tableName: o.tableName,
       billedTotal: String(o.totalSnapshot ?? o.totalAmount),
     })),
-    mealSales: mealFacts.map((f) => ({
+    mealSales: foodFacts.map((f) => ({
       menuItemId: f.menuItemId,
       menuItemName: f.menuItemName,
       categoryId: f.categoryId,
@@ -442,7 +520,7 @@ function buildFinanceDaily(date: string): FinanceDaily {
       cogs: String(f.cogs),
       profit: String(f.profit),
     })),
-    mealSalesByCategory: mealSalesByCategoryRows().map((r) => ({
+    mealSalesByCategory: mealSalesByCategoryRows(foodFacts).map((r) => ({
       categoryId: r.categoryId,
       categoryName: r.categoryName,
       qty: r.qty,
@@ -451,12 +529,12 @@ function buildFinanceDaily(date: string): FinanceDaily {
       profit: String(r.profit),
     })),
     mealSalesTotal: {
-      qty: mealSalesTotal.qty,
-      revenue: String(mealSalesTotal.revenue),
-      cogs: String(mealSalesTotal.cogs),
-      profit: String(mealSalesTotal.profit),
+      qty: foodSalesTotal.qty,
+      revenue: String(foodSalesTotal.revenue),
+      cogs: String(foodSalesTotal.cogs),
+      profit: String(foodSalesTotal.profit),
     },
-    operatingExpenses,
+    operatingExpenses: operatingExpenses.map((e) => ({ ...e, paymentMethod: methodOf(e.id.replace(/r$/, '')) })),
     operatingExpensesTotal: {
       count: operatingExpensesActive.length,
       gross: String(expensesGross),
@@ -476,8 +554,8 @@ function buildFinanceDaily(date: string): FinanceDaily {
     pnl: {
       revenue: String(netSales),
       cogs: String(mealSalesTotal.cogs),
-      operatingExpense: String(operatingExpenseNet),
-      profit: String(netSales - mealSalesTotal.cogs - operatingExpenseNet),
+      operatingExpense: String(xarajatToday),
+      profit: String(netSales - mealSalesTotal.cogs - xarajatToday),
     },
     ledger: buildDailyLedger(date),
   };
@@ -506,6 +584,7 @@ export const dayFacts = {
   expensesReversal,
   expensesSameDayReversal,
   operatingExpenseNet,
+  xarajatToday,
   pendingRepayable,
   purchasesTotal,
   purchasesCount,
@@ -570,7 +649,66 @@ function buildServiceChargeMatrix(from: string, to: string): ServiceChargeMatrix
   return { from, to, days, dayLabels, waiters, dayTotals, grandTotal: String(grandTotal) };
 }
 
-export const financeRoutes: RouteHandler = (path, method) => {
+// ─── Maoshlar — each waiter's month and the payouts that feed Berilgan ────
+const PAY_SINCE = `${dayKey().slice(0, 7)}-01`;
+const PAYERS = [
+  // earnedMonth: this month's Xizmat haqi; earnedSince: all of it since PAY_SINCE (the Qoldiq base).
+  { waiterId: 'u-waiter-botir', waiterName: 'Botir Nazarov', isActive: true, orders: 24, earnedMonth: 480000, earnedSince: 480000 },
+  { waiterId: 'u-waiter-aziza', waiterName: 'Aziza Karimova', isActive: true, orders: 18, earnedMonth: 360000, earnedSince: 360000 },
+  // Paid more than earned: Ortiqcha berilgan.
+  { waiterId: 'u-waiter-sardor', waiterName: 'Sardor Tishabayev', isActive: true, orders: 3, earnedMonth: 60000, earnedSince: 60000 },
+  // No longer works here, still owed something.
+  { waiterId: 'u-waiter-nodira', waiterName: 'Nodira Ergasheva', isActive: false, orders: 5, earnedMonth: 100000, earnedSince: 100000 },
+] as const;
+
+const payout = (id: string, waiterId: string, waiterName: string, amount: number, note: string | null, hoursBack: number): WaiterPayout => ({
+  id, waiterId, waiterName, amount: String(amount), note, paidAt: hoursAgo(hoursBack),
+  createdById: 'u-admin', createdByName: 'Kamola Rashidova',
+});
+
+let payouts: WaiterPayout[] = [
+  payout('wp-1', 'u-waiter-botir', 'Botir Nazarov', 50000, 'Avans', 200),
+  payout('wp-2', 'u-waiter-botir', 'Botir Nazarov', 40000, null, 170),
+  payout('wp-3', 'u-waiter-botir', 'Botir Nazarov', 30000, "Hafta so'ngi", 120),
+  payout('wp-4', 'u-waiter-botir', 'Botir Nazarov', -10000, 'Xato berilgan, qaytardi', 100),
+  payout('wp-5', 'u-waiter-botir', 'Botir Nazarov', 60000, null, 48),
+  payout('wp-6', 'u-waiter-botir', 'Botir Nazarov', 20000, 'Taksi uchun', 6),
+  payout('wp-7', 'u-waiter-aziza', 'Aziza Karimova', 100000, null, 72),
+  payout('wp-8', 'u-waiter-sardor', 'Sardor Tishabayev', 80000, 'Avans', 30),
+];
+
+function buildWaiterPay(month: string): WaiterPayMonth {
+  const current = dayKey().slice(0, 7);
+  const waiters = PAYERS.map((w) => {
+    const mine = payouts.filter((p) => p.waiterId === w.waiterId);
+    const paidAll = sum(mine.map((p) => p.amount));
+    const inMonth = month === current ? mine : [];
+    const earned = month === current ? w.earnedMonth : 0;
+    return {
+      waiterId: w.waiterId,
+      waiterName: w.waiterName,
+      isActive: w.isActive,
+      orderCount: month === current ? w.orders : 0,
+      earned: String(earned),
+      paid: String(sum(inMonth.map((p) => p.amount))),
+      owed: String(w.earnedSince - paidAll),
+      payouts: inMonth,
+    };
+  }).filter((w) => w.isActive || month === current);
+  return {
+    month,
+    since: PAY_SINCE,
+    waiters,
+    totals: {
+      orderCount: waiters.reduce((s, w) => s + w.orderCount, 0),
+      earned: String(sum(waiters.map((w) => w.earned))),
+      paid: String(sum(waiters.map((w) => w.paid))),
+      owed: String(sum(waiters.map((w) => w.owed))),
+    },
+  };
+}
+
+export const financeRoutes: RouteHandler = (path, method, body) => {
   const { base, query } = splitPath(path);
 
   if (method === 'GET' && base === '/api/finance/daily') {
@@ -582,6 +720,24 @@ export const financeRoutes: RouteHandler = (path, method) => {
     const from = query.get('from') || `${dayKey(30).slice(0, 7)}-01`;
     const to = query.get('to') || dayKey();
     return json(buildServiceChargeMatrix(from, to));
+  }
+
+  if (method === 'GET' && base === '/api/finance/waiter-pay') {
+    return json(buildWaiterPay(query.get('month') || dayKey().slice(0, 7)));
+  }
+
+  if (method === 'POST' && base === '/api/finance/waiter-payouts') {
+    const who = PAYERS.find((w) => w.waiterId === body.waiterId);
+    if (!who) return errorJson('NOT_FOUND', 'Ofitsiant topilmadi', 404);
+    const amount = Number(body.amount);
+    if (!Number.isInteger(amount) || amount === 0) return errorJson('VALIDATION', "Summa 0 bo'lmasligi kerak");
+    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
+    const row: WaiterPayout = {
+      id: `wp-${Date.now()}`, waiterId: who.waiterId, waiterName: who.waiterName, amount: String(amount), note,
+      paidAt: new Date().toISOString(), createdById: 'u-admin', createdByName: 'Kamola Rashidova',
+    };
+    payouts = [row, ...payouts];
+    return json(row, 201);
   }
 
   return null;

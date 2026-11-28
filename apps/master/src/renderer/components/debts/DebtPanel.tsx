@@ -1,21 +1,15 @@
 import { useState } from 'react';
 
 import { Panel } from '@/components/layout/Screen';
-import { Chip, Keypad, Row, RowMoney, RowSub, Seam, type ChipTone, type KeypadKey } from '@/components/blocks';
+import { Chip, Keypad, Row, RowMoney, RowSub, Seam, type KeypadKey } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { canRepay as canRepayDebt, canWriteOff as canWriteOffDebt, debtStatusChip, writtenOffLine } from '@/lib/debt-view';
+import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 import type { DebtDetail, DebtListItem } from '@/api/debts';
 
 /** Summary row from the list, upgraded to the full detail once it loads. */
 export type DebtPanelData = DebtListItem & Partial<Pick<DebtDetail, 'repayments'>>;
-
-const STATUS_CHIP: Record<DebtListItem['status'], { tone: ChipTone; label: string }> = {
-  OPEN: { tone: 'owed', label: 'Ochiq' },
-  PARTIAL: { tone: 'live', label: 'Qisman' },
-  PAID: { tone: 'settled', label: 'Yopilgan' },
-  WRITTEN_OFF: { tone: 'owed', label: "Yo'qotilgan" },
-};
 
 function applyKey(current: number, key: KeypadKey): number {
   if (key === 'backspace') return Math.floor(current / 10);
@@ -41,6 +35,7 @@ export function DebtPanel({
   reprinting,
   onRepay,
   onReprint,
+  onWriteOff,
 }: {
   debt: DebtPanelData;
   submitting: boolean;
@@ -48,14 +43,18 @@ export function DebtPanel({
   reprinting: boolean;
   onRepay: (body: { amount: number; method: 'CASH' | 'CARD'; note: string }) => void;
   onReprint: (orderId: string) => void;
+  /** Opens the write-off dialog; the page owns it and refetches this debt afterwards. */
+  onWriteOff: () => void;
 }) {
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<'CASH' | 'CARD'>('CASH');
   const [note, setNote] = useState('');
 
-  const canRepay = debt.status !== 'PAID' && debt.status !== 'WRITTEN_OFF';
+  // A written-off debt keeps the keypad: it is paid in full or it stays payable (D24).
+  const canRepay = canRepayDebt(debt);
+  const canWriteOff = canWriteOffDebt(debt);
   const remaining = Number(debt.remainingAmount);
-  const chip = STATUS_CHIP[debt.status];
+  const chip = debtStatusChip(debt);
 
   const submit = () => {
     if (amount <= 0) return;
@@ -82,6 +81,12 @@ export function DebtPanel({
         canRepay ? (
           <Seam>
             {error ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{error}</div> : null}
+            {debt.writtenOffAt ? (
+              <div className="bg-field-raised px-pad py-2 text-[13px] text-muted-foreground">
+                Bu to&apos;lov bugungi Kirimga tushadi. Hisobdan chiqarilgan kunning zarari shu summaga kamayadi, egasiga xabar
+                boradi.
+              </div>
+            ) : null}
             <div className="flex items-center justify-between bg-selected px-pad py-2.5 text-selected-foreground">
               <span className="text-[13px] font-semibold uppercase tracking-[0.06em]">Qaytim</span>
               <span className="text-[22px] font-semibold tabular-nums">{formatMoney(amount)}</span>
@@ -113,68 +118,87 @@ export function DebtPanel({
         </div>
       </Seam>
 
-      <div className="flex shrink-0 items-center gap-seam bg-field px-pad py-2.5">
-        <Chip tone={chip.tone}>{chip.label}</Chip>
-      </div>
+      {/* Everything under the tiles scrolls; the foot above never does. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-seam overflow-auto">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-field px-pad py-2.5">
+          <Chip tone={chip.tone}>{chip.label}</Chip>
+          {chip.note && debt.writtenOffAt ? (
+            <span className="text-[13px] text-muted-foreground">
+              {chip.note}: {formatDate(debt.writtenOffAt)}
+            </span>
+          ) : null}
+        </div>
 
-      {canRepay ? (
-        <>
-          <Seam direction="row" columns="1fr 1fr" className="shrink-0">
-            <Button variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
-              Naqd
-            </Button>
-            <Button variant={method === 'CARD' ? 'default' : 'secondary'} onClick={() => setMethod('CARD')}>
-              Karta
+        {debt.status === 'WRITTEN_OFF' && debt.writtenOffAt ? (
+          <div className="shrink-0 bg-field px-pad py-2 text-[13px] text-muted-foreground">
+            <div>{writtenOffLine({ writtenOffAt: debt.writtenOffAt, writtenOffAmount: debt.writtenOffAmount ?? null, writtenOffByName: debt.writtenOffByName ?? null })}</div>
+            {debt.writtenOffReason ? <div>Sabab: {debt.writtenOffReason}</div> : null}
+          </div>
+        ) : null}
+
+        {canWriteOff ? (
+          <Seam className="shrink-0">
+            <Button size="default" variant="secondary" className="w-full" onClick={onWriteOff}>
+              Hisobdan chiqarish
             </Button>
           </Seam>
+        ) : null}
 
-          <div className="shrink-0 bg-field px-pad py-2">
-            <Input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Izoh (ixtiyoriy)"
-              aria-label="Izoh"
-            />
-          </div>
+        {canRepay ? (
+          <>
+            <Seam direction="row" columns="1fr 1fr" className="shrink-0">
+              <Button variant={method === 'CASH' ? 'default' : 'secondary'} onClick={() => setMethod('CASH')}>
+                Naqd
+              </Button>
+              <Button variant={method === 'CARD' ? 'default' : 'secondary'} onClick={() => setMethod('CARD')}>
+                Karta
+              </Button>
+            </Seam>
 
-          <div className="flex min-h-0 flex-1 flex-col justify-start gap-seam overflow-hidden">
+            <div className="shrink-0 bg-field px-pad py-2">
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Izoh (ixtiyoriy)"
+                aria-label="Izoh"
+              />
+            </div>
+
             <Keypad
               onKey={(key) => setAmount((value) => Math.min(applyKey(value, key), remaining))}
-              className="w-full [&>*]:w-full"
+              className="w-full shrink-0 [&>*]:w-full"
             />
-
-            <div className="min-h-0 flex-1 overflow-auto">
-              <Seam className="content-start">
-                <div className="bg-field-raised px-pad py-1.5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                  Qaytimlar tarixi
-                </div>
-                {!debt.repayments ? (
-                  <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">Yuklanmoqda…</div>
-                ) : debt.repayments.length === 0 ? (
-                  <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">Hali to&apos;lov qilinmagan</div>
-                ) : (
-                  debt.repayments.map((repayment) => (
-                    <Row key={repayment.id} columns="1fr 72px 120px">
-                      <span>
-                        {formatDateTime(repayment.paidAt)}
-                        <RowSub>{repayment.receivedByName}</RowSub>
-                      </span>
-                      <span className="text-[13px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
-                        {repayment.method === 'CASH' ? 'Naqd' : 'Karta'}
-                      </span>
-                      <RowMoney>{formatMoney(repayment.amount)}</RowMoney>
-                    </Row>
-                  ))
-                )}
-              </Seam>
-            </div>
+          </>
+        ) : (
+          <div className="flex shrink-0 items-center justify-center bg-field px-pad py-4 text-center text-[13px] text-muted-foreground">
+            Bu qarz yopilgan — to&apos;lov qabul qilib bo&apos;lmaydi.
           </div>
-        </>
-      ) : (
-        <div className="flex flex-1 items-center justify-center bg-field px-pad text-center text-[13px] text-muted-foreground">
-          Bu qarz {debt.status === 'PAID' ? 'yopilgan' : "yo'qotilgan deb belgilangan"} — to&apos;lov qabul qilib bo&apos;lmaydi.
-        </div>
-      )}
+        )}
+
+        <Seam className="shrink-0 content-start">
+          <div className="bg-field-raised px-pad py-1.5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+            Qaytimlar tarixi
+          </div>
+          {!debt.repayments ? (
+            <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">Yuklanmoqda…</div>
+          ) : debt.repayments.length === 0 ? (
+            <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">Hali to&apos;lov qilinmagan</div>
+          ) : (
+            debt.repayments.map((repayment) => (
+              <Row key={repayment.id} columns="1fr 72px 120px">
+                <span>
+                  {formatDateTime(repayment.paidAt)}
+                  <RowSub>{repayment.receivedByName}</RowSub>
+                </span>
+                <span className="text-[13px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+                  {repayment.method === 'CASH' ? 'Naqd' : 'Karta'}
+                </span>
+                <RowMoney>{formatMoney(repayment.amount)}</RowMoney>
+              </Row>
+            ))
+          )}
+        </Seam>
+      </div>
     </Panel>
   );
 }

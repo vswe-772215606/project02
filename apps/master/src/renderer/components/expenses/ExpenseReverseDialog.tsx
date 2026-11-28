@@ -43,6 +43,7 @@ export function ExpenseReverseDialog({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
       onSuccess?.();
       onClose();
     },

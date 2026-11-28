@@ -56,7 +56,7 @@ function buildDailyReport(date: string): DailyReport {
   const ledger = buildDailyLedger(date);
   const billedTotal = f.netSales + f.serviceCharge;
   const paymentTotal = f.orderCash + f.orderCard + f.debtSalesToday;
-  const profit = f.netSales - f.mealSalesTotal.cogs - f.operatingExpenseNet;
+  const profit = f.netSales - f.mealSalesTotal.cogs - f.xarajatToday;
 
   const ordersCountByItem = new Map<string, number>();
   for (const o of f.closedToday) {
@@ -99,12 +99,10 @@ function buildDailyReport(date: string): DailyReport {
     };
   });
 
-  // Every debt this preview seeds is OPEN/PARTIAL/PAID — none WRITTEN_OFF —
-  // so this narrowing is exhaustive for the actual data, not a blind cast.
   const REPAID_TODAY: Record<string, number> = { 'debt-zarina': 176000, 'debt-malika': 84000 };
-  const debtLedger: DailyReport['debtLedger'] = debts
-    .filter((d) => d.status !== 'WRITTEN_OFF')
-    .map((d) => ({
+  const debtLedger: DailyReport['debtLedger'] = debts.map((d) => {
+    const writtenOff = d.status === 'WRITTEN_OFF';
+    return {
       debtId: d.id,
       openedAt: d.openedAt,
       orderNumber: d.order.orderNumber,
@@ -114,11 +112,14 @@ function buildDailyReport(date: string): DailyReport {
       originalAmount: String(d.originalAmount),
       repaidToday: String(REPAID_TODAY[d.id] ?? 0),
       totalRepaid: String(d.repaidAmount),
-      remainingAmount: String(d.originalAmount - d.repaidAmount),
-      status: d.status as 'OPEN' | 'PARTIAL' | 'PAID',
+      // A written-off debt has nothing outstanding; what its write-off still holds is shown beside the status.
+      remainingAmount: writtenOff ? '0' : String(d.originalAmount - d.repaidAmount),
+      writtenOffAmount: writtenOff ? String(d.originalAmount - d.repaidAmount) : '0',
+      status: d.status,
       lastRepaymentAt: d.repayments.at(-1)?.paidAt ?? null,
       openedToday: d.id === 'debt-rustam' || d.id === 'debt-zarina',
-    }));
+    };
+  });
 
   return {
     date,

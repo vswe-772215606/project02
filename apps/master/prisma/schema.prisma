@@ -41,6 +41,13 @@ enum PaymentMethod {
   DEBT
 }
 
+/// How an expense was paid (money rules D10). Naqd leaves the drawer; Karta does
+/// not. Both reduce profit the same way. A REVERSAL row carries its original's.
+enum ExpensePaymentMethod {
+  CASH
+  CARD
+}
+
 enum PrintJobType {
   BILL
   BILL_REPRINT
@@ -129,6 +136,7 @@ enum AuditAction {
   ORDER_LINE_ADDED
   ORDER_LINE_CHANGED
   ORDER_LINE_REMOVED
+  WAITER_PAYOUT_RECORDED
 }
 
 enum IngredientMovementType {
@@ -184,6 +192,8 @@ model User {
   expenseReturnsReceived ExpenseReturn[]     @relation("ExpenseReturnReceiver")
   stockEntries          StockEntry[]         @relation("StockEntryActor")
   dayClosesClosed       DayClose[]           @relation("DayCloser")
+  waiterPayoutsReceived WaiterPayout[]       @relation("WaiterPayoutWaiter")
+  waiterPayoutsRecorded WaiterPayout[]       @relation("WaiterPayoutRecorder")
 
   @@index([role])
   @@index([isActive])
@@ -434,6 +444,7 @@ model Expense {
   status            ExpenseStatus @default(ACTIVE)
   reversedExpenseId String?
   purchaseId        String?       @unique
+  paymentMethod     ExpensePaymentMethod @default(CASH)
 
   // Repayable expense lifecycle (avans, zalog, vaqtinchalik qarz).
   // - repayable=false: oddiy chiqim. Foydaga to'liq ta'sir qiladi.
@@ -872,4 +883,22 @@ model StockEntry {
 
   @@index([menuItemId, occurredAt])
   @@index([occurredAt])
+}
+
+// One payout of Xizmat haqi to a waiter (money rules D16). A negative amount is
+// cash the waiter gave back; a mistaken payout is corrected by the opposite row.
+model WaiterPayout {
+  id          String   @id @default(cuid())
+  waiterId    String
+  amount      Decimal
+  note        String?
+  paidAt      DateTime
+  createdById String
+  createdAt   DateTime @default(now())
+
+  waiter    User @relation("WaiterPayoutWaiter", fields: [waiterId], references: [id])
+  createdBy User @relation("WaiterPayoutRecorder", fields: [createdById], references: [id])
+
+  @@index([waiterId, paidAt])
+  @@index([paidAt])
 }

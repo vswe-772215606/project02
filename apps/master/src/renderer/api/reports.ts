@@ -1,5 +1,18 @@
 import { api } from './client';
 
+/** The day in the words every surface shows (money rules §3.9). Read it; never recompute it. */
+export type MoneySplit = { naqd: string; karta: string; jami: string };
+export interface DayMoney {
+  sotuv: string;
+  xizmatHaqi: string;
+  tanNarx: string;
+  kirim: MoneySplit;
+  chiqim: MoneySplit;
+  xarajat: string;
+  kassa: string; // naqd Kirim − naqd Chiqim: the drawer, cash only
+  foyda: string; // Sotuv − Tan narx − Xarajat
+}
+
 /**
  * Canonical daily ledger DTO (PRD 13). All daily/admin/Telegram surfaces
  * project from this — fields are byte-identical across `daily.ledger`,
@@ -11,6 +24,8 @@ import { api } from './client';
  */
 export interface DailyLedger {
   date: string; // YYYY-MM-DD in Tashkent
+  /** The day in the ledger's words; screens read these and add nothing up. */
+  money: DayMoney;
   sales: {
     closedCount: number;
     canceledCount: number;
@@ -40,6 +55,11 @@ export interface DailyLedger {
     expenseNet: string;
     operatingExpense: string;
     pendingRepayable: string;
+    /** What the day gave up on: avans and nasiya written off today (inside operatingExpense, never cash out). */
+    avansWriteOffs: string;
+    debtWriteOffs: string;
+    /** What waiters were paid today (net of cash taken back): naqd Chiqim, never Xarajat. */
+    waiterPayouts: string;
     ingredientPurchases: string;
     ingredientPurchasesCount: number;
   };
@@ -104,6 +124,25 @@ export interface DailyLedger {
       orderNumber: string;
       paidAt: string;
       receivedByName: string;
+    }>;
+    /** What was written off today, each a loss of today (Xarajat). */
+    writeOffs: Array<{
+      kind: 'NASIYA' | 'AVANS';
+      id: string;
+      name: string;
+      reason: string;
+      amount: string;
+      writtenOffAt: string;
+      writtenOffByName: string | null;
+    }>;
+    /** The day's waiter payouts, newest first; a negative amount is cash taken back. */
+    waiterPayouts: Array<{
+      id: string;
+      waiterId: string;
+      waiterName: string;
+      amount: string;
+      note: string | null;
+      paidAt: string;
     }>;
   };
 }
@@ -251,7 +290,9 @@ export interface DailyReport {
     repaidToday: string;
     totalRepaid: string;
     remainingAmount: string;
-    status: 'OPEN' | 'PARTIAL' | 'PAID';
+    status: 'OPEN' | 'PARTIAL' | 'PAID' | 'WRITTEN_OFF';
+    /** What the write-off still holds as of the day's end (0 when not written off). */
+    writtenOffAmount: string;
     lastRepaymentAt: string | null;
     openedToday: boolean;
   }>;

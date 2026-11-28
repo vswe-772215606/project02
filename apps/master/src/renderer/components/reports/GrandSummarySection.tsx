@@ -52,6 +52,7 @@ export function GrandSummarySection({ report }: { report: DailyReport }) {
     // Same-day reversals only — cross-day reversals (prior-day purchase deleted
     // today) don't return cash today, so they're excluded from the cash-out.
     { label: 'Bekor qilingan (shu kun)', value: `-${report.checks.expenses.sameDayReversalAmount}`, tone: 'muted' },
+    { label: 'Ofitsiantlarga berildi', value: report.ledger.outflow.waiterPayouts, tone: 'expense' },
     { label: 'Jami chiqim (kassadan ketgan)', value: report.cashflow.cashOut, emphasis: 'bold', tone: 'expense' },
   ];
 

@@ -1,11 +1,14 @@
 import { DebtStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { debtStatusAfterRepayment, writtenOffAmountOf } from '../lib/debt-ledger-row';
 import { Errors } from '../lib/errors';
+import { formatDayKeyUZ, formatUZS } from '../lib/format';
 import { getPrisma } from '../lib/prisma';
+import { tradingDayOf } from '../lib/time';
 import { debtRepo } from '../repositories/debt.repo';
 import { userRepo } from '../repositories/user.repo';
 import { auditService } from './audit.service';
 import { alertService } from './alert.service';
+import { dayCorrectionService } from './day-correction.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -25,6 +28,85 @@ function decimalOrNull(value: Prisma.Decimal | null): string | null {
 function shownStatus(item: { status: DebtStatus; remainingAmount: Prisma.Decimal; writtenOffAt: Date | null }): DebtStatus {
   if (item.writtenOffAt === null) return item.status;
   return debtStatusAfterRepayment({ remaining: item.remainingAmount, writtenOff: true });
+}
+
+type Debt = NonNullable<Awaited<ReturnType<typeof debtRepo.findById>>>;
+
+/** The repayment itself, in the caller's transaction, with its own audit rows. Uses only `tx`. */
+async function repayInTx(
+  tx: Tx,
+  debt: Debt,
+  amount: Prisma.Decimal,
+  input: { method: PaymentMethod; paidAt: Date; note?: string; actorUserId: string },
+): Promise<void> {
+  // Take the amount off the balance in one conditional statement, so two
+  // repayments at the same moment both count and together can never
+  // overpay (PRD 14 G2). Who can be repaid does not change: any debt that
+  // is not PAID, a written-off one included (money rules D14). If the
+  // statement matches nothing, a repayment that landed since the checks
+  // above has used the balance up, and the re-read only picks the error.
+  if (!(await debtRepo.applyRepayment(debt.id, amount, tx))) {
+    const current = await debtRepo.findById(debt.id, tx);
+    if (!current || current.status === DebtStatus.PAID) {
+      throw Errors.DebtNotOpen();
+    }
+    throw Errors.DebtOverpay();
+  }
+
+  const repayment = await debtRepo.createRepayment({
+    debt: { connect: { id: debt.id } },
+    amount,
+    method: input.method,
+    paidAt: input.paidAt,
+    note: input.note?.trim() || null,
+    receivedBy: { connect: { id: input.actorUserId } },
+  }, tx);
+
+  const after = await debtRepo.findById(debt.id, tx);
+  if (!after) {
+    throw Errors.NotFound('Debt');
+  }
+  // Paid in full → PAID, written off or not. A balance left on a
+  // written-off debt keeps it WRITTEN_OFF: its loss stays on the write-off
+  // day and the rest stays payable (money rules D14, D24).
+  const status = debtStatusAfterRepayment({
+    remaining: after.remainingAmount,
+    writtenOff: after.writtenOffAt !== null,
+  });
+  const closedAt = status === DebtStatus.PAID
+    ? input.paidAt
+    : status === DebtStatus.WRITTEN_OFF
+      ? after.closedAt
+      : null;
+
+  await debtRepo.update(debt.id, { status, closedAt }, tx);
+
+  await auditService.log({
+    userId: input.actorUserId,
+    action: 'DEBT_PAYMENT_RECORDED',
+    entityType: 'Debt',
+    entityId: debt.id,
+    metadata: {
+      debtId: debt.id,
+      repaymentId: repayment.id,
+      amount: repayment.amount.toFixed(0),
+      method: repayment.method,
+      paidAt: repayment.paidAt.toISOString(),
+    },
+  }, tx);
+
+  if (status === DebtStatus.PAID) {
+    await auditService.log({
+      userId: input.actorUserId,
+      action: 'DEBT_CLOSED',
+      entityType: 'Debt',
+      entityId: debt.id,
+      metadata: {
+        debtId: debt.id,
+        closedAt: input.paidAt.toISOString(),
+      },
+    }, tx);
+  }
 }
 
 function mapDebt(item: Awaited<ReturnType<typeof debtRepo.findById>>) {
@@ -175,76 +257,26 @@ export const debtService = {
       throw Errors.DebtOverpay();
     }
 
-    await getPrisma().$transaction(async (tx) => {
-      // Take the amount off the balance in one conditional statement, so two
-      // repayments at the same moment both count and together can never
-      // overpay (PRD 14 G2). Who can be repaid does not change: any debt that
-      // is not PAID, a written-off one included (money rules D14). If the
-      // statement matches nothing, a repayment that landed since the checks
-      // above has used the balance up, and the re-read only picks the error.
-      if (!(await debtRepo.applyRepayment(debt.id, amount, tx))) {
-        const current = await debtRepo.findById(debt.id, tx);
-        if (!current || current.status === DebtStatus.PAID) {
-          throw Errors.DebtNotOpen();
-        }
-        throw Errors.DebtOverpay();
-      }
-
-      const repayment = await debtRepo.createRepayment({
-        debt: { connect: { id: debt.id } },
-        amount,
-        method: input.method,
-        paidAt: input.paidAt,
-        note: input.note?.trim() || null,
-        receivedBy: { connect: { id: input.actorUserId } },
-      }, tx);
-
-      const after = await debtRepo.findById(debt.id, tx);
-      if (!after) {
-        throw Errors.NotFound('Debt');
-      }
-      // Paid in full → PAID, written off or not. A balance left on a
-      // written-off debt keeps it WRITTEN_OFF: its loss stays on the write-off
-      // day and the rest stays payable (money rules D14, D24).
-      const status = debtStatusAfterRepayment({
-        remaining: after.remainingAmount,
-        writtenOff: after.writtenOffAt !== null,
-      });
-      const closedAt = status === DebtStatus.PAID
-        ? input.paidAt
-        : status === DebtStatus.WRITTEN_OFF
-          ? after.closedAt
-          : null;
-
-      await debtRepo.update(debt.id, { status, closedAt }, tx);
-
-      await auditService.log({
-        userId: input.actorUserId,
-        action: 'DEBT_PAYMENT_RECORDED',
+    // A payment on a debt written off on an earlier trading day is Kirim today
+    // and never today's profit; the loss on the write-off day shrinks by it, and
+    // that change to a past day is a correction that is recorded and reported
+    // (money rules D24, D13). The decision reads `debt` from before the
+    // transaction: a write-off that lands in between is a same-day one.
+    const writeOffDay = debt.writtenOffAt ? tradingDayOf(debt.writtenOffAt) : null;
+    const paidDay = tradingDayOf(input.paidAt);
+    const write = (tx: Tx) => repayInTx(tx, debt, amount, input);
+    if (writeOffDay !== null && writeOffDay < paidDay) {
+      await dayCorrectionService.apply({
+        tradingDay: writeOffDay,
+        actorUserId: input.actorUserId,
+        what: `Hisobdan chiqarilgan qarz to'landi: ${debt.debtorName}, ${formatUZS(amount.toFixed(0))} so'm (${formatDayKeyUZ(paidDay)})`,
         entityType: 'Debt',
-        entityId: debt.id,
-        metadata: {
-          debtId: debt.id,
-          repaymentId: repayment.id,
-          amount: repayment.amount.toFixed(0),
-          method: repayment.method,
-          paidAt: repayment.paidAt.toISOString(),
-        },
-      }, tx);
-
-      if (status === DebtStatus.PAID) {
-        await auditService.log({
-          userId: input.actorUserId,
-          action: 'DEBT_CLOSED',
-          entityType: 'Debt',
-          entityId: debt.id,
-          metadata: {
-            debtId: debt.id,
-            closedAt: input.paidAt.toISOString(),
-          },
-        }, tx);
-      }
-    });
+        entityIdOf: () => debt.id,
+        write,
+      });
+    } else {
+      await getPrisma().$transaction(write);
+    }
 
     return this.getById(debt.id);
   },

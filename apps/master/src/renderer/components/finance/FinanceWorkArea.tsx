@@ -2,13 +2,15 @@ import { useMemo } from 'react';
 
 import { Chip, Field, FieldLabel, MoneyField, Row, RowHeader, RowMoney, RowSub, Seam, type ChipTone } from '@/components/blocks';
 import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
+import { financeTiles } from '@/lib/day-money-view';
 import type { FinanceDaily } from '@/api/finance';
+import { WriteOffAndPayoutLines } from './WriteOffAndPayoutLines';
 
 type MealRowDisplay =
   | { type: 'category'; data: FinanceDaily['mealSalesByCategory'][number] }
   | { type: 'item'; data: FinanceDaily['mealSales'][number] };
 
-const MEAL_COLUMNS = '1fr 64px 130px 130px';
+const MEAL_COLUMNS = '1fr 56px 112px 112px 112px';
 const PURCHASE_COLUMNS = '120px 1fr 120px 130px';
 const EXPENSE_COLUMNS = '1fr 120px 130px';
 const DEBT_COLUMNS = '1fr 140px';
@@ -32,16 +34,10 @@ function SectionHead({ title }: { title: string }) {
 /**
  * The work area: today's sales, purchases, expenses and debt movement.
  *
- * "Sotuv" and "Chiqim" each named two different numbers on the old screen —
- * every occurrence here is qualified once (`(sof)` / `(yalpi)` /
- * `(xaridlarsiz)`) so the same word never carries two meanings on one screen.
- *
- * No profit anywhere in this file, at any grain. `pnl.profit` is never read,
- * and the "Sotilgan ovqatlar" breakdown stops at Sotuv/Tan narxi — the
- * per-dish `.profit` field is margin the same way the headline number is,
- * just in smaller print. Quantity, revenue and cost stay: ADMIN enters cost
- * prices in Ombor, so cost is theirs to see. Profit, at any grain, belongs to
- * Hisobot.
+ * It leads with the day's four words, read from `money`: Sotuv, Tan narx,
+ * Xarajat and Foyda (Sotuv - Tan narx - Xarajat). ADMIN sees Foyda at every
+ * grain (money rules D18). The dish table is food only (D17): Xizmat haqi is
+ * its own row under `Jami`, from `serviceLine`. Nothing is added up here.
  */
 export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | undefined; isLoading: boolean }) {
   const mealRows = useMemo<MealRowDisplay[]>(() => {
@@ -70,24 +66,18 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
     );
   }
 
+  const tiles = financeTiles(data.money, data.mealSalesTotal.qty);
+
   return (
     <Seam className="content-start">
-      <Seam direction="row" columns="1fr 1fr 1fr" className="shrink-0">
-        <MoneyField
-          label="Sotuv (sof)"
-          value={formatMoney(data.pnl.revenue)}
-          note={`${data.mealSalesTotal.qty} ta porsiya`}
-        />
-        <MoneyField
-          label="Tan narxi"
-          value={formatMoney(data.pnl.cogs)}
-          note="Sotilgan ovqat tannarxi"
-        />
-        <MoneyField
-          label="Chiqim (xaridlarsiz)"
-          value={formatMoney(data.pnl.operatingExpense)}
-          note="Xaridlardan tashqari"
-        />
+      <Seam className="shrink-0">
+        {[tiles.slice(0, 2), tiles.slice(2)].map((pair) => (
+          <Seam key={pair[0]!.label} direction="row" columns="1fr 1fr">
+            {pair.map((t) => (
+              <MoneyField key={t.label} label={t.label} value={t.value} note={t.note} />
+            ))}
+          </Seam>
+        ))}
       </Seam>
 
       {/* ─── Sotilgan ovqatlar ─────────────────────────────────────── */}
@@ -95,8 +85,9 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
       <RowHeader columns={MEAL_COLUMNS}>
         <span>Ovqat / Kategoriya</span>
         <span className="text-right">Soni</span>
-        <span className="text-right">Sotuv (yalpi)</span>
-        <span className="text-right">Tan narxi</span>
+        <span className="text-right">Ovqat jami</span>
+        <span className="text-right">Tan narx</span>
+        <span className="text-right">Foyda</span>
       </RowHeader>
       {mealRows.length === 0 ? (
         <div className="bg-field px-pad py-3 text-[13px] text-muted-foreground">Bugun sotuv yo&apos;q</div>
@@ -110,16 +101,15 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
               <span className="text-right text-[13px] font-semibold tabular-nums">{row.data.qty}</span>
               <RowMoney>{formatMoney(row.data.revenue)}</RowMoney>
               <RowMoney>{formatMoney(row.data.cogs)}</RowMoney>
+              <RowMoney>{formatMoney(row.data.profit)}</RowMoney>
             </Row>
           ) : (
             <Row key={row.data.menuItemId} columns={MEAL_COLUMNS}>
-              <span className="min-w-0 truncate pl-4">
-                {row.data.menuItemName}
-                {row.data.isService ? <RowSub>xizmat</RowSub> : null}
-              </span>
+              <span className="min-w-0 truncate pl-4">{row.data.menuItemName}</span>
               <span className="text-right text-[13px] tabular-nums">{row.data.qty}</span>
               <RowMoney>{formatMoney(row.data.revenue)}</RowMoney>
               <RowMoney className="text-muted-foreground">{formatMoney(row.data.cogs)}</RowMoney>
+              <RowMoney>{formatMoney(row.data.profit)}</RowMoney>
             </Row>
           ),
         )
@@ -130,13 +120,26 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           <span className="text-right text-[13px] font-semibold tabular-nums">{data.mealSalesTotal.qty}</span>
           <RowMoney>{formatMoney(data.mealSalesTotal.revenue)}</RowMoney>
           <RowMoney>{formatMoney(data.mealSalesTotal.cogs)}</RowMoney>
+          <RowMoney>{formatMoney(data.mealSalesTotal.profit)}</RowMoney>
+        </Row>
+      ) : null}
+      {data.serviceLine.qty > 0 ? (
+        <Row columns={MEAL_COLUMNS}>
+          <span className="min-w-0 truncate">
+            Xizmat haqi (ofitsiantlarniki)
+            <RowSub>{data.serviceLine.qty} kishi</RowSub>
+          </span>
+          <span />
+          <RowMoney>{formatMoney(data.serviceLine.amount)}</RowMoney>
+          <span />
+          <span />
         </Row>
       ) : null}
 
       {/* ─── Xaridlar ──────────────────────────────────────────────── */}
       {data.ingredientPurchases.length > 0 ? (
         <>
-          <SectionHead title="Xaridlar" />
+          <SectionHead title="Mahsulot xaridi" />
           <RowHeader columns={PURCHASE_COLUMNS}>
             <span>Vaqti</span>
             <span>Mahsulot</span>
@@ -158,7 +161,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           ))}
           <Row columns={PURCHASE_COLUMNS}>
             <span className="col-span-3 text-[13px] font-semibold uppercase tracking-[0.06em]">
-              Jami xaridlar ({data.ingredientPurchasesTotal.count} ta)
+              Jami mahsulot xaridi ({data.ingredientPurchasesTotal.count} ta)
             </span>
             <RowMoney>{formatMoney(data.ingredientPurchasesTotal.amount)}</RowMoney>
           </Row>
@@ -168,7 +171,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
       {/* ─── Chiqimlar ─────────────────────────────────────────────── */}
       {data.operatingExpenses.length > 0 ? (
         <>
-          <SectionHead title="Chiqimlar (xaridlarsiz)" />
+          <SectionHead title="Xarajat" />
           <RowHeader columns={EXPENSE_COLUMNS}>
             <span>Sabab</span>
             <span>Holat</span>
@@ -180,6 +183,12 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
               <Row key={expense.id} columns={EXPENSE_COLUMNS}>
                 <span className="min-w-0 truncate">
                   {expense.reason}
+                  {expense.paymentMethod === 'CARD' ? (
+                    <>
+                      {' '}
+                      <Chip tone="inert">Karta</Chip>
+                    </>
+                  ) : null}
                   <RowSub>
                     {formatDateTime(expense.occurredAt)} · {expense.categoryName}
                   </RowSub>
@@ -194,7 +203,7 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           })}
           <Row columns={EXPENSE_COLUMNS}>
             <span className="col-span-2 text-[13px] font-semibold uppercase tracking-[0.06em]">
-              Chiqim (xaridlarsiz) ({data.operatingExpensesTotal.count} ta)
+              Xarajat ({data.operatingExpensesTotal.count} ta)
             </span>
             <RowMoney>{formatMoney(data.operatingExpensesTotal.operating)}</RowMoney>
           </Row>
@@ -205,6 +214,8 @@ export function FinanceWorkArea({ data, isLoading }: { data: FinanceDaily | unde
           ) : null}
         </>
       ) : null}
+
+      <WriteOffAndPayoutLines ledger={data.ledger} />
 
       {/* ─── Nasiya (bugun) ────────────────────────────────────────── */}
       <SectionHead title="Nasiya (bugun)" />

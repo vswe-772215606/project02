@@ -17,6 +17,7 @@ export default defineConfig({
     // modules (bill summary, session-loss rule) are run from here.
     include: [
       'src/renderer/**/*.test.ts',
+      'gallery/**/*.test.ts',
       'src/main/**/*.test.ts',
       '../order/src/renderer/lib/**/*.test.ts',
       '../mobile/src/lib/**/*.test.ts',

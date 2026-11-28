@@ -15,6 +15,10 @@ import { ExpenseReverseDialog, type ReversalTarget } from '@/components/expenses
 import { ExpenseReturnDialog, type ReturnTarget } from '@/components/expenses/ExpenseReturnDialog';
 import { ExpenseWriteOffDialog, type WriteOffTarget } from '@/components/expenses/ExpenseWriteOffDialog';
 import { formatMoney } from '@/lib/format';
+import { chiqimTile } from '@/lib/expense-tile';
+import { chiqimTile as ledgerChiqimTile } from '@/lib/chiqim-tile';
+import { financeApi } from '@/api/finance';
+import { PayoutRows } from '@/components/expenses/PayoutRows';
 import { tradingDayKey } from '@/lib/trading-day';
 
 /**
@@ -26,7 +30,7 @@ import { tradingDayKey } from '@/lib/trading-day';
  * set.
  */
 export function ExpensesPage() {
-  usePageTitle('Xarajatlar');
+  usePageTitle('Chiqimlar');
 
   const [date, setDate] = useState(() => tradingDayKey());
   const [searchQuery, setSearchQuery] = useState('');
@@ -56,11 +60,18 @@ export function ExpensesPage() {
     enabled: isSearching,
   });
 
+  // The day's Chiqim is the ledger's (payouts included); same key as Kunlik moliya, so the cache is shared.
+  const { data: daily } = useQuery({
+    queryKey: ['finance', 'daily', date],
+    queryFn: () => financeApi.daily(date),
+    enabled: !isSearching,
+  });
+
   const items: ExpenseItem[] = isSearching ? (searchData?.items ?? []) : (data?.items ?? []);
   const listLoading = isSearching ? searchLoading : isLoading;
 
-  // Totals for whatever's currently visible — the day's list, or the search
-  // results — so they never disappear the way the old stat tiles did.
+  // Search mode only: the sums of whatever rows the search returned. The day's
+  // Chiqim figure is the server's `totals.cashOut`, never a sum of rows (D17).
   const totals = useMemo(() => {
     let net = 0;
     let reversal = 0;
@@ -74,6 +85,10 @@ export function ExpensesPage() {
     }
     return { net, reversal, pendingRepay };
   }, [items]);
+
+  const searchTile = chiqimTile({ searching: isSearching, totals: data?.totals, rowsNet: totals.net });
+  const dayTile = daily ? ledgerChiqimTile(daily.ledger.money) : null;
+  const chiqim = isSearching ? searchTile : { amount: dayTile?.value ?? 0, note: dayTile?.note ?? '' };
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
 
@@ -93,7 +108,7 @@ export function ExpensesPage() {
               className="w-40"
               aria-label="Sana"
             />
-            <Button onClick={() => setCreateOpen(true)}>Yangi xarajat</Button>
+            <Button onClick={() => setCreateOpen(true)}>Yangi chiqim</Button>
           </>
         }
         panel={
@@ -115,12 +130,12 @@ export function ExpensesPage() {
         <Seam className="content-start">
           <Seam direction="row" columns="1fr 1fr 1fr" className="shrink-0">
             <MoneyField
-              label="Jami chiqim"
-              value={formatMoney(totals.net)}
-              note={isSearching ? 'Qidiruv natijasi, kassadan ketgan' : 'Bugun kassadan ketgan'}
+              label="Chiqim"
+              value={!isSearching && !dayTile ? 'Yuklanmoqda…' : formatMoney(chiqim.amount)}
+              note={chiqim.note}
             />
             <MoneyField
-              label="Kutilayotgan qaytim"
+              label="Qaytishi kutilayotgan avans"
               value={formatMoney(totals.pendingRepay)}
               note={isSearching ? 'Qidiruv natijasidagi ochiq avanslar' : 'Bugungi ochiq avanslar'}
             />
@@ -141,6 +156,7 @@ export function ExpensesPage() {
             onSelect={(item) => setSelectedId(item.id)}
             isLoading={listLoading}
           />
+          {!isSearching ? <PayoutRows payouts={daily?.ledger.lines.waiterPayouts ?? []} /> : null}
         </Seam>
       </Screen>
 
@@ -160,7 +176,7 @@ export function ExpensesPage() {
       <ExpenseReturnDialog
         target={returnTarget}
         onClose={() => setReturnTarget(null)}
-        onSuccess={() => toast.success('Qaytim yozildi')}
+        onSuccess={() => toast.success('Qaytgan avans yozildi')}
       />
 
       <ExpenseWriteOffDialog

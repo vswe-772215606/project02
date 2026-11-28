@@ -50,6 +50,7 @@ export function CashflowSection({ report }: { report: DailyReport }) {
             value={formatMoney(report.checks.expenses.sameDayReversalAmount)}
             tone={Number(report.checks.expenses.sameDayReversalAmount) > 0 ? 'warning' : 'muted'}
           />
+          <Row label="Ofitsiantlarga berildi" value={formatMoney(report.ledger.outflow.waiterPayouts)} />
           <Row label="Jami ketgan pul" value={formatMoney(report.cashflow.cashOut)} bold />
         </div>
       </div>

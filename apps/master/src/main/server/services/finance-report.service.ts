@@ -26,12 +26,6 @@ function previousMonthBounds(now: Date): { start: Date; key: string } {
   return { start, key };
 }
 
-function formatMoney(value: string) {
-  return new Intl.NumberFormat('uz-UZ', {
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
-
 async function getOwnerUserId(): Promise<string | null> {
   const owners = await userRepo.findByRole(UserRole.OWNER);
   return owners.find((user) => user.isActive)?.id ?? null;

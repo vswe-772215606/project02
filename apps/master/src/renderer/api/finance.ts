@@ -1,10 +1,14 @@
 import { api } from './client';
-import type { DailyLedger } from './reports';
+import type { DailyLedger, DayMoney } from './reports';
 
-export type { DailyLedger };
+export type { DailyLedger, DayMoney };
 
 export type FinanceDaily = {
   date: string;
+  /** The day in the ledger's words (money rules §3.9). Every figure on Bugun and Kunlik moliya is read from here. */
+  money: DayMoney;
+  /** The Xizmat haqi rows, which are not in the dish tables (food only, D17). */
+  serviceLine: { qty: number; amount: string };
   sales: {
     closedOrders: number;
     grossSales: string;
@@ -36,6 +40,7 @@ export type FinanceDaily = {
     totalOut: string;
   };
   drawer: {
+    // Kassa: cash only (naqd Kirim − naqd Chiqim). Same as money.kassa.
     movement: string;
     outstandingDebts: string;
   };
@@ -58,6 +63,7 @@ export type FinanceDaily = {
     repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
     purchaseId: string | null;
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+    paymentMethod: 'CASH' | 'CARD';
   }>;
   closedOrders: Array<{
     id: string;
@@ -102,6 +108,7 @@ export type FinanceDaily = {
     repayable: boolean;
     repayStatus: 'NOT_REPAYABLE' | 'PENDING' | 'PARTIAL' | 'RETURNED' | 'WRITTEN_OFF';
     status: 'ACTIVE' | 'REVERSED' | 'REVERSAL';
+    paymentMethod: 'CASH' | 'CARD';
   }>;
   operatingExpensesTotal: {
     count: number;
@@ -161,6 +168,35 @@ export type ServiceChargeMatrix = {
   grandTotal: string;
 };
 
+export type WaiterPayout = {
+  id: string;
+  waiterId: string;
+  waiterName: string;
+  /** Signed so'm: negative is cash taken back. */
+  amount: string;
+  note: string | null;
+  paidAt: string;
+  createdById: string;
+  createdByName: string;
+};
+
+/** Each waiter's month (money rules D25): Ishlagan, Berilgan, and Qoldiq (all time since `since`). */
+export type WaiterPayMonth = {
+  month: string;
+  since: string;
+  waiters: Array<{
+    waiterId: string;
+    waiterName: string;
+    isActive: boolean;
+    orderCount: number;
+    earned: string;
+    paid: string;
+    owed: string;
+    payouts: WaiterPayout[];
+  }>;
+  totals: { orderCount: number; earned: string; paid: string; owed: string };
+};
+
 export const financeApi = {
   daily: (date?: string) =>
     api.get<FinanceDaily>(`/api/finance/daily${date ? `?date=${date}` : ''}`),
@@ -172,4 +208,8 @@ export const financeApi = {
     const qs = q.toString();
     return api.get<ServiceChargeMatrix>(`/api/finance/service-charge${qs ? '?' + qs : ''}`);
   },
+  waiterPay: (month?: string) => api.get<WaiterPayMonth>(`/api/finance/waiter-pay${month ? `?month=${month}` : ''}`),
+  /** `amount` is signed so'm: negative takes cash back. */
+  recordPayout: (body: { waiterId: string; amount: number; note?: string }) =>
+    api.post<WaiterPayout>('/api/finance/waiter-payouts', body),
 };

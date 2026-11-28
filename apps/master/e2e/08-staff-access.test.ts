@@ -99,21 +99,37 @@ describe('Waiter pay and line edits', () => {
   });
 });
 
-describe('Who sees profit', () => {
-  it('control: ADMIN cannot open the owner report', async () => {
+describe('Who sees profit (D18, D22)', () => {
+  it('[D22] ADMIN opens the whole Hisobot: kunlik, oylik and umumiy', async () => {
     const day = env.svc.time.tradingDayOf();
-    expect((await w.admin.call('GET', `/api/reports/daily?date=${day}`)).status).toBe(403);
+    const paths = [`/api/reports/daily?date=${day}`, `/api/reports/monthly?month=${day.slice(0, 7)}`, `/api/reports/summary?from=${day}&to=${day}`];
+    const statuses = await Promise.all(paths.map(async (p) => (await w.admin.call('GET', p)).status));
+    expect(statuses).toEqual([200, 200, 200]);
   });
 
-  it('[issue 20] ADMIN does not receive profit in the admin daily view', async () => {
+  it('control: a waiter opens neither Hisobot nor Kunlik moliya', async () => {
+    const day = env.svc.time.tradingDayOf();
+    const statuses = [
+      (await w.w1.call('GET', `/api/reports/daily?date=${day}`)).status,
+      (await w.w1.call('GET', `/api/finance/daily?date=${day}`)).status,
+    ];
+    expect(statuses).toEqual([403, 403]);
+  });
+
+  it('[D18] ADMIN receives the same Foyda the owner sees, and its terms', async () => {
+    await sale(w, w.w1, [[w.items.osh, 2]], { payments: [{ method: 'CASH', amount: 90000 }] });
     const day = env.svc.time.tradingDayOf();
     const admin = await w.admin.get(`/api/finance/daily?date=${day}`);
-    const leaked = {
-      'pnl.profit': admin.pnl?.profit,
-      'ledger.pnl.profit': admin.ledger?.pnl?.profit,
-      'mealSalesTotal.profit': admin.mealSalesTotal?.profit,
-    };
-    expect(Object.values(leaked).filter((v) => v !== undefined), JSON.stringify(leaked)).toEqual([]);
+    const owner = await w.owner.get(`/api/reports/daily?date=${day}`);
+    const foyda = n(owner.ledger.money.foyda);
+    expect({
+      admin: n(admin.ledger.money.foyda),
+      owner: foyda,
+      // the new word is still the core figure: Foyda is the profit the admin's own P&L shows
+      adminProfit: n(admin.pnl.profit),
+      terms: n(admin.ledger.money.sotuv) - n(admin.ledger.money.tanNarx) - n(admin.ledger.money.xarajat),
+      dishes: admin.mealSales.length > 0 && admin.mealSales.every((r: any) => r.profit !== undefined),
+    }).toEqual({ admin: foyda, owner: foyda, adminProfit: foyda, terms: foyda, dishes: true });
   });
 });
 

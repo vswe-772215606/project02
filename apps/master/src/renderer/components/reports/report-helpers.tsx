@@ -135,6 +135,7 @@ const ORDER_STATUS_LABEL: Record<string, string> = {
   OPEN: 'Ochiq',
   PARTIAL: 'Qisman',
   PAID: 'Yopilgan',
+  WRITTEN_OFF: 'Hisobdan chiqarildi',
 };
 
 // State-tone mapping, not a color palette: CANCELED is `inert` per Row's own
@@ -146,6 +147,7 @@ const ORDER_STATUS_TONE: Record<string, ChipTone> = {
   PAID: 'settled',
   OPEN: 'live',
   PARTIAL: 'selected',
+  WRITTEN_OFF: 'owed',
   CANCELED: 'inert',
 };
 
