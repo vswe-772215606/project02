@@ -156,4 +156,19 @@ describe('fitLegsToDue (Money Map issue 16)', () => {
     const legs: Leg[] = [cash(20_000), { method: 'CARD', amount: 86_000 }];
     expect(fitLegsToDue(legs, 106_000, 0)).toBe(legs);
   });
+
+  it('a discount bigger than the newest leg spills into the next one while Naqd is already 0', () => {
+    const legs: Leg[] = [cash(0), { method: 'CARD', amount: 50_000 }, { method: 'DEBT', amount: 30_000 }];
+    expect(fitLegsToDue(legs, 40_000, 0)).toEqual([
+      cash(0),
+      { method: 'CARD', amount: 40_000 },
+      { method: 'DEBT', amount: 0 },
+    ]);
+  });
+
+  it('a balancing index outside the legs changes nothing', () => {
+    const legs: Leg[] = [cash(20_000), { method: 'CARD', amount: 86_000 }];
+    expect([fitLegsToDue(legs, 50_000, 5), fitLegsToDue(legs, 50_000, -1)]).toEqual([legs, legs]);
+    expect(fitLegsToDue(legs, 50_000, 5)).toBe(legs);
+  });
 });
