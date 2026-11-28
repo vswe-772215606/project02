@@ -17,6 +17,7 @@ import { getPrisma } from '../lib/prisma';
 import { tradingDayOf, tradingDayRange } from '../lib/time';
 import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { auditService } from './audit.service';
+import { financeReportService } from './finance-report.service';
 import { reportsService } from './reports.service';
 
 type Ledger = Awaited<ReturnType<typeof reportsService.ledgerForRange>>;
@@ -132,8 +133,9 @@ export const dayCloseService = {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw Errors.DayAlreadyClosed();
       throw error;
     }
-    // Task 9 sends the owner's report here, after the commit, and returns its outcome.
-    return { close: await this.dto(saved), report: 'OFF' as const };
+    // The owner's report goes after the commit, bounded and never fatal (D21).
+    const report = await financeReportService.reportAfterClose(saved.id);
+    return { close: await this.dto(saved), report };
   },
 
   /** Live figures: the window re-read now, so a correction moves Kutilgan and Farq. */

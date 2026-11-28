@@ -1,12 +1,19 @@
 import { UserRole } from '@prisma/client';
+import { closeBlockLines } from '../lib/day-close-message';
+import { formatDateTimeUZ } from '../lib/format';
+import { createSerialRunner } from '../lib/serial-runner';
+import { within } from '../lib/within';
+import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { settingRepo } from '../repositories/setting.repo';
 import { userRepo } from '../repositories/user.repo';
 import { auditService } from './audit.service';
+import { dayCloseService } from './day-close.service';
 import { reportsService } from './reports.service';
 import { settingsService } from './settings.service';
-import { telegramBotService } from './telegram-bot.service';
+import { telegramBotService, type DeliveryResult } from './telegram-bot.service';
 import {
   clockToTradingMinutes,
+  shiftTradingDay,
   tradingMinutes,
   tradingDayOf,
   tradingDayStart,
@@ -31,7 +38,108 @@ async function getOwnerUserId(): Promise<string | null> {
   return owners.find((user) => user.isActive)?.id ?? null;
 }
 
+/** What the close's HTTP response says about the owner's report. */
+export type CloseReportOutcome = DeliveryResult | 'OFF' | 'PENDING';
+
+/** One owner report at a time: the close and the 05:00 run must never send the same day twice. */
+const serial = createSerialRunner();
+
+type ReportKind = 'closed' | 'late' | 'unclosed';
+type DayCloseRow = NonNullable<Awaited<ReturnType<typeof dayCloseRepo.findById>>>;
+
+/**
+ * The audit row of one report send. REPORT_SENT only when Telegram accepted
+ * it. BOT_OFF is logged only when a person's action asked for the send
+ * (`logBotOff`): the scheduler would otherwise log it every minute while the bot starts.
+ */
+async function logDelivery(date: string, kind: ReportKind, result: DeliveryResult, logBotOff: boolean): Promise<void> {
+  if (result === 'BOT_OFF' && !logBotOff) return;
+  const userId = await getOwnerUserId();
+  if (!userId) return;
+  await auditService.log({
+    userId,
+    action: result === 'SENT' ? 'REPORT_SENT' : 'REPORT_SEND_FAILED',
+    entityType: 'Report',
+    metadata: result === 'SENT'
+      ? { date, kind, channel: 'telegram' }
+      : { date, kind, channel: 'telegram', reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
+  });
+}
+
+/** The trading day's report (P3's message, read from the ledger) for a day key. */
+async function dayReportText(day: string): Promise<string> {
+  const anchor = tradingDayStart(day);
+  return telegramBotService.formatReportMessage(anchor, await reportsService.daily(anchor));
+}
+
+/** The close block, its figures read live from the ledger and the stored close row. */
+async function closeBlockText(c: DayCloseRow): Promise<string> {
+  const f = await dayCloseService.figures(c);
+  // The previous count was made before yesterday: a day between them was never closed.
+  const windowFrom = tradingDayOf(c.windowStart) < shiftTradingDay(c.day, -1)
+    ? `${formatDateTimeUZ(c.windowStart)} — ${formatDateTimeUZ(c.closedAt)}`
+    : null;
+  return closeBlockLines({
+    closedAt: formatDateTimeUZ(c.closedAt).slice(11),
+    closedBy: c.closedBy.fullName,
+    windowFrom,
+    opening: Number(c.opening),
+    cashIn: f.cashIn,
+    cashOut: f.cashOut,
+    expected: f.expected,
+    counted: Number(c.counted),
+    diff: f.diff,
+    carryOver: Number(c.carryOver),
+    handedOver: f.handedOver,
+    unpaidService: Number(c.unpaidServiceAtClose),
+  }).join('\n');
+}
+
+async function closeReportText(c: DayCloseRow, header?: string): Promise<string> {
+  const parts = [await dayReportText(c.day), '', await closeBlockText(c)];
+  return (header ? [header, '', ...parts] : parts).join('\n');
+}
+
+/** Sends a close's report and stamps it sent only when Telegram accepted it. Call inside `serial`. */
+async function sendCloseReportNow(c: DayCloseRow, logBotOff: boolean): Promise<DeliveryResult> {
+  const result = await telegramBotService.sendMessage(await closeReportText(c));
+  await logDelivery(c.day, 'closed', result, logBotOff);
+  if (result === 'SENT') await dayCloseRepo.markReportSent(c.id, new Date());
+  return result;
+}
+
 export const financeReportService = {
+  /** D21: on once Telegram is configured, unless the owner turned it off. */
+  ownerDayReportEnabled(): boolean {
+    if (!settingsService.get('telegram_bot_token') || !settingsService.get('owner_telegram_chat_id')) return false;
+    return settingsService.get('daily_report_telegram_enabled') !== 'false';
+  },
+
+  /** The close's report, once. A report already sent answers SENT without sending again. */
+  sendCloseReport(closeId: string): Promise<DeliveryResult | 'OFF'> {
+    return serial(async () => {
+      if (!this.ownerDayReportEnabled()) return 'OFF';
+      const c = await dayCloseRepo.findById(closeId);
+      if (!c) return 'OFF';
+      if (c.reportSentAt) return 'SENT';
+      return sendCloseReportNow(c, true);
+    });
+  },
+
+  /**
+   * Called by the close after its transaction committed. Waits at most 5 s (a
+   * slower send keeps running and still stamps reportSentAt) and never throws:
+   * a failed send never fails the close.
+   */
+  async reportAfterClose(closeId: string): Promise<CloseReportOutcome> {
+    try {
+      return await within(this.sendCloseReport(closeId), 5_000);
+    } catch (error) {
+      console.error('[report] close report failed:', error);
+      return 'FAILED';
+    }
+  },
+
   shouldSendDailyTelegram(now = new Date()) {
     if (!settingsService.getBool('daily_report_telegram_enabled')) {
       return false;
@@ -82,19 +190,16 @@ export const financeReportService = {
     const report = await reportsService.daily(reportDayAnchor);
     const message = telegramBotService.formatReportMessage(reportDayAnchor, report);
 
-    try {
-      await telegramBotService.sendMessage(message);
-    } catch (error) {
+    // Marked sent only when Telegram accepted it; otherwise the next minute tries again.
+    const result = await telegramBotService.sendMessage(message);
+    if (result !== 'SENT') {
       await auditService.log({
         userId: ownerUserId,
         action: 'REPORT_SEND_FAILED',
         entityType: 'Report',
-        metadata: {
-          date: reportDayKey,
-          reason: error instanceof Error ? error.message : 'Unknown error',
-        },
+        metadata: { date: reportDayKey, reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
       });
-      throw error;
+      return;
     }
 
     await settingRepo.upsert('daily_report_last_sent_date', reportDayKey);
@@ -171,20 +276,17 @@ export const financeReportService = {
     const report = await reportsService.monthly(start);
     const message = telegramBotService.formatMonthlyMessage(report);
 
-    try {
-      await telegramBotService.sendMessage(message);
-    } catch (error) {
+    // Marked sent only when Telegram accepted it; BOT_OFF and FAILED leave the
+    // month unsent, so the next minute tries again.
+    const result = await telegramBotService.sendMessage(message);
+    if (result !== 'SENT') {
       await auditService.log({
         userId: ownerUserId,
         action: 'REPORT_SEND_FAILED',
         entityType: 'Report',
-        metadata: {
-          period: key,
-          kind: 'monthly',
-          reason: error instanceof Error ? error.message : 'Unknown error',
-        },
+        metadata: { period: key, kind: 'monthly', reason: result === 'BOT_OFF' ? 'bot_off' : 'telegram_failed' },
       });
-      throw error;
+      return;
     }
 
     await settingRepo.upsert('monthly_report_last_sent_month', key);

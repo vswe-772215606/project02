@@ -3,6 +3,7 @@
  * figure comes in already computed (`closeFigures` in ./day-close, cash from
  * the ledger's money words); nothing is added up here. Names are escaped.
  */
+import { escapeHtml } from './escape-html';
 import { formatUZS } from './format';
 
 export const UNCLOSED_HEADER = '<b>Kun yopilmadi</b> — kassa sanalmadi';
@@ -24,10 +25,6 @@ export type CloseBlock = {
   /** What the till still owes the waiters (Ofitsiantlar qoldig'i); the line is left out at 0. */
   unpaidService: number;
 };
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 const som = (n: number) => `<b>${formatUZS(n)}</b> so'm`;
 
