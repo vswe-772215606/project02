@@ -140,7 +140,7 @@ includes `src/main/**/*.test.ts` as well as `src/renderer/**/*.test.ts` — adde
 `feat/auto-update`, which put the first testable pure logic in `src/main`.
 It covers pure modules only; there is no component testing.
 
-**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, about 550 tests in 36
+**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 550 tests in 36
 files; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
 money action) is separate from `pnpm test`: each file boots the real Express app in-process on its own copy of a
 freshly migrated SQLite and drives it over HTTP. Run it in the Docker harness (`NO_COLOR` because the

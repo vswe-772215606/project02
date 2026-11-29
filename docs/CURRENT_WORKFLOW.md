@@ -1158,9 +1158,8 @@ warning about a deleted file reads as current until someone checks the path exis
   pure modules only — `payment-legs`, `money-input`, `pin-lockout`, `errorHandler`, `alert.service`
   (with Telegram mocked), `day-money`, `receipt-builder` and the like. The finance e2e suite
   (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 36 files) drives the real server over HTTP in
-  the Docker harness: about 550 tests with 7 failing on purpose (at the time of writing, 2026-11-29: 502
-  at a17b1a3 plus the 15, 18 and 14 tests the upgrade, ledger and day-close lanes added, each lane
-  measured at 517, 520 and 516 with 7 failing; the merged branch's own full run is not recorded here).
+  the Docker harness: 550 tests, 543 passing and 7 failing on purpose (full run of the merged branch at 37a37a5,
+  2026-11-29).
   The seven are the four "Pul shakli — whole so'm as JSON numbers on the wire" tests, "Bekor qilish from
   CLOSED → refused", the `"portions per bill" 1.50 is not rounded like money` pin and `[issue 14]` (in the
   bill register, Naqd + Karta + Qarz adds up to the "Sof" column); each pins a defect a later package owns
