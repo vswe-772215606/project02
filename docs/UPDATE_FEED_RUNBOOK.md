@@ -275,6 +275,25 @@ release after that can arrive on its own.
    To force it: Sozlamalar → Dastur yangilanishi → Tekshirish. The operator gets a prompt in
    Uzbek showing how many orders are open, and chooses.
 
+### 3.3 The first build of the money rules (0.2.0)
+
+`apps/master/package.json` already says `0.2.0`, and the updater is not involved: the feed is not
+restored yet (§2.5), so this version is installed by hand. To build the production installer without
+making a Release, run the workflow on the branch (the default variant is `production`; a manual run
+does not check the version against a tag and attaches nothing to a Release, it leaves the installer as
+the run's artifact `chayxana-master-windows-installer`):
+
+```bash
+gh workflow run build-windows.yml --ref feat/money-rules-build -f variant=production
+gh run watch
+gh run download <run-id> -n chayxana-master-windows-installer
+```
+
+A **tag push** (`git tag v0.2.0 && git push origin v0.2.0`) always builds `production`, fails when the
+tag differs from the package version, and creates a GitHub Release with the `.exe`, `.exe.blockmap` and
+`latest.yml`. It does not touch the feed; `deploy/publish-update.sh 0.2.0` does, by hand. Do not tag until
+the checks in §4a ("After installing") have passed on a copy of the till's database.
+
 ---
 
 ## 4. Rolling back
@@ -324,6 +343,23 @@ this before installing one, and when the till shows "Dastur ishga tushmadi" afte
    `%APPDATA%`. The start makes a full backup copy and writes the migrated database beside the
    live one before it replaces it.
 
+4. **Uninstall the trial** "Chayxana Master (Yangi)" if it is still on the till (Apps & features). It
+   is a different app with its own data directory (`%APPDATA%\chayxana-master-next\`, or
+   `%APPDATA%\@chayxanamaster\` for the first trial build) and port 4100; the production installer
+   neither replaces nor touches it, so it would otherwise stay on the till beside the real one
+   (`CLAUDE.md` "Build variants").
+
+### How a start upgrades the database
+
+In order: a stale `master.sqlite.migrating` is deleted; if `master.sqlite-journal` or `-wal` is not
+empty, a forced backup is made and real SQLite recovers the file (the start refuses if a side file
+remains); the file is read, a backup is made when migrations are pending, and the migrations run in
+memory (a failing one leaves the file untouched); when nothing changed the file is not rewritten;
+otherwise it is written to `master.sqlite.migrating`, fsynced, checked (size, integrity, the migration
+ids) and renamed over `master.sqlite`; only then are old backups pruned (5 kept) and the app's own
+database client opened. `waiter_pay_since` is set to the upgrade's trading day, once; the OWNER can move
+it in Sozlamalar (`Ofitsiant haqi hisobi boshlanadigan kun`).
+
 ### Where the backups are, and what they are called
 
 - Production: `%APPDATA%\@chayxana\master\data\backups\`. The `next` (trial) build:
@@ -345,6 +381,32 @@ The migration or the final write failed and the live `master.sqlite` was left ex
 was. No restore is needed. Send the photo of the dialog and
 `%APPDATA%\@chayxana\master\logs\startup.log`. To keep trading meanwhile, reinstall the previous
 version: it opens the same, unchanged file.
+
+### After installing: first-start checks
+
+1. `%APPDATA%\@chayxana\master\logs\startup.log` should show `database backup saved: …`, one
+   `migration <id>: applying` and `applied` line per new migration (the last is
+   `20261006100000_written_off_debt_status`), `database written to disk (N bytes, via
+   master.sqlite.migrating)`, `SQLite bootstrap success`, and no `.migrating` file left in `data\`.
+   On an already migrated database the backup and write lines do not appear.
+2. `data\backups\` holds a `master-before-0.2.0-….sqlite`.
+3. Sozlamalar → `Ofitsiant haqi hisobi boshlanadigan kun` shows the day of the upgrade (owner login), and
+   the owner-report toggle is on.
+4. On a quiet moment, or better on a copy of the database first: one test bill, one expense, one close.
+
+### Windows-only checks (not run in development)
+
+Everything above was proved on Linux in the dev container. These three were not, and each is safe to do
+on a **copy** of the data directory (install the build, point it at a copy, or run the copy on a spare PC):
+
+1. **The replace.** Install over a copy; `startup.log` must show `database written to disk … via
+   master.sqlite.migrating` and no `.migrating` file may remain. This proves that the rename over the
+   database works on NTFS, with antivirus running.
+2. **The recovery.** On a copy, end the old app in Task Manager while it is busy so that
+   `master.sqlite-journal` is left, start the new build: `startup.log` must show `unfinished write
+   recovered by SQLite`, the journal must be gone, and the data must be the same as before.
+3. **The failure dialog.** Start a copy with an unwritable `backups` folder: the box `Dastur
+   ishga tushmadi` must read well (the long path, the Uzbek apostrophes) and name the backup and log.
 
 ### Restoring (Windows, the app closed)
 

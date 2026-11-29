@@ -80,10 +80,14 @@ persist.
 uses `--success-ink` (hsl(105 15% 33%), #4E6148, class `text-success-ink`), which measures 4.6:1 on
 the page, 6.1:1 on a card and 5.5:1 on a raised row, because `--success` itself is 1.4:1 as text.
 
-`--warning` (#C9A05C) and `--destructive` (#9E5A51) are fills likewise (1.7:1 and 3.6:1 as text on the page). Owed or pending
-money drawn as text uses `--warning-ink` (hsl(37 50% 29%), #6F5325, `text-warning-ink`) and `--destructive-ink`
-(hsl(7 32% 38%), #804942, `text-destructive-ink` / `text-owed-ink`); both measure at least 4.9:1 on the page and
-5.3:1 on the card, raised and pressed fills.
+`--warning` (#C9A05C) is a fill only (1.7:1 as text on the page); owed-to-us or pending money drawn as
+text uses `--warning-ink` (hsl(37 50% 29%), #6F5325, class `text-warning-ink`), which measures 4.9:1 on
+the page, 6.5:1 on a card, 5.8:1 on a raised row and 5.3:1 on a pressed one.
+
+`--destructive` (#9E5A51) is a fill only (3.6:1 as text on the page, below 4.5:1 on three of the four
+grounds); owed money and errors drawn as text use `--destructive-ink` (hsl(7 32% 38%), #804942, classes
+`text-destructive-ink` and `text-owed-ink`), which measures 4.9:1 on the page, 6.4:1 on a card, 5.8:1 on
+a raised row and 5.3:1 on a pressed one.
 
 **This repaints the whole app, not just the converted components.** These are the same
 `:root` variables every unconverted shadcn primitive already consumes, so `dialog`, `sheet`,

@@ -4,7 +4,9 @@
 slice 1 built on `fix/server-money-guards`, the rest building on `feat/money-rules`;
 P1 (guards-2) built on its branch; P2 (the trading day, D11) built on
 `feat/money-rules-build-p2`; P6 (D14, D16, D24, D25) built on `feat/money-rules-build`; P4 (D4, D13, D15, D23) built on `feat/money-rules-build`; P3 (D9, D10, D17, D18, D22) built on `feat/money-rules-build` — its D19
-printed-bill layout is not built (no Windows compiler for `receipt.exe`); P5 (D12, D21) built on `feat/money-rules-build`
+printed-bill layout is not built (no Windows compiler for `receipt.exe`); P5 (D12, D21) built on `feat/money-rules-build`;
+the final whole-branch review's fixes (2026-11-29) are on `feat/money-rules-build-p3` and described in
+the sections they touch
 **Base:** `feat/auto-update` (v0.1.4, the build the customer runs)
 **Inputs:** the 2026-09-30 finance audit — the Money Map
 (<https://claude.ai/artifact/5fWhB6Fb3tAs6aM1ZwVkYS>) and the finance test report
@@ -90,11 +92,17 @@ Egasiga berildi  = Sanaldi − Ertaga qoladi
   (and to its own trading day, whose 05:00–05:00 ledger is unchanged). A correction changes the
   Kutilgan and Farq of the close that covers it, read live, and never the next close's Ertalab
   kassada (the stored Ertaga qoladi). Only the latest close can be corrected (Sanaldi, Ertaga qoladi,
-  and Ertalab kassada on a first close). One close per trading day, always the server's current one.
+  and Ertalab kassada on a first close). One close per trading day, the server's current one, with
+  one exception built as a default (see §6): a count from 05:00 to 12:00 when the previous trading day
+  has no close closes that day (`closeDayFor`).
 - Built: P5, `feat/money-rules-build`. The close stores `opening`, `cashInAtClose`, `cashOutAtClose`,
   `expectedAtClose`, `counted`, `carryOver` and `unpaidServiceAtClose`; shown figures are re-read.
   An expense or its undo needs `correction: true` also when its moment is before the latest count;
-  the date rule (a trading day before today's) is unchanged.
+  the date rule (a trading day before today's) is unchanged. A correction keeps the moment it was
+  given (it is not moved inside a count's window), so a create and its undo land in the same close.
+  A close is refused as stale (`DAY_CLOSE_STALE`) when a back-dated row lands during it, bounded to one
+  minute past the count, and as `DAY_CLOSE_CLOCK` when the clock is not later than the previous count.
+  The window's cash on the form is `Oraliqdagi naqd kirim` / `chiqim`.
 
 ### 3.4 Correcting a closed day (D13)
 
@@ -132,7 +140,10 @@ Egasiga berildi  = Sanaldi − Ertaga qoladi
 ### 3.7 Waiter pay (D16)
 
 Built as money-model §4: `WaiterPayout`, Ishlagan · Berilgan · Qoldiq per waiter. A payout is
-naqd Chiqim and never Xarajat. Partial and weekly payouts work.
+naqd Chiqim and never Xarajat. Partial and weekly payouts work. Qoldiq counts from `waiter_pay_since`,
+which the upgrade sets to its own trading day (not the 1st of the month) and only the OWNER can move
+(Sozlamalar). Everyone who earned Xizmat haqi is listed, an owner or admin who took a bill included, and
+can be paid.
 
 ### 3.8 Discount (D3 confirmed)
 
@@ -199,6 +210,12 @@ and not printed; the payment recorded is unchanged.
   start, oldest first. The report is sent after the close commits, bounded at 5 s, and never fails
   the close. An absent `daily_report_telegram_enabled` row means on (only the development seed wrote
   `'false'`); the send-time setting is no longer read.
+- Built after the final review: the day section is headed with its 05:00 to 05:00 span and carries
+  `Tuzatishlar: N ta` and, when some did not reach the owner, `Shundan egasiga yetib bormagan: M ta`. A
+  correction's message follows the owner-report switch and its failure is recorded
+  (`REPORT_SEND_FAILED`, entity type `CorrectionMessage`). A first report sent after its day ended shows
+  what came after the count. A bot that cannot start is retried (30 s, 1 min, 2 min, then every 5 min)
+  and a due report writes one `bot_off` record a day. One Telegram send is bounded at 30 s.
 
 ## 4. Defects that need no decision — defaults
 
@@ -304,14 +321,24 @@ monthly, does the month's Xizmat haqi stay in the drawer until payday? The close
 unpaid Qoldiq beside "Ertaga qoladi" with a one-tap "Shuncha qoldirish" either way and enforces
 nothing (built, P5).
 
-Questions the build of P5 raised, for Barkamol (the default holds until he answers; none changes a
-formula): (1) which trading day a count at 05:30 by an admin who forgot last night belongs to — today
-it is labelled the new day, and that evening's count is then refused; (2) whether Keldi payments and
-avans returns should carry Naqd/Karta (today always naqd Chiqim and naqd Kirim); (3) whether it is acceptable that
-the shrink of a Karta or Nasiya leg by a typed discount is one-way while digits are typed; (4) how a
-negative Xarajat should read in the PDF (now the ledger figure, no operator). From the plan, still
-open: a count before noon labelled with the day before, and days with no activity getting no report
-(skipped). Answered by the build: the report is on for tills whose row is absent, and positive money
+Questions the build raised, for Barkamol (the default holds until he answers; none changes a
+formula): (1) which trading day a count between 05:00 and 12:00 by an admin who forgot last night
+belongs to: the default, set by the controller, is that it closes that previous day when it has no close
+(`closeDayFor`); the alternative is today, and that evening's count is then refused; (2) whether Keldi
+payments and avans returns should carry Naqd/Karta (today always naqd Chiqim and naqd Kirim); (3) whether
+it is acceptable that a discount typed after a Karta or Nasiya leg shrinks that leg, one way, while digits
+are typed; (4) whether Escape should ask before discarding typed figures everywhere (it asks in the close
+form and the expense and debt write-off dialogs); (5) the Qoldiq start date: the default is the upgrade's
+trading day; (6) how a negative Xarajat should read in the PDF (now the ledger figure, no operator). From
+the plan, still open: days with no activity getting no report (skipped).
+
+Known limits of the build (not built or accepted): the printed bill's layout (§3.11, needs a Windows
+build of `receipt.exe`); the "one active order per table" index is still missing from the database; a
+range over two days whose cost ends in .5 can differ by 1 so'm from the month's Jami; a Telegram send
+accepted after its 30 s bound can be sent twice once across a restart, and the once-a-day `bot_off`
+record is kept in memory; the catch-up drops days older than 7; `summary.cash.*` is on an older reversal
+rule and `report-range-view` still reads two of its figures; nothing in the upgrade path or the
+dialogs was verified on Windows hardware (`docs/UPDATE_FEED_RUNBOOK.md` §4a lists the checks). Answered by the build: the report is on for tills whose row is absent, and positive money
 text uses a text-only green (`--success-ink`).
 
 ## 7. Slices

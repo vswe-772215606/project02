@@ -27,7 +27,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `fix/server-money-guards` | Slice 1, PRD 14 | Built; `feat/money-rules` is built on it. |
 | `feat/money-rules` | The money rules programme (`docs/superpowers/specs/2026-09-30-money-rules-design.md` §7) | Wave 1 is P7 discount-qaytim, P1 guards-2, P2 trading-day, merged in that order; the plans are `docs/superpowers/plans/2026-10-02-money-*.md`. |
 | `feat/web-platform` | Electron → web migration | Unchanged: `apps/master` deliberately does not build there; the demo runs from `../project02-demo`. |
-| `feat/money-rules-build` | All seven money packages built on one branch (P7, P1, P2, P3, P4, P6, P5; the sibling branches `-p2` and `-p3` are its working lanes) | Built and gated; not merged to `main`. Not built: the printed bill's new layout (needs a Windows build of `receipt.exe`). Closing the day (P5) is described in `docs/CURRENT_WORKFLOW.md` §5; a few review fixes on sibling branches were still merging when it was written. |
+| `feat/money-rules-build` | All seven money packages built on one branch (P7, P1, P2, P3, P4, P6, P5; the sibling branches `-p2` and `-p3` are its working lanes) | Built and gated; not merged to `main`. Not built: the printed bill's new layout (needs a Windows build of `receipt.exe`). Closing the day (P5) and the final whole-branch review's fixes are described in `docs/CURRENT_WORKFLOW.md` §5 and §9; the version is 0.2.0, built by hand (`docs/UPDATE_FEED_RUNBOOK.md` §3.3), with release notes in `docs/RELEASE_NOTES_0.2.0.md`. |
 | `main` | Do not target | The same commit as `feat/money-rules` (`09441a3`, fast-forwarded 2026-10-06); `feat/money-rules-build` is ahead of both. |
 
 The money plans are built package by package on one branch, `feat/money-rules-build`, in the merge
@@ -130,7 +130,7 @@ pnpm build:printer:win                     # build receipt.exe via MSVC (Windows
 Single-file typecheck: `pnpm --filter @chayxana/<app> typecheck`.
 
 **Vitest is configured** (`pnpm test` / `pnpm test:watch` in `apps/master`) — added on
-`fix/customer-feedback`, currently **776 tests over 70 files** (the waiter apps' pure tests included; the list below is the original core, not every file): `format`, `payment-legs`,
+`fix/customer-feedback`, currently **949 tests over 77 files** (the waiter apps' pure tests included; the list below is the original core, not every file): `format`, `payment-legs`,
 `server-port`, `navigation`, `updater-view`, `updater.store` and `confirm-result` in the renderer,
 plus `updater-state`, `updater-messages`, `money-input`, `pin-lockout`, `sqlite-url`,
 `errorHandler` and `alert.service` (Telegram mocked) in the main process, and since 2026-10-20
@@ -140,7 +140,7 @@ includes `src/main/**/*.test.ts` as well as `src/renderer/**/*.test.ts` — adde
 `feat/auto-update`, which put the first testable pure logic in `src/main`.
 It covers pure modules only; there is no component testing.
 
-**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 487 tests in 28
+**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, about 550 tests in 36
 files; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
 money action) is separate from `pnpm test`: each file boots the real Express app in-process on its own copy of a
 freshly migrated SQLite and drives it over HTTP. Run it in the Docker harness (`NO_COLOR` because the
@@ -157,10 +157,12 @@ docker exec -e NO_COLOR=1 -w /app/apps/master <project>-master-dev-1 \
 Every project binds host ports 4020 and 5199, so only one runs at a time: bring the other down
 first.
 
-**7 of the 487 fail on purpose** (480 pass; at the time of writing, 2026-11-29, on
-`feat/money-rules-build-p3`): the four "whole so'm as JSON numbers" tests (money goes out as strings),
-the 403 on cancelling a closed bill, "portions per bill" rounding and the `[issue 14]` bill-register
-sum (Naqd + Karta + Qarz against Sof) — so judge a change by which tests flip, never by a green run. `e2e/prod-forensics.ts` is the read-only diagnostic for a
+**7 of the roughly 550 fail on purpose** (at the time of writing, 2026-11-29, on
+`feat/money-rules-build-p3`; each lane measured 7 failing, the merged branch's full run is not recorded):
+the four "whole so'm as JSON numbers" tests (money goes out as strings), the 403 on cancelling a closed
+bill, the "portions per bill" rounding pin and the `[issue 14]` bill-register sum (Naqd + Karta + Qarz
+against Sof) — so judge a change by which tests flip, never by a green run. The names are in
+`.superpowers/gates/e2e-floor-failed.txt`. `e2e/prod-forensics.ts` is the read-only diagnostic for a
 copy of the till's database (STATE.md).
 
 Everything else is verified by the `scripts/smoke-*.ts` family (some run in-process against a throwaway SQLite; the three above, plus `smoke-summary-report.ts`, drive a **running** server over HTTP instead — see the Docker harness below) plus manual flows. Note: `tsc -b` does not typecheck anything under `scripts/` (`npx tsc --listFiles -p tsconfig.main.json | grep -c "/scripts/"` → `0`) — every script here is entirely untypechecked; running it is the only check it gets.
