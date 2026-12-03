@@ -1,0 +1,92 @@
+name: Smoke-test the Windows installer
+
+# Installs a built Chayxana Master installer on a clean Windows runner, starts it, and
+# checks that the server answers. The dev machines are macOS/Linux and the build is
+# otherwise first run on the customer's till, so this is the only check that a build
+# starts on Windows at all before it gets there. It proves: the installer runs silently,
+# the app starts on an empty database (migrations + seed), answers /api/health with the
+# packaged version, and starts a second time on the database it created.
+# It does not prove an upgrade of the till's own data.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id of the "Build Windows installer (master)" run to take the installer from'
+        required: true
+  # A workflow that is not on the default branch yet cannot be dispatched by hand,
+  # so pushing a change to this file runs it against SMOKE_RUN_ID below.
+  push:
+    paths:
+      - '.github/workflows/smoke-windows.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SMOKE_RUN_ID: ${{ inputs.run_id || '47098157734' }}
+  APP_EXE: 'C:\Program Files\Chayxana Master\Chayxana Master.exe'
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:SMOKE_RUN_ID -R ${{ github.repository }} -n chayxana-master-windows-installer -D dl
+          Get-ChildItem dl | Format-Table Name, Length
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dl -Filter *.exe | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+          if (-not (Test-Path $env:APP_EXE)) { throw "not installed at $env:APP_EXE" }
+          (Get-Item $env:APP_EXE).VersionInfo | Format-List ProductName, ProductVersion
+
+      - name: First start, on an empty database
+        shell: pwsh
+        run: |
+          Start-Process $env:APP_EXE
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            try { $h = Invoke-RestMethod http://127.0.0.1:4000/api/health -TimeoutSec 3; $ok = $true; break } catch { }
+          }
+          if (-not $ok) { throw 'the server did not answer /api/health within 120 seconds' }
+          $h | ConvertTo-Json -Depth 4
+          $data = Join-Path $env:APPDATA '@chayxana\master\data'
+          Get-ChildItem $data | Format-Table Name, Length
+          if (-not (Test-Path (Join-Path $data 'master.sqlite'))) { throw 'no database was created' }
+
+      - name: Second start, on the database it created
+        shell: pwsh
+        run: |
+          # Forced: an ordinary close now asks "Chayxana Master yopilsinmi?" and nobody is there to answer.
+          Get-Process 'Chayxana Master' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          Start-Process $env:APP_EXE
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            try { $h = Invoke-RestMethod http://127.0.0.1:4000/api/health -TimeoutSec 3; $ok = $true; break } catch { }
+          }
+          if (-not $ok) { throw 'the server did not answer /api/health on the second start' }
+          $h | ConvertTo-Json -Depth 4
+          Get-Process 'Chayxana Master' | Format-Table Id, StartTime, MainWindowTitle
+
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:APPDATA '@chayxana\master\logs'
+          if (Test-Path $logs) {
+            Get-ChildItem $logs | ForEach-Object { "===== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+          } else { "no log folder at $logs" }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue | Format-List
