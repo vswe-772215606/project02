@@ -1,4 +1,5 @@
 import { getMasterUrl } from '../lib/env';
+import { withRequestTimeout } from '../lib/request-timeout';
 import { useConnectionStore } from '../stores/connection.store';
 import { isSessionLoss } from './session-loss';
 
@@ -27,9 +28,18 @@ export const api = {
     }
     headers.set('Content-Type', 'application/json');
 
-    const response = await fetch(`${masterUrl}${path}`, {
-      ...options,
-      headers,
+    // The limit covers the body too. A timeout or a transport failure throws
+    // the network error from here, before any status is looked at, so it can
+    // never be read as a lost session.
+    const { response, text } = await withRequestTimeout(async (signal) => {
+      const res = await fetch(`${masterUrl}${path}`, {
+        ...options,
+        headers,
+        signal,
+      });
+      // A lost session is decided by the status alone; its body is not read.
+      const body = isSessionLoss(res.status, sentToken) ? '' : await res.text();
+      return { response: res, text: body };
     });
 
     if (isSessionLoss(response.status, sentToken)) {
@@ -38,9 +48,9 @@ export const api = {
       throw Object.assign(new Error('UNAUTHORIZED'), { code: 'UNAUTHORIZED' });
     }
 
-    let data: any;
+    let data: unknown;
     try {
-      data = await response.json();
+      data = JSON.parse(text);
     } catch {
       throw Object.assign(
         new Error(`Server error (${response.status})`),
@@ -49,7 +59,11 @@ export const api = {
     }
 
     if (!response.ok) {
-      throw data.error || { message: 'Unknown error' };
+      const error = typeof data === 'object' && data !== null
+        ? (data as { error?: Record<string, unknown> }).error
+        : undefined;
+      // The server's own `{ code, message, details }`, plus the HTTP status.
+      throw { ...(error || { message: 'Unknown error' }), status: response.status };
     }
 
     return data as T;

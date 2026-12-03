@@ -35,7 +35,7 @@ export function FinanceDrawerPanel({
   }
 
   const { money } = data;
-  // Mahsulot xaridi + Ofitsiantlarga berildi + Boshqa = Chiqim (naqd), each read from the payload.
+  // Mahsulot xaridi + Ofitsiantlarga berildi + Egasi oldi + Boshqa = Chiqim (naqd), each read from the payload.
   const figures = drawerFigures(money, data.outflow, data.ledger.outflow.waiterPayouts);
 
   return (
@@ -91,6 +91,12 @@ export function FinanceDrawerPanel({
             <span className="pl-4 text-muted-foreground">Ofitsiantlarga berildi</span>
             <RowMoney className="text-muted-foreground">{figures.ofitsiantlarga}</RowMoney>
           </Row>
+          {figures.egasiOldi !== null ? (
+            <Row columns={ROW_COLUMNS}>
+              <span className="pl-4 text-muted-foreground">Egasi oldi</span>
+              <RowMoney className="text-muted-foreground">{figures.egasiOldi}</RowMoney>
+            </Row>
+          ) : null}
           <Row columns={ROW_COLUMNS}>
             <span className="pl-4 text-muted-foreground">Boshqa</span>
             <RowMoney className="text-muted-foreground">{figures.boshqa}</RowMoney>

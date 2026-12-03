@@ -11,6 +11,8 @@ export interface User {
 export interface LoginResponse {
   token: string;
   user: User;
+  /** Present and true when the login used a first-start password. */
+  mustChangePassword?: boolean;
 }
 
 export const authApi = {

@@ -1,5 +1,6 @@
 import { staleDraftCutoff } from './stale-draft';
 import { orderRepo } from '../repositories/order.repo';
+import { backupService } from '../services/backup.service';
 import { financeReportService } from '../services/finance-report.service';
 import { orderService } from '../services/order.service';
 
@@ -29,8 +30,15 @@ export async function runDraftCleanup(): Promise<void> {
   }
 }
 
-export function startScheduler(): void {
+/**
+ * `backupDir`: where the daily copy of the database goes (services/backup.service.ts).
+ * Only the packaged app passes it; without it no copy is made.
+ */
+export function startScheduler(options: { backupDir?: string } = {}): void {
   if (draftCleanupInterval || financeInterval) return;
+  backupService.configure(options.backupDir ?? null);
+  // runDailyBackup never throws; it is a no-op until a new trading day has no copy.
+  void backupService.runDailyBackup();
   // Run cleanup once on boot, then every 6 hours
   void runDraftCleanup();
   draftCleanupInterval = setInterval(() => void runDraftCleanup(), 6 * 60 * 60 * 1000);
@@ -48,6 +56,7 @@ export function startScheduler(): void {
     void financeReportService.runScheduledMonthlyTelegram().catch((error) => {
       console.error('[scheduler] monthly report send failed:', error);
     });
+    void backupService.runDailyBackup();
   }, 60 * 1000);
 }
 

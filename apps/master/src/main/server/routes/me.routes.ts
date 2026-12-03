@@ -8,3 +8,4 @@ meRouter.use(requireAuth);
 
 meRouter.get('/today-stats', meController.todayStats);
 meRouter.get('/range-stats', meController.rangeStats);
+meRouter.get('/rules', meController.rules);

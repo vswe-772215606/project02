@@ -31,6 +31,20 @@ export function closeDayFor(now: Date, previousTradingDayHasClose: boolean): str
   return today;
 }
 
+/**
+ * Whether a count made at `now` would be a second count on the same morning.
+ *
+ * A morning count closes the forgotten previous day. The screen stays on today
+ * and offers "Kunni yopish" again; a second press a few minutes later used to
+ * close TODAY, at 08:05, and that evening's real count was refused as "already
+ * closed". So before 12:00 a trading day that already holds a count (of
+ * whichever day) takes no other. From 12:00 on the day closes as usual.
+ */
+export function isRepeatMorningCount(now: Date, latestClosedAt: Date | null): boolean {
+  if (!latestClosedAt) return false;
+  return tradingDayOf(latestClosedAt) === tradingDayOf(now) && tradingMinutes(now) < clockToTradingMinutes(12, 0);
+}
+
 /** Trading days that have ended and still owe the owner their report (D21). */
 export function reportDaysDue(lastDone: string | null, currentDay: string, cap = 7): string[] {
   if (cap <= 0) return [];

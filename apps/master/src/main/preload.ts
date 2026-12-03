@@ -26,7 +26,7 @@ export type SavePdfResult = {
 contextBridge.exposeInMainWorld('chayxana', {
   saveFinancePdf: (payload: { defaultName: string; title?: string }): Promise<SavePdfResult> =>
     ipcRenderer.invoke('finance:save-pdf', payload),
-  saveDailyReportPdf: (payload: { date: string; defaultName?: string; title?: string }): Promise<SavePdfResult> =>
+  saveDailyReportPdf: (payload: { date: string; defaultName?: string; title?: string; token?: string | null }): Promise<SavePdfResult> =>
     ipcRenderer.invoke('reports:save-daily-pdf', payload),
   updater: {
     getState: (): Promise<UpdaterState> => ipcRenderer.invoke(UPDATER_CHANNELS.getState),

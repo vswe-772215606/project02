@@ -8,6 +8,8 @@ import { Panel } from '@/components/layout/Screen';
 import { Chip, Row, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { formatMoney, formatDateTime } from '@/lib/format';
+import { printFailureNotice } from '@/lib/confirm-result';
+import { canCancelOrder, isOpenOrder } from '@/lib/order-history';
 import { ItemPicker } from './ItemPicker';
 
 const LINE_COLUMNS = '1fr 110px';
@@ -31,7 +33,8 @@ function extractEditError(error: unknown): string {
 }
 
 /**
- * The order in hand — history and, while it's still SENT, editing.
+ * The order in hand — history and, while it's still open (DRAFT or SENT),
+ * editing and cancelling.
  *
  * Structure mirrors OrderTicket: a scrollable middle that either shows the
  * lines or (while adding) swaps to ItemPicker, a shrink-0 strip below it
@@ -51,7 +54,7 @@ export function OrderPanel({
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [reprintSuccess, setReprintSuccess] = useState(false);
 
-  const isEditable = order.status === 'SENT' || order.status === 'DRAFT';
+  const isEditable = isOpenOrder(order.status);
   const invalidateOrders = () => queryClient.invalidateQueries({ queryKey: ['orders'] });
 
   const reprintMutation = useMutation({
@@ -59,6 +62,19 @@ export function OrderPanel({
     onSuccess: () => {
       setReprintSuccess(true);
       setTimeout(() => setReprintSuccess(false), 3000);
+    },
+    // The bill is closed and paid whatever the printer did: say that the slip
+    // did not come out and what to check, as Tasdiqlash does, not the server's
+    // own message.
+    onError: (error: Error & { code?: string }) => {
+      const notice = printFailureNotice({
+        tableName: order.tableName,
+        orderType: order.orderType,
+        orderNumber: order.orderNumber,
+        billPrinted: false,
+        printErrorCode: error.code ?? null,
+      });
+      if (notice) toast.error(notice.title, { description: notice.description });
     },
   });
 
@@ -240,7 +256,7 @@ export function OrderPanel({
             <span className="text-[22px] font-semibold tabular-nums">{formatMoney(total)}</span>
           </div>
 
-          {order.status === 'SENT' ? (
+          {canCancelOrder(order.status) ? (
             <Button variant="destructive" className="w-full" onClick={() => onCancel(order)}>
               Bekor qilish
             </Button>

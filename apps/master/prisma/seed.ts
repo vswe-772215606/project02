@@ -149,6 +149,7 @@ async function main() {
   const expenseCategories = [
     { id: 'seed-cat-ingredients', name: 'Mahsulot xaridi', displayOrder: 0 },
     { id: 'seed-cat-operational', name: 'Operatsion', displayOrder: 1 },
+    { id: 'seed-cat-owner-draw', name: 'Egasi oldi', displayOrder: 2 },
   ];
 
   for (const category of expenseCategories) {

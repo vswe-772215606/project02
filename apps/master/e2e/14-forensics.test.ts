@@ -3,7 +3,7 @@
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Api, boot, buildWorld, capturePrints, openOrder, sale, sendOrder, type Env, type World } from './harness';
+import { allowWaiterSentEdits, Api, boot, buildWorld, capturePrints, openOrder, sale, sendOrder, type Env, type World } from './harness';
 import { runForensics } from './prod-forensics';
 
 const printer = capturePrints();
@@ -20,6 +20,7 @@ const yesterdayNoon = () => {
 beforeAll(async () => {
   env = await boot('forensics');
   w = await buildWorld(env.base);
+  await allowWaiterSentEdits(env); // the waiter edits sent bills in this file (see the helper)
   const cash = (amount: number) => ({ payments: [{ method: 'CASH', amount }] });
 
   await sale(w, w.w1, [[w.items.salat, 2]], cash(40000)); // no tan narx

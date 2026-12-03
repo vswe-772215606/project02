@@ -9,6 +9,7 @@ import { checkServerHealth } from './lib/network';
 import { AppShell } from './components/layout/AppShell';
 import { ConnectionDiagnostics } from './components/ConnectionDiagnostics';
 import { ToastViewport } from './components/ToastViewport';
+import { Button } from './components/ui/button';
 import { LoginPage } from './pages/LoginPage';
 import { ServerSetupPage } from './pages/ServerSetupPage';
 import { HomePage } from './pages/HomePage';
@@ -21,12 +22,15 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
 
-function BootScreen({ label }: { label: string }) {
+const HEALTH_RETRY_MS = 5000;
+
+function BootScreen({ label, children }: { label: string; children?: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-6">
       <div className="text-muted-foreground font-semibold uppercase tracking-widest text-xs animate-pulse">
         {label}
       </div>
+      {children}
     </div>
   );
 }
@@ -67,41 +71,57 @@ function RequireSetup({ children }: { children: React.ReactNode }) {
 
 function HealthCheckGate({ children }: { children: React.ReactNode }) {
   const { masterUrl, clearMasterUrl } = useMasterUrl();
-  const clearAuth = useAuthStore((s) => s.clearAuth);
   const markSuccessfulContact = useConnectionStore((s) => s.markSuccessfulContact);
   const setStatus = useConnectionStore((s) => s.setStatus);
-  const [checking, setChecking] = useState(false);
+  // The address the server last answered on. The app opens once it equals the
+  // configured one, and a later outage is the socket's to report, not this gate's.
+  const [reachedUrl, setReachedUrl] = useState<string | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
 
+  // A waiter PC that boots before the till must wait for it, not forget it:
+  // a failed check keeps the address and the login and tries again until the
+  // server answers. Only the waiter's own button clears the address.
   useEffect(() => {
-    if (!masterUrl) {
-      setChecking(false);
-      return;
-    }
+    if (!masterUrl) return;
 
     let active = true;
-    setChecking(true);
-    void checkServerHealth(masterUrl)
-      .then(() => {
-        if (!active) return;
-        markSuccessfulContact();
-        setStatus('online');
-      })
-      .catch(async () => {
-        if (!active) return;
-        await clearMasterUrl();
-        clearAuth();
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
+    let retryTimer: number | undefined;
+    setUnreachable(false);
+
+    const attempt = () => {
+      retryTimer = undefined;
+      void checkServerHealth(masterUrl).then(
+        () => {
+          if (!active) return;
+          markSuccessfulContact();
+          setStatus('online');
+          setReachedUrl(masterUrl);
+        },
+        () => {
+          if (!active) return;
+          setStatus('unreachable');
+          setUnreachable(true);
+          retryTimer = window.setTimeout(attempt, HEALTH_RETRY_MS);
+        },
+      );
+    };
+    attempt();
 
     return () => {
       active = false;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [masterUrl, clearAuth, clearMasterUrl, markSuccessfulContact, setStatus]);
+  }, [masterUrl, markSuccessfulContact, setStatus]);
 
-  if (checking) {
-    return <BootScreen label="Ulanilmoqda..." />;
+  if (masterUrl && reachedUrl !== masterUrl) {
+    if (!unreachable) return <BootScreen label="Ulanilmoqda..." />;
+    return (
+      <BootScreen label="Server topilmadi. Qayta ulanilmoqda…">
+        <Button variant="outline" onClick={() => void clearMasterUrl()}>
+          Server manzilini o&apos;zgartirish
+        </Button>
+      </BootScreen>
+    );
   }
 
   return <>{children}</>;

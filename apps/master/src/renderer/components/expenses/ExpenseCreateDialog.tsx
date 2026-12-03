@@ -85,7 +85,7 @@ export function ExpenseCreateDialog({
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
-  const [kind, setKind] = useState<ExpenseKind>('OPERATING');
+  const [kind, setKind] = useState<ExpenseKind | null>(null);
   const [day, setDay] = useState<ExpenseDay>({ type: 'today' });
   const [repayable, setRepayable] = useState(false);
   const [method, setMethod] = useState<ExpensePaymentMethod>('CASH');
@@ -96,7 +96,7 @@ export function ExpenseCreateDialog({
       setAmount('');
       setReason('');
       setNote('');
-      setKind('OPERATING');
+      setKind(null);
       setDay({ type: 'today' });
       setRepayable(false);
       setMethod('CASH');
@@ -152,8 +152,8 @@ export function ExpenseCreateDialog({
 
   const layout = expenseFormLayout({ kind, method, day, repayable });
 
-  const choice = <T extends string>(current: T, value: T, set: (v: T) => void, text: React.ReactNode) => (
-    <Button type="button" aria-pressed={current === value} variant={current === value ? 'default' : 'secondary'} onClick={() => set(value)}>
+  const choice = <T extends string | null>(current: T, value: T, set: (v: T) => void, text: React.ReactNode, className?: string) => (
+    <Button type="button" aria-pressed={current === value} variant={current === value ? 'default' : 'secondary'} className={className} onClick={() => set(value)}>
       {text}
     </Button>
   );
@@ -192,8 +192,10 @@ export function ExpenseCreateDialog({
       case 'kind':
         return (
           <ChoiceRow label="Turi" labelId={kindLabelId}>
-            {choice<ExpenseKind>(kind, 'OPERATING', setKind, 'Xarajat')}
-            {choice<ExpenseKind>(kind, 'FOOD_PURCHASE', setKind, 'Mahsulot xaridi')}
+            {choice<ExpenseKind | null>(kind, 'OPERATING', setKind, 'Xarajat')}
+            {choice<ExpenseKind | null>(kind, 'FOOD_PURCHASE', setKind, 'Mahsulot xaridi')}
+            {/* The row is two columns wide; the third kind takes a full line under the first two. */}
+            {choice<ExpenseKind | null>(kind, 'OWNER_DRAW', setKind, 'Egasi oldi', 'col-span-2')}
           </ChoiceRow>
         );
       case 'method':

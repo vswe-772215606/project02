@@ -75,6 +75,8 @@ export type FinanceDaily = {
     /** Naqd Chiqim from ingredient-category rows (Mahsulot xaridi), net of a same-day undo; with `cashOutNaqdOther` it is `money.chiqim.naqd`. */
     cashOutNaqdIngredient: string;
     cashOutNaqdOther: string;
+    /** Naqd "Egasi oldi" (cash the owner took). Ingredient + owner + other + waiter payouts = `money.chiqim.naqd`. Absent on an older server. */
+    cashOutNaqdOwner?: string;
     // Cash that actually left the till today (Chiqim; its naqd part drives Kassa).
     cashOut: string;
     totalOut: string;

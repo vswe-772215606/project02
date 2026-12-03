@@ -1,7 +1,7 @@
 import type { Table } from '@/api/tables';
 import { errorJson, json, splitPath, uid, type RouteHandler } from './util';
 
-// Occupied tables point at SENT orders defined in orders.ts — the two
+// Occupied tables point at open (SENT or DRAFT) orders defined in orders.ts — the two
 // fixtures agree on these ids by convention rather than importing each
 // other, since an Order only ever carries its table's name, not a live
 // reference back to it.
@@ -15,7 +15,7 @@ export let tables: Table[] = [
   { id: 't-stol3', name: 'Stol 3', type: 'TABLE', displayOrder: 6, isActive: true, activeOrderId: null },
   { id: 't-stol4', name: 'Stol 4', type: 'TABLE', displayOrder: 7, isActive: true, activeOrderId: null },
   { id: 't-stol5', name: 'Stol 5', type: 'TABLE', displayOrder: 8, isActive: true, activeOrderId: 'ord-stol5' },
-  { id: 't-stol6', name: 'Stol 6', type: 'TABLE', displayOrder: 9, isActive: true, activeOrderId: null },
+  { id: 't-stol6', name: 'Stol 6', type: 'TABLE', displayOrder: 9, isActive: true, activeOrderId: 'ord-draft-stol6' },
   // Awkward case: retired table, kept only for history — hidden unless
   // "Nofaollarni ko'rsatish" is on.
   { id: 't-stol7', name: 'Stol 7', type: 'TABLE', displayOrder: 10, isActive: false, activeOrderId: null },

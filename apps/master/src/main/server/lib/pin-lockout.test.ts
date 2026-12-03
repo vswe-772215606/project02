@@ -26,11 +26,25 @@ describe('PinLockout', () => {
     expect(lockout.lockedUntil('10.0.0.6', T0)).toBeNull();
   });
 
-  it('forgets the misses once the device logs in', () => {
+  it('keeps the misses through a login: a valid PIN does not buy four more guesses', () => {
     const lockout = new PinLockout(5, FIVE_MINUTES);
     for (let i = 0; i < 4; i += 1) lockout.recordMiss('10.0.0.5', T0);
-    lockout.recordSuccess('10.0.0.5');
-    expect(lockout.recordMiss('10.0.0.5', T0)).toBeNull();
+    // The device logs in here. Nothing is told to the lockout, so nothing is forgotten.
+    expect(lockout.recordMiss('10.0.0.5', T0 + 1000)).toBe(T0 + 1000 + FIVE_MINUTES);
+  });
+
+  it('forgets a miss ten minutes after it was made', () => {
+    const lockout = new PinLockout(5, FIVE_MINUTES);
+    const TEN_MINUTES = 10 * 60 * 1000;
+    for (let i = 0; i < 4; i += 1) lockout.recordMiss('10.0.0.5', T0);
+    expect(lockout.recordMiss('10.0.0.5', T0 + TEN_MINUTES)).toBeNull();
+  });
+
+  it('counts misses that fall inside one ten-minute stretch, however they are spaced', () => {
+    const lockout = new PinLockout(5, FIVE_MINUTES);
+    const MINUTE = 60 * 1000;
+    for (let i = 0; i < 4; i += 1) expect(lockout.recordMiss('10.0.0.5', T0 + i * 2 * MINUTE)).toBeNull();
+    expect(lockout.recordMiss('10.0.0.5', T0 + 9 * MINUTE)).toBe(T0 + 9 * MINUTE + FIVE_MINUTES);
   });
 
   it('starts counting again after a lock expires', () => {

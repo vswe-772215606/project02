@@ -5,6 +5,7 @@ import { Field, FieldLabel, Row, RowMoney, RowSub, Seam } from '@/components/blo
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/format';
+import { DEACTIVATE_BLOCKED_NOTE, deactivateBlocked } from '@/lib/table-active';
 import type { Table as TableModel } from '@/api/tables';
 import type { Order } from '@/api/orders';
 
@@ -18,6 +19,10 @@ export type TableEditPayload = { name: string; type: TableModel['type'] };
  * mis-tappable on a touchscreen. Only the total and the jump to Tasdiqlash
  * are pinned in the foot; editing the table itself is not time-critical
  * enough to earn that space.
+ *
+ * A table with an open order cannot be switched off (`lib/table-active.ts`):
+ * the button is disabled and a line above it says why. The server refuses the
+ * same change, and its answer lands in the error strip.
  */
 export function TablePanel({
   table,
@@ -47,6 +52,7 @@ export function TablePanel({
 
   const hasOpenOrder = !!table.activeOrderId;
   const dirty = name.trim() !== table.name || type !== table.type;
+  const toggleBlocked = deactivateBlocked(table);
 
   return (
     <Panel
@@ -123,6 +129,10 @@ export function TablePanel({
 
         {error ? <div className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">{error}</div> : null}
 
+        {toggleBlocked && error !== DEACTIVATE_BLOCKED_NOTE ? (
+          <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">{DEACTIVATE_BLOCKED_NOTE}</div>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-seam bg-field px-pad py-2.5">
           <Button
             variant="secondary"
@@ -131,7 +141,12 @@ export function TablePanel({
           >
             Saqlash
           </Button>
-          <Button variant="destructive" className="ml-moat" disabled={submitting} onClick={onToggleActive}>
+          <Button
+            variant="destructive"
+            className="ml-moat"
+            disabled={submitting || toggleBlocked}
+            onClick={onToggleActive}
+          >
             {table.isActive ? 'Faolsizlantirish' : 'Faollashtirish'}
           </Button>
         </div>

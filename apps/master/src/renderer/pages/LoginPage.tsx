@@ -41,7 +41,7 @@ export function LoginPage() {
     clearLogoutMessage();
     try {
       const res = await authApi.login({ username, password });
-      setAuth(res.token, res.user);
+      setAuth(res.token, res.user, res.mustChangePassword === true);
     } catch (err) {
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
       if (code === 'UNAUTHORIZED') setError("Foydalanuvchi nomi yoki parol noto'g'ri");

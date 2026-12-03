@@ -8,7 +8,7 @@
 // 3 000 (uncounted, no tan narx), Choy 5 000 (uncounted, tan narx 1 000),
 // Xizmat haqi 5 000 (SERVICE — the waiter's pay, never discounted).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
+import { allowWaiterSentEdits,
   Api,
   boot,
   buildWorld,
@@ -39,6 +39,7 @@ let debtConfirmResponse: any;
 beforeAll(async () => {
   env = await boot('money-orders');
   w = await buildWorld(env.base);
+  await allowWaiterSentEdits(env); // the waiter edits sent bills in this file (see the helper)
 });
 afterAll(async () => {
   printer.restore();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildExpenseBody,
+  KIND_NOT_PICKED,
   correctionNotice,
   expenseFormLayout,
   EXPENSE_HINTS,
@@ -247,5 +248,30 @@ describe('expenseFormLayout: which rows and hints show', () => {
   it('every hint is one short line (at most 52 characters for the kind, 48 for the rest)', () => {
     expect(EXPENSE_HINTS.food.length).toBeLessThanOrEqual(52);
     expect(EXPENSE_HINTS.card.length).toBeLessThanOrEqual(48);
+  });
+});
+
+describe('the kind of a Chiqim is chosen, never assumed', () => {
+  const base = { amount: '50000', reason: 'Tovuqqa', note: '', repayable: false, day: { type: 'today' } as const, today: '2026-12-03' };
+
+  it('refuses to save until a kind is picked', () => {
+    expect(buildExpenseBody({ ...base, kind: null })).toEqual({ ok: false, error: KIND_NOT_PICKED });
+  });
+
+  it('shows what each kind means while none is picked', () => {
+    const rows = expenseFormLayout({ kind: null, method: 'CASH', day: { type: 'today' }, repayable: false }).rows;
+    expect(rows.find((r) => r.id === 'kind')?.hint).toBe(EXPENSE_HINTS.pick);
+    expect(rows.some((r) => r.id === 'repayable')).toBe(false);
+  });
+
+  it("sends the owner's cash as its own kind, never as an avans", () => {
+    const built = buildExpenseBody({ ...base, kind: 'OWNER_DRAW', repayable: true });
+    expect(built.ok && [built.body.kind, built.body.repayable]).toEqual(['OWNER_DRAW', false]);
+  });
+
+  it("says under Egasi oldi that it leaves the till and is not a cost, and offers no avans box", () => {
+    const rows = expenseFormLayout({ kind: 'OWNER_DRAW', method: 'CASH', day: { type: 'today' }, repayable: false }).rows;
+    expect(rows.find((r) => r.id === 'kind')?.hint).toBe(EXPENSE_HINTS.owner);
+    expect(rows.some((r) => r.id === 'repayable')).toBe(false);
   });
 });

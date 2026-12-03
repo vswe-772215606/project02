@@ -7,6 +7,8 @@ import { theme } from '../lib/theme';
 type Props = {
   line: OrderLine;
   canEdit: boolean;
+  /** False on a sent order the waiter may only add to: no minus, no cancel. */
+  canTakeOff: boolean;
   busy?: boolean;
   onPlus: () => void;
   onMinus: () => void;
@@ -14,7 +16,7 @@ type Props = {
   onCancel: () => void;
 };
 
-export function LineRow({ line, canEdit, busy, onPlus, onMinus, onNote, onCancel }: Props) {
+export function LineRow({ line, canEdit, canTakeOff, busy, onPlus, onMinus, onNote, onCancel }: Props) {
   if (line.isCanceled) {
     return (
       <View style={[styles.row, styles.canceled]}>
@@ -48,9 +50,9 @@ export function LineRow({ line, canEdit, busy, onPlus, onMinus, onNote, onCancel
         {showQtyControls ? (
           <View style={styles.qtyControl}>
             <TouchableOpacity
-              style={styles.qtyMinusBtn}
+              style={[styles.qtyMinusBtn, !canTakeOff && styles.qtyBtnOff]}
               onPress={onMinus}
-              disabled={busy}
+              disabled={busy || !canTakeOff}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <MaterialCommunityIcons
@@ -102,7 +104,7 @@ export function LineRow({ line, canEdit, busy, onPlus, onMinus, onNote, onCancel
             />
             <Text style={styles.actionText}>{line.notes ? 'Eslatmani tahrirlash' : "Eslatma qo'shish"}</Text>
           </TouchableOpacity>
-          {!isService && (
+          {!isService && canTakeOff && (
             <TouchableOpacity onPress={onCancel} style={styles.actionBtn} disabled={busy}>
               <MaterialCommunityIcons name="close-circle-outline" size={16} color={theme.colors.danger} />
               <Text style={[styles.actionText, { color: theme.colors.danger }]}>Bekor qilish</Text>
@@ -192,6 +194,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: theme.colors.dangerLight,
+  },
+  qtyBtnOff: {
+    opacity: 0.35,
   },
   qtyPlusBtn: {
     width: 44,

@@ -18,8 +18,17 @@ export const authController = {
   async login(req: Request, res: Response, next: NextFunction) {
     try {
       const body = loginSchema.parse(req.body);
-      const result = await authService.login(body.username, body.password, body.deviceLabel);
-      res.json({ token: result.token, user: toPublicUser(result.user) });
+      const result = await authService.login(
+        body.username,
+        body.password,
+        body.deviceLabel,
+        req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      );
+      res.json({
+        token: result.token,
+        user: toPublicUser(result.user),
+        ...(result.mustChangePassword ? { mustChangePassword: true } : {}),
+      });
     } catch (error) {
       next(error);
     }

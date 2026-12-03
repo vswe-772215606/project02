@@ -3,8 +3,16 @@ import { io, Socket } from 'socket.io-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../stores/auth.store';
 import { useConnectionStore } from '../stores/connection.store';
+import { useToastStore } from '../stores/toast.store';
 import { checkServerHealth } from '../lib/network';
 import { getMasterUrl } from '../lib/env';
+import {
+  INVALIDATING_SOCKET_EVENTS,
+  RECONNECT_INVALIDATIONS,
+  SOCKET_INVALIDATIONS,
+  shutdownNotice,
+  type QueryKey,
+} from '../lib/socket-events';
 import { useSettingsStore } from '../stores/settings.store';
 
 let socket: Socket | null = null;
@@ -15,6 +23,7 @@ export function useSocket() {
   const serverUrl = useSettingsStore((s) => s.serverUrl);
   const setStatus = useConnectionStore((s) => s.setStatus);
   const markOnline = useConnectionStore((s) => s.markOnline);
+  const showToast = useToastStore((s) => s.show);
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -22,6 +31,7 @@ export function useSocket() {
 
     if (!token || !masterUrl) {
       if (socket) {
+        socket.off();
         socket.disconnect();
         socket = null;
       }
@@ -32,34 +42,55 @@ export function useSocket() {
     let failedAttempts = 0;
     setStatus('connecting');
 
-    const failAuth = () => {
-      authFailed = true;
-      setStatus('auth-failed');
-      void clearAuth();
-      socket?.disconnect();
-      socket = null;
-    };
-
-    socket = io(masterUrl, {
+    const nextSocket = io(masterUrl, {
       auth: { token },
       reconnection: true,
       reconnectionDelay: 500,
       reconnectionDelayMax: 5000,
     });
+    socket = nextSocket;
 
-    socket.on('connect', () => {
+    // This effect created the socket and is the only code that listens on it,
+    // so dropping every listener leaves none behind.
+    const closeSocket = () => {
+      nextSocket.off();
+      nextSocket.disconnect();
+      if (socket === nextSocket) {
+        socket = null;
+      }
+    };
+
+    const failAuth = () => {
+      authFailed = true;
+      setStatus('auth-failed');
+      void clearAuth();
+      closeSocket();
+    };
+
+    const invalidate = (keys: readonly QueryKey[]) => {
+      for (const queryKey of keys) {
+        void qc.invalidateQueries({ queryKey });
+      }
+    };
+
+    // Events are missed while the socket is down, so every connect after the
+    // first refetches what they would have announced.
+    let connectedBefore = false;
+    nextSocket.on('connect', () => {
       failedAttempts = 0;
       markOnline();
+      if (connectedBefore) invalidate(RECONNECT_INVALIDATIONS);
+      connectedBefore = true;
     });
-    socket.on('disconnect', () => {
+    nextSocket.on('disconnect', () => {
       if (!authFailed) {
         setStatus('reconnecting');
       }
     });
-    socket.on('auth:kicked', () => {
+    nextSocket.on('auth:kicked', () => {
       failAuth();
     });
-    socket.on('connect_error', (error) => {
+    nextSocket.on('connect_error', (error) => {
       if (error.message.includes('UNAUTHORIZED')) {
         failAuth();
         return;
@@ -84,20 +115,23 @@ export function useSocket() {
         });
     });
 
-    socket.on('order:closed', () => qc.invalidateQueries({ queryKey: ['orders'] }));
-    socket.on('order:transferred', () => {
-      void qc.invalidateQueries({ queryKey: ['orders'] });
-      void qc.invalidateQueries({ queryKey: ['tables'] });
+    // The master says why before it restarts for an update; without this the
+    // waiter only sees the connection die.
+    nextSocket.on('server:shutdown', (payload?: unknown) => {
+      const notice = shutdownNotice(payload);
+      if (notice) showToast(notice, 'warning');
     });
-    socket.on('menu:changed', () => void qc.invalidateQueries({ queryKey: ['menu'] }));
-    socket.on('menu:itemAvailability', () => void qc.invalidateQueries({ queryKey: ['menu'] }));
-    socket.on('ingredient:stockChanged', () => void qc.invalidateQueries({ queryKey: ['menu'] }));
+
+    // Order, table and menu events — refetch whatever the event names. The
+    // table in lib/socket-events.ts is the list of events the master emits.
+    for (const event of INVALIDATING_SOCKET_EVENTS) {
+      nextSocket.on(event, () => invalidate(SOCKET_INVALIDATIONS[event]));
+    }
 
     return () => {
       authFailed = true;
-      socket?.disconnect();
-      socket = null;
+      closeSocket();
     };
-  }, [clearAuth, markOnline, qc, serverUrl, setStatus, token]);
+  }, [clearAuth, markOnline, qc, serverUrl, setStatus, showToast, token]);
 
 }

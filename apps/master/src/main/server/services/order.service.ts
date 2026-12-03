@@ -14,7 +14,10 @@ import { orderRepo } from '../repositories/order.repo';
 import { paymentRepo } from '../repositories/payment.repo';
 import { tableRepo } from '../repositories/table.repo';
 import { tradingDayRangeAt } from '../lib/time';
-import { hasAutoCancelPrefix, STALE_DRAFT_REASON } from '../lib/stale-draft';
+import { hasAutoCancelPrefix, isEmptyDraftCancel, STALE_DRAFT_REASON } from '../lib/stale-draft';
+import { waiterListScope } from '../lib/order-list-scope';
+import { SENT_NEEDS_ADMIN_MESSAGE, sentChangeNeedsAdmin, WAITER_SENT_EDITS_KEY } from '../lib/sent-order-rule';
+import { settingsService } from './settings.service';
 import { auditService } from './audit.service';
 import { billingService } from './billing.service';
 import { debtService } from './debt.service';
@@ -136,6 +139,21 @@ async function holdOpenOrder(orderId: string, tx: Tx): Promise<OrderStatus> {
   throw Errors.OrderNotOpen(current?.status ?? 'UNKNOWN');
 }
 
+/**
+ * Taking something off a SENT bill — cancelling it, removing a line, cutting a
+ * quantity — is the admin's unless the owner has switched it on for waiters
+ * (sent-order-rule.ts). `status` is the one the change is made from: the held
+ * status inside a line edit's transaction, the claimed status for a cancel.
+ */
+function ensureMayChangeSent(user: RequestingUser, status: OrderStatus): void {
+  const needsAdmin = sentChangeNeedsAdmin({
+    role: user.role,
+    status,
+    waiterSentEdits: settingsService.getBool(WAITER_SENT_EDITS_KEY),
+  });
+  if (needsAdmin) throw Errors.Forbidden(SENT_NEEDS_ADMIN_MESSAGE);
+}
+
 type LineAuditAction = 'ORDER_LINE_ADDED' | 'ORDER_LINE_CHANGED' | 'ORDER_LINE_REMOVED';
 
 /** D8: on a SENT bill every line change is recorded; a waiter composing a DRAFT is not. */
@@ -188,7 +206,15 @@ export const orderService = {
   }) {
     let orders;
     if (input.requestingUser.role === UserRole.WAITER || input.mine) {
-      orders = await orderRepo.listByWaiter(input.requestingUser.id);
+      // Never the waiter's whole history: the open orders, or one finished
+      // status on one trading day (lib/order-list-scope.ts).
+      const scope = waiterListScope(input.status, input.date);
+      if (scope.kind === 'open') {
+        orders = await orderRepo.listByWaiter(input.requestingUser.id, scope.statuses);
+      } else {
+        const { start, end } = tradingDayRangeAt(scope.at);
+        orders = await orderRepo.listByWaiterStatusAndDateRange(input.requestingUser.id, scope.status, start, end);
+      }
     } else if (input.status && input.date) {
       // Both filters apply together. This branch did not exist: `status` was
       // tested before `date` and won, so a request for one day's closed
@@ -231,23 +257,33 @@ export const orderService = {
       }
     }
 
+    const tableId = input.tableId ?? null;
     try {
-      const order = await orderRepo.create({
-        orderType: input.orderType,
-        status: OrderStatus.DRAFT,
-        waiter: {
-          connect: { id: input.waiterId },
-        },
-        table: input.tableId
-          ? {
-              connect: { id: input.tableId },
-            }
-          : undefined,
+      // One open order per table. The database no longer enforces it (the
+      // partial unique index was lost when a migration rebuilt Order), so the
+      // check and the insert share one transaction: on the single SQLite
+      // connection no other request can run between them.
+      const order = await getPrisma().$transaction(async (tx) => {
+        if (tableId && await tableRepo.findActiveOrderId(tableId, tx)) {
+          throw Errors.TableBusy();
+        }
+        return orderRepo.create({
+          orderType: input.orderType,
+          status: OrderStatus.DRAFT,
+          waiter: {
+            connect: { id: input.waiterId },
+          },
+          table: tableId
+            ? {
+                connect: { id: tableId },
+              }
+            : undefined,
+        }, tx);
       });
       return mapToDto(order);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw Errors.Conflict('Table already has an active order');
+        throw Errors.TableBusy();
       }
       throw error;
     }
@@ -288,6 +324,11 @@ export const orderService = {
       if (!item || !item.isActive) {
         throw Errors.NotFound('Menu item');
       }
+      // The admin's "mavjud emas" switch. A phone holding a stale menu still
+      // shows the dish, so the server is where the switch is enforced.
+      if (!item.isAvailable) {
+        throw Errors.ItemUnavailable(item.name);
+      }
 
       const isService = item.kind === MenuItemKind.SERVICE;
       const actorUserId = input.requestingUser.id;
@@ -306,7 +347,12 @@ export const orderService = {
           where: { orderId: input.orderId, menuItemId: input.menuItemId, isCanceled: false, comboGroupId: null },
           orderBy: { createdAt: 'asc' },
         });
-        const existingMergeable = candidates.find((line) => line.unitPriceSnapshot.equals(item.price)) ?? null;
+        // ...and with the same note: an add that carries a note must not lose
+        // it inside a line that has another note, or none.
+        const wantedNote = input.notes?.trim() ?? '';
+        const existingMergeable = candidates.find((line) => (
+          line.unitPriceSnapshot.equals(item.price) && (line.notes?.trim() ?? '') === wantedNote
+        )) ?? null;
 
         const line = existingMergeable
           ? await orderLineRepo.updateQuantity(
@@ -374,6 +420,11 @@ export const orderService = {
       const combo = await menuRepo.findComboById(input.comboId);
       if (!combo || !combo.isActive) {
         throw Errors.NotFound('Combo');
+      }
+      // A set is sold only when every dish in it is (see addLine).
+      const unavailable = combo.components.find((component) => !component.menuItem.isAvailable);
+      if (unavailable) {
+        throw Errors.ItemUnavailable(unavailable.menuItem.name);
       }
 
       const actorUserId = input.requestingUser.id;
@@ -454,6 +505,8 @@ export const orderService = {
         const live = await orderLineRepo.findById(input.lineId, tx);
         if (!live || live.orderId !== order.id || live.isCanceled) throw Errors.LineNotLive();
         const delta = input.quantity - live.quantity;
+        // Fewer portions on a sent bill is a removal; more is an addition and is always allowed.
+        if (delta < 0) ensureMayChangeSent(input.requestingUser, heldStatus);
         if (delta > 0 && live.menuItemId) {
           await stockService.consume(
             { id: live.id, menuItemId: live.menuItemId, actorUserId },
@@ -538,7 +591,8 @@ export const orderService = {
       }
 
       // Role rules:
-      //   WAITER       → DRAFT yoki SENT (faqat o'z buyurtmasi).
+      //   WAITER       → o'z buyurtmasi: DRAFT; SENT faqat egasi ruxsat bergan bo'lsa
+      //                  (ensureMayChangeSent, tranzaksiya ichida).
       //   ADMIN/OWNER  → DRAFT yoki SENT.
       // Bekor qilinganda ingredient omborga qaytariladi
       // (maybeRestoreLineStock — DRAFT va SENT ikkalasi uchun).
@@ -557,6 +611,7 @@ export const orderService = {
 
       return getPrisma().$transaction(async (tx) => {
         const heldStatus = await holdOpenOrder(order.id, tx);
+        ensureMayChangeSent(input.requestingUser, heldStatus);
         const live = await orderLineRepo.findById(input.lineId, tx);
         if (!live || live.orderId !== order.id || live.isCanceled) throw Errors.LineNotLive();
         if (!(await orderLineRepo.cancelIfLive(live.id, input.reason ?? '', tx))) throw Errors.LineNotLive();
@@ -636,13 +691,14 @@ export const orderService = {
         throw Errors.NotFound('Table');
       }
 
-      const existingOrderId = await tableRepo.findActiveOrderId(input.newTableId);
-      if (existingOrderId && existingOrderId !== order.id) {
-        throw Errors.Conflict('Table already has an active order');
-      }
-
       try {
         return await getPrisma().$transaction(async (tx) => {
+          // Checked inside the transaction, so two moves to one free table
+          // cannot both pass (see createDraft).
+          const existingOrderId = await tableRepo.findActiveOrderId(input.newTableId, tx);
+          if (existingOrderId && existingOrderId !== order.id) {
+            throw Errors.TableBusy();
+          }
           const updated = await orderRepo.setTransfer(order.id, input.newTableId, tx);
           await auditService.log({
             userId: input.requestingUser.id,
@@ -670,7 +726,7 @@ export const orderService = {
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          throw Errors.Conflict('Table already has an active order');
+          throw Errors.TableBusy();
         }
         throw error;
       }
@@ -695,7 +751,8 @@ export const orderService = {
       const isAdminish = input.requestingUser.role === UserRole.ADMIN
         || input.requestingUser.role === UserRole.OWNER;
 
-      // Ofitsiantlar o'z DRAFT yoki SENT buyurtmalarini bekor qila oladi.
+      // Ofitsiant o'z DRAFT buyurtmasini bekor qila oladi; SENT buyurtmani
+      // faqat egasi ruxsat bergan bo'lsa (pastdagi ensureMayChangeSent).
       // Ingredient ombori DRAFT va SENT ikkalasida ham qaytariladi
       // (maybeRestoreLineStock).
       const waiterAllowed = isWaiter
@@ -708,6 +765,9 @@ export const orderService = {
       if (!waiterAllowed && !adminAllowed) {
         throw Errors.Forbidden('Forbidden');
       }
+      // Checked against the status the claim below is made from: a draft sent
+      // between this read and the claim is not claimed, so it is not cancelled.
+      ensureMayChangeSent(input.requestingUser, order.status);
 
       return getPrisma().$transaction(async (tx) => {
         // Claim the order first: if a confirm closed it meanwhile, the confirm
@@ -732,6 +792,14 @@ export const orderService = {
         // restored, and one cancelled since would be restored twice, because
         // maybeRestoreLineStock trusts the isCanceled it is handed.
         const freshOrder = await getOrderOrThrow(order.id, tx);
+
+        // A waiter app cancels a draft on the way out when its cached copy has
+        // no dishes. If a dish reached the server meanwhile, the app was wrong:
+        // refuse, and the throw rolls the claim above back.
+        if (isEmptyDraftCancel(input.reason) && freshOrder.lines.some((line) => !line.isCanceled)) {
+          throw Errors.Conflict("Buyurtmada taom bor — u bo'sh emas, bekor qilinmadi");
+        }
+
         for (const line of freshOrder.lines) {
           await maybeRestoreLineStock(line, freshOrder, input.requestingUser.id, tx);
         }

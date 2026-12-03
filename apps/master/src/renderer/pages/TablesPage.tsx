@@ -65,7 +65,13 @@ export function TablesPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<TableModel> }) => tablesApi.update(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tables'] }),
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => {
+      // A refusal (a table with an open order cannot be switched off) means
+      // the floor on screen is behind the server: reload it. The message also
+      // stays in the panel's error strip.
+      queryClient.invalidateQueries({ queryKey: ['tables'] });
+      toast.error(err.message);
+    },
   });
 
   const handleSelect = (table: TableModel) => {
@@ -129,7 +135,12 @@ export function TablesPage() {
             table={selected}
             order={order}
             submitting={updateMutation.isPending}
-            error={updateMutation.error instanceof Error ? updateMutation.error.message : null}
+            error={
+              // Only the table the refusal was about shows it.
+              updateMutation.variables?.id === selected.id && updateMutation.error instanceof Error
+                ? updateMutation.error.message
+                : null
+            }
             onSave={handleSave}
             onToggleActive={handleToggleActive}
             onGoToApproval={() => navigate('/approval-queue')}

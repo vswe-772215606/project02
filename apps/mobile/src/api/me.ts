@@ -1,4 +1,5 @@
 import { api } from './client';
+import { DEFAULT_ORDER_RULES, rulesFromResponse, type OrderRules } from '../lib/sent-order-rules';
 
 export type TodayStats = {
   date: string;
@@ -27,6 +28,10 @@ export type RangeStats = {
 };
 
 export const meApi = {
+  /** Never rejects: a till without the route, or one that is unreachable, is read as the default. */
+  rules: (): Promise<OrderRules> =>
+    api.get<unknown>('/api/me/rules').then(rulesFromResponse, () => DEFAULT_ORDER_RULES),
+
   todayStats: (date?: string) => {
     const qs = date ? `?date=${encodeURIComponent(date)}` : '';
     return api.get<TodayStats>(`/api/me/today-stats${qs}`);

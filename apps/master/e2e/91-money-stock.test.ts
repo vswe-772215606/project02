@@ -11,7 +11,7 @@
 // Xizmat haqi 5 000 (SERVICE). Three trading days: D1 sales and snapshots, D2 Keldi money, D3 Sanoq
 // and who may see the tan narx.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { at, boot, buildWorld, capturePrints, itemState, n, openOrder, sendOrder, setClock, type Env, type World } from './harness';
+import { allowWaiterSentEdits, at, boot, buildWorld, capturePrints, itemState, n, openOrder, sendOrder, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -37,6 +37,7 @@ beforeAll(async () => {
   setClock(at(`${D1}T09:00`));
   env = await boot('money-stock');
   w = await buildWorld(env.base);
+  await allowWaiterSentEdits(env); // the waiter edits sent bills in this file (see the helper)
 });
 afterAll(async () => {
   printer.restore();

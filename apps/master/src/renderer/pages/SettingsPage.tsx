@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   Printer,
   Store,
@@ -10,6 +11,7 @@ import {
   AlertTriangle,
   Download,
   Coins,
+  ShieldCheck,
 } from 'lucide-react';
 
 import { settingsApi } from '../api/settings';
@@ -64,6 +66,13 @@ export function SettingsPage() {
       setIsSaved(true);
       setFormState({});
       setTimeout(() => setIsSaved(false), 3000);
+    },
+    onError: (err: Error) => {
+      // The keys are saved one after another, so some may have gone through
+      // before the one that failed: reload what the server now holds. The
+      // typed values stay in the form for another try.
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      toast.error(err.message || "Sozlamalarni saqlab bo'lmadi");
     },
   });
 
@@ -140,6 +149,26 @@ export function SettingsPage() {
                         />
                         <p className="text-[13px] text-muted-foreground">{WAITER_PAY_SINCE_NOTE}</p>
                         {sinceError ? <p className="text-[13px] text-destructive-ink">{sinceError}</p> : null}
+                      </div>
+                    </SettingField>
+                  </SettingsGroup>
+                ) : null}
+
+                {/* OWNER only. Off is the rule (decisions.md): once an order is
+                    sent, taking a dish off it or cancelling it is done at the
+                    till. On gives waiters back what they could do before. */}
+                {isOwner ? (
+                  <SettingsGroup title="Ofitsiant huquqlari" icon={ShieldCheck}>
+                    <SettingField label="Ofitsiant yuborilgan buyurtmani o'zgartira oladi">
+                      <div className="flex flex-col gap-2">
+                        <SettingsToggle
+                          value={getVal('waiter_sent_edits') === 'true'}
+                          onChange={(v) => handleChange('waiter_sent_edits', v ? 'true' : 'false')}
+                        />
+                        <p className="text-[13px] text-muted-foreground">
+                          O'chirilgan bo'lsa, yuborilgan buyurtmadan taomni olib tashlash va buyurtmani bekor
+                          qilish faqat kassada bajariladi.
+                        </p>
                       </div>
                     </SettingField>
                   </SettingsGroup>

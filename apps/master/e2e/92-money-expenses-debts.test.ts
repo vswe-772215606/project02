@@ -100,11 +100,13 @@ afterAll(async () => {
 // ─── D1 — Chiqim ──────────────────────────────────────────────────────────
 
 describe('D1 — Chiqim', () => {
-  it('the two seeded categories are the only ones; the router has no create, rename or deactivate', async () => {
+  it('the three built-in categories are the only ones; the router has no create, rename or deactivate', async () => {
     const cats = await w.admin.get('/api/expense-categories');
     expect.soft(cats.map((c: any) => [c.id, c.name, c.isActive]), 'GET /api/expense-categories').toEqual([
       ['seed-cat-ingredients', 'Mahsulot xaridi', true],
       ['seed-cat-operational', 'Operatsion', true],
+      // Since 2026-12-03 (migration 20261203110000): cash the owner takes, Chiqim and never Xarajat.
+      ['seed-cat-owner-draw', 'Egasi oldi', true],
     ]);
     // Record only: expense-category.routes.ts routes GET / and nothing else.
     const post = await w.admin.call('POST', '/api/expense-categories', { name: 'Ijara' });

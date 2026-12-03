@@ -2,7 +2,10 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Session, User } from '@prisma/client';
 import { Errors } from '../lib/errors';
-import { pinLockout } from '../lib/pin-lockout';
+import { isLoopbackAddress } from '../lib/loopback';
+import { PinLockout, pinLockout } from '../lib/pin-lockout';
+import { isSeedPassword, SEED_PASSWORD_REMOTE_MESSAGE, seedPasswordRefused } from '../lib/seed-password';
+import { getPrisma } from '../lib/prisma';
 import { sessionRepo } from '../repositories/session.repo';
 import { userRepo } from '../repositories/user.repo';
 import { kickUser } from '../socket';
@@ -26,7 +29,16 @@ const PIN_BLACKLIST = new Set([
 type AuthResult = {
   token: string;
   user: User;
+  /** The login used a first-start password; the screen tells the user to change it. */
+  mustChangePassword?: boolean;
 };
+
+let seedPasswordsLocalOnly = false;
+
+/** Set once at start-up. A packaged till refuses a first-start password from another device. */
+export function configureAuth(options: { seedPasswordsLocalOnly: boolean }): void {
+  seedPasswordsLocalOnly = options.seedPasswordsLocalOnly;
+}
 
 function ensureNotLocked(user: User): void {
   if (user.lockedUntil && user.lockedUntil > new Date()) {
@@ -46,22 +58,35 @@ async function recordFailedLogin(user: User): Promise<never> {
   throw Errors.Unauthorized();
 }
 
-async function createSession(user: User, deviceLabel: string | undefined, expiresAt: Date): Promise<AuthResult> {
-  await userRepo.resetFailedLogins(user.id);
-  kickUser(user.id);
-  await sessionRepo.deleteByUserId(user.id);
+/**
+ * Wrong passwords, per device — the same rule PIN login has. Without it the only
+ * brake on password guessing was the account's own lock, and `/login` answered
+ * unknown usernames without counting anything.
+ */
+const passwordLockout = new PinLockout();
 
+async function createSession(user: User, deviceLabel: string | undefined, expiresAt: Date): Promise<AuthResult> {
   const token = crypto.randomBytes(32).toString('base64url');
-  await sessionRepo.create({
-    token,
-    deviceLabel: deviceLabel ?? null,
-    expiresAt,
-    user: {
-      connect: {
-        id: user.id,
+  // One transaction: the old session goes and the new one appears together.
+  // These were separate writes, and a failure between them left the user with
+  // no session at all, or with two.
+  await getPrisma().$transaction(async (tx) => {
+    await userRepo.resetFailedLogins(user.id, tx);
+    await sessionRepo.deleteByUserId(user.id, tx);
+    await sessionRepo.create({
+      token,
+      deviceLabel: deviceLabel ?? null,
+      expiresAt,
+      user: {
+        connect: {
+          id: user.id,
+        },
       },
-    },
+    }, tx);
   });
+  // After the commit: the sockets of the session just replaced. The new
+  // client connects only once it has the token this returns.
+  kickUser(user.id);
 
   return { token, user };
 }
@@ -70,6 +95,10 @@ export const authService = {
   async hashPassword(plain: string): Promise<string> {
     if (!plain.trim()) {
       throw Errors.Validation('Password is required');
+    }
+    // Nobody is given, or keeps, a password that is printed in the source.
+    if (isSeedPassword(plain)) {
+      throw Errors.Validation("Bu parol hammaga ma'lum — boshqasini tanlang");
     }
     return bcrypt.hash(plain, BCRYPT_ROUNDS);
   },
@@ -84,20 +113,61 @@ export const authService = {
     return bcrypt.hash(plain, BCRYPT_ROUNDS);
   },
 
-  async login(username: string, password: string, deviceLabel?: string): Promise<AuthResult> {
-    const user = await userRepo.findByUsername(username);
-    if (!user || !user.isActive || !user.passwordHash) {
-      throw Errors.Unauthorized();
+  /**
+   * Password login. A wrong password counts against the device it came from:
+   * five misses (an unknown username is one) make that device wait five
+   * minutes. One attempt per device runs at a time, for the reason given at
+   * `loginPin`.
+   *
+   * From the network a wrong password also counts against the account, and a
+   * locked account is refused. The till's own screen is exempt from the
+   * account's lock: anyone on the Wi-Fi could keep the owner's account locked
+   * by guessing at it, and the owner could then not open their own till. The
+   * device lock is the brake there.
+   */
+  async login(username: string, password: string, deviceLabel?: string, deviceKey = 'unknown'): Promise<AuthResult> {
+    const now = Date.now();
+    const deviceLockedUntil = passwordLockout.lockedUntil(deviceKey, now);
+    if (deviceLockedUntil !== null) {
+      throw Errors.Locked(new Date(deviceLockedUntil));
+    }
+    if (!passwordLockout.tryBegin(deviceKey)) {
+      throw Errors.Conflict('Oldingi urinish hali tugamadi, biroz kuting');
     }
 
-    ensureNotLocked(user);
-    const ok = await bcrypt.compare(password, user.passwordHash);
+    try {
+      const user = await userRepo.findByUsername(username);
+      if (!user || !user.isActive || !user.passwordHash) {
+        const lockedUntil = passwordLockout.recordMiss(deviceKey, now);
+        if (lockedUntil !== null) throw Errors.Locked(new Date(lockedUntil));
+        throw Errors.Unauthorized();
+      }
 
-    if (!ok) {
-      return recordFailedLogin(user);
+      const fromTill = isLoopbackAddress(deviceKey);
+      if (!fromTill) ensureNotLocked(user);
+      const ok = await bcrypt.compare(password, user.passwordHash);
+
+      if (!ok) {
+        const lockedUntil = passwordLockout.recordMiss(deviceKey, now);
+        if (lockedUntil !== null) {
+          console.warn('[auth] password device locked', deviceKey, new Date(lockedUntil).toISOString());
+        }
+        if (fromTill) {
+          if (lockedUntil !== null) throw Errors.Locked(new Date(lockedUntil));
+          throw Errors.Unauthorized();
+        }
+        return await recordFailedLogin(user);
+      }
+
+      if (seedPasswordRefused({ password, fromTill, enforce: seedPasswordsLocalOnly })) {
+        throw Errors.Forbidden(SEED_PASSWORD_REMOTE_MESSAGE);
+      }
+
+      const session = await createSession(user, deviceLabel, new Date(now + 8 * 60 * 60 * 1000));
+      return isSeedPassword(password) ? { ...session, mustChangePassword: true } : session;
+    } finally {
+      passwordLockout.end(deviceKey);
     }
-
-    return createSession(user, deviceLabel, new Date(Date.now() + 8 * 60 * 60 * 1000));
   },
 
   /**
@@ -126,7 +196,6 @@ export const authService = {
         }
         if (await bcrypt.compare(pin, waiter.pinHash)) {
           ensureNotLocked(waiter);
-          pinLockout.recordSuccess(deviceKey);
           // `await` keeps the device claimed until the session exists.
           return await createSession(waiter, deviceLabel, new Date(now + 30 * 24 * 60 * 60 * 1000));
         }

@@ -26,6 +26,24 @@ const LIST_INCLUDE = {
   table: true,
 };
 
+/**
+ * One status on one trading day [from, to), bucketed by the timestamp that
+ * produced the status (see listByStatusAndDateRange).
+ */
+function statusOnDayWhere(status: OrderStatus, from: Date, to: Date): Prisma.OrderWhereInput {
+  const stampedAt = { gte: from, lt: to };
+  const bucket =
+    status === OrderStatus.CLOSED
+      ? { closedAt: stampedAt }
+      : status === OrderStatus.CANCELED
+        ? { canceledAt: stampedAt }
+        : status === OrderStatus.SENT
+          ? { sentAt: stampedAt }
+          : { createdAt: stampedAt };
+
+  return status === OrderStatus.CANCELED ? { status, ...bucket, AND: [NOT_AUTO_CANCELED] } : { status, ...bucket };
+}
+
 export const orderRepo = {
   async create(data: Prisma.OrderCreateInput, tx?: Tx) {
     return (tx ?? getPrisma()).order.create({ data });
@@ -97,9 +115,22 @@ export const orderRepo = {
     });
   },
 
-  async listByWaiter(waiterId: string, tx?: Tx) {
+  /**
+   * A waiter's orders in the given statuses. Never the whole history: the
+   * caller names the statuses (the waiter apps poll this for DRAFT and SENT).
+   */
+  async listByWaiter(waiterId: string, statuses: OrderStatus[], tx?: Tx) {
     return (tx ?? getPrisma()).order.findMany({
-      where: { waiterId },
+      where: { waiterId, status: { in: statuses } },
+      include: LIST_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+    });
+  },
+
+  /** One waiter's orders of one status, bucketed to one trading day. */
+  async listByWaiterStatusAndDateRange(waiterId: string, status: OrderStatus, from: Date, to: Date, tx?: Tx) {
+    return (tx ?? getPrisma()).order.findMany({
+      where: { waiterId, ...statusOnDayWhere(status, from, to) },
       include: LIST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
@@ -138,18 +169,8 @@ export const orderRepo = {
    * these exactly once for that reason.
    */
   async listByStatusAndDateRange(status: OrderStatus, from: Date, to: Date, tx?: Tx) {
-    const stampedAt = { gte: from, lt: to };
-    const bucket =
-      status === OrderStatus.CLOSED
-        ? { closedAt: stampedAt }
-        : status === OrderStatus.CANCELED
-          ? { canceledAt: stampedAt }
-          : status === OrderStatus.SENT
-            ? { sentAt: stampedAt }
-            : { createdAt: stampedAt };
-
     return (tx ?? getPrisma()).order.findMany({
-      where: status === OrderStatus.CANCELED ? { status, ...bucket, AND: [NOT_AUTO_CANCELED] } : { status, ...bucket },
+      where: statusOnDayWhere(status, from, to),
       include: LIST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });

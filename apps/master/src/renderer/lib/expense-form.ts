@@ -7,7 +7,8 @@
 import { parseSom } from './som-input';
 import { shiftDayKey } from './trading-day';
 
-export type ExpenseKind = 'OPERATING' | 'FOOD_PURCHASE';
+/** Xarajat, Mahsulot xaridi, or Egasi oldi (cash the owner took: leaves the till, never reduces profit). */
+export type ExpenseKind = 'OPERATING' | 'FOOD_PURCHASE' | 'OWNER_DRAW';
 export type ExpenseDay = { type: 'today' } | { type: 'past'; day: string | null };
 export type ExpenseBody = {
   amount: number;
@@ -51,7 +52,8 @@ export function buildExpenseBody(f: {
   amount: string;
   reason: string;
   note: string;
-  kind: ExpenseKind;
+  /** Null until the admin picks one: the form has no default kind (see `KIND_NOT_PICKED`). */
+  kind: ExpenseKind | null;
   repayable: boolean;
   paymentMethod?: 'CASH' | 'CARD';
   day: ExpenseDay;
@@ -59,6 +61,7 @@ export function buildExpenseBody(f: {
 }): { ok: true; body: ExpenseBody; correctionDay: string | null } | { ok: false; error: string } {
   const reason = f.reason.trim();
   if (!f.amount.trim() || !reason) return { ok: false, error: "Summa va sababni to'ldiring" };
+  if (f.kind === null) return { ok: false, error: KIND_NOT_PICKED };
   const parsed = parseSom(f.amount, { allowZero: false });
   if (!parsed.ok) return { ok: false, error: SOM_MESSAGES[parsed.message] ?? parsed.message };
   if (reason.length < 3) return { ok: false, error: 'Sababni kamida 3 harf bilan yozing' };
@@ -67,7 +70,7 @@ export function buildExpenseBody(f: {
     amount: parsed.value,
     reason,
     kind: f.kind,
-    repayable: f.kind === 'FOOD_PURCHASE' ? false : f.repayable,
+    repayable: f.kind === 'OPERATING' ? f.repayable : false,
   };
   const note = f.note.trim();
   if (note) body.note = note;
@@ -138,11 +141,27 @@ export function isKeldiPayment(item: { isKeldi: boolean }): boolean {
   return item.isKeldi;
 }
 
+/**
+ * The form opens with no kind chosen. It used to open on Xarajat, and food bought at the bazaar was
+ * saved as Xarajat by whoever did not look at the row: profit then lost that money twice, once here
+ * and once as the tan narx of the dishes sold.
+ */
+export const KIND_NOT_PICKED = 'Chiqim turini tanlang: Xarajat, Mahsulot xaridi yoki Egasi oldi';
+
 export const EXPENSE_HINTS = {
+  pick: "Xarajat: gaz, oylik, ijara. Mahsulot xaridi: go'sht, non, sabzavot. Egasi oldi: egasi kassadan olgan pul.",
   food: 'Kassadan chiqadi, foydadan ikkinchi marta ayrilmaydi',
+  owner: 'Kassadan chiqadi, xarajat emas: foydani kamaytirmaydi',
   card: 'Karta: kassadan chiqmaydi, foydani kamaytiradi',
   repayable: "Avans, zalog, vaqtinchalik qarz — keyinroq qaytgan avans yoki yo'qotish belgilanadi.",
 } as const;
+
+function kindHint(kind: ExpenseKind | null): string | null {
+  if (kind === null) return EXPENSE_HINTS.pick;
+  if (kind === 'FOOD_PURCHASE') return EXPENSE_HINTS.food;
+  if (kind === 'OWNER_DRAW') return EXPENSE_HINTS.owner;
+  return null;
+}
 
 export type ExpenseFormRowId = 'day' | 'amount' | 'reason' | 'note' | 'kind' | 'method' | 'repayable';
 
@@ -153,7 +172,7 @@ export type ExpenseFormRowId = 'day' | 'amount' | 'reason' | 'note' | 'kind' | '
  * the footer, so they are always in view next to the save button.
  */
 export function expenseFormLayout(f: {
-  kind: ExpenseKind;
+  kind: ExpenseKind | null;
   method: 'CASH' | 'CARD';
   day: ExpenseDay;
   repayable: boolean;
@@ -163,7 +182,7 @@ export function expenseFormLayout(f: {
     { id: 'amount', hint: null },
     { id: 'reason', hint: null },
     { id: 'note', hint: null },
-    { id: 'kind', hint: f.kind === 'FOOD_PURCHASE' ? EXPENSE_HINTS.food : null },
+    { id: 'kind', hint: kindHint(f.kind) },
     { id: 'method', hint: f.method === 'CARD' ? EXPENSE_HINTS.card : null },
   ];
   if (f.kind === 'OPERATING') rows.push({ id: 'repayable', hint: f.repayable ? EXPENSE_HINTS.repayable : null });

@@ -226,7 +226,11 @@ export const expenseRepo = {
 
     return (tx ?? getPrisma()).expense.findMany({
       where,
-      take: filters.limit ?? 100,
+      // "Open avans" cannot be limited here: whether an avans is fully
+      // returned is known only after its returns are added up, so a limit
+      // would count returned ones and push older unpaid ones off the list.
+      // The service applies the limit after that filter.
+      take: filters.openRepayable ? undefined : filters.limit ?? 100,
       include: {
         category: true,
         createdBy: { select: { id: true, fullName: true } },

@@ -41,19 +41,15 @@ function loginPinFrom(localAddress: string, pin: string): Promise<{ status: numb
 }
 
 describe('Waiter pay and line edits', () => {
-  it('[issue 24] a waiter cannot silently remove the Xizmat haqi line from a sent order', async () => {
+  it('[issue 24] a waiter cannot remove the Xizmat haqi line from a sent order', async () => {
     const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 3]]);
     await sendOrder(w.w1, id);
     const line = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.xizmat } });
-    const auditBefore = await env.prisma.auditLog.count();
     const r = await w.w1.call('POST', `/api/orders/${id}/lines/${line.id}/cancel`, {});
-    const auditAfter = await env.prisma.auditLog.count();
-    const confirmed = await w.admin.post(`/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 45000 }] });
-    const refusedOrLogged = r.status >= 400 || auditAfter > auditBefore;
-    expect(
-      refusedOrLogged,
-      `waiter removed Xizmat haqi 15 000 from a sent order: HTTP ${r.status}, audit rows written ${auditAfter - auditBefore}; the bill then closed with Xizmat haqi ${confirmed.serviceChargeSnapshot}`,
-    ).toBe(true);
+    // Osh 45 000 + Xizmat haqi 15 000: the bill closes whole.
+    const confirmed = await w.admin.post(`/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 60000 }] });
+    expect({ status: r.status, code: r.body.error.code, xizmat: confirmed.serviceChargeSnapshot })
+      .toEqual({ status: 403, code: 'FORBIDDEN', xizmat: 15000 });
   });
 
   it('[D8] line changes on a sent bill record who, which dish and how much; a draft records none', async () => {
@@ -65,7 +61,7 @@ describe('Waiter pay and line edits', () => {
     const osh = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.osh } });
     const xizmat = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.xizmat } });
     await w.admin.patch(`/api/orders/${id}/lines/${osh.id}/quantity`, { quantity: 2 });
-    await w.w1.post(`/api/orders/${id}/lines/${xizmat.id}/cancel`, {});
+    await w.admin.post(`/api/orders/${id}/lines/${xizmat.id}/cancel`, {});
     await w.admin.post(`/api/orders/${id}/items`, { menuItemId: w.items.somsa, quantity: 2 });
     const rows = await env.prisma.auditLog.findMany({ where: { entityId: id, action: { in: LINE_ACTIONS } } });
     const seen = rows
@@ -79,7 +75,7 @@ describe('Waiter pay and line edits', () => {
       seen: [
         { action: 'ORDER_LINE_ADDED', who: adminId, itemName: 'Somsa', quantityBefore: 0, quantityAfter: 2, amountChange: 16000 },
         { action: 'ORDER_LINE_CHANGED', who: adminId, itemName: 'Osh', quantityBefore: 1, quantityAfter: 2, amountChange: 45000 },
-        { action: 'ORDER_LINE_REMOVED', who: w.waiterIds.w1, itemName: 'Xizmat haqi', quantityBefore: 3, quantityAfter: 0, amountChange: -15000 },
+        { action: 'ORDER_LINE_REMOVED', who: adminId, itemName: 'Xizmat haqi', quantityBefore: 3, quantityAfter: 0, amountChange: -15000 },
       ],
     });
   });
@@ -137,7 +133,8 @@ describe('Waiter pay and line edits', () => {
     const day = env.svc.time.tradingDayOf();
     const m = await w.admin.get(`/api/finance/service-charge?from=${day}&to=${day}`);
     const byName = Object.fromEntries(m.waiters.map((r: any) => [r.waiterName, n(r.total)]));
-    expect(byName).toEqual({ Aziz: 10000, Bekzod: 20000 });
+    // Aziz: 10 000 here + 15 000 from the [issue 24] bill above, which now closes with its Xizmat haqi.
+    expect(byName).toEqual({ Aziz: 25000, Bekzod: 20000 });
   });
 
   it('[issue 6] a payout of Xizmat haqi to a waiter can be recorded', async () => {

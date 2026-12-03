@@ -7,15 +7,18 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ordersApi, OrderLine, STATUS_LABELS } from '../api/orders';
+import { ordersApi, Order, OrderLine, STATUS_LABELS } from '../api/orders';
 import { tablesApi } from '../api/tables';
 import { useConnectionStore } from '../stores/connection.store';
 import { useToastStore } from '../stores/toast.store';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { formatUZS } from '../lib/format';
 import { billSummary } from '../lib/bill-summary';
+import { shouldAutoCancelEmptyDraft } from '../lib/empty-draft';
 import { MenuPanel } from '../components/MenuPanel';
 import { LineRow } from '../components/LineRow';
+import { meApi } from '../api/me';
+import { DEFAULT_ORDER_RULES, mayTakeOff, SENT_NEEDS_TILL_SHORT } from '../lib/sent-order-rules';
 import { theme } from '../lib/theme';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
@@ -53,6 +56,12 @@ export function OrderEditScreen() {
     queryFn: () => ordersApi.getById(orderId),
     refetchInterval: 10_000,
   });
+  // Whether this waiter may take dishes off a sent order (the till decides).
+  const { data: rules = DEFAULT_ORDER_RULES } = useQuery({
+    queryKey: ['rules'],
+    queryFn: meApi.rules,
+    staleTime: 60_000,
+  });
   const { data: tables = [] } = useQuery({
     queryKey: ['tables'],
     queryFn: tablesApi.list,
@@ -68,19 +77,32 @@ export function OrderEditScreen() {
 
   // Auto-cancel empty DRAFT on back navigation — prevents orphan drafts
   // when the waiter opens an order and leaves without adding anything.
+  // The decision is made at the moment of leaving, from the query cache, not
+  // from the order this render saw: adding a dish only invalidates the cache,
+  // so right after the first add the rendered order is still empty.
   useEffect(() => {
-    if (!order) return;
     const unsub = nav.addListener('beforeRemove', () => {
-      const hasActiveLines = order.lines.some((l) => !l.isCanceled);
-      if (order.status === 'DRAFT' && !hasActiveLines) {
-        // Fire-and-forget; navigation proceeds either way.
-        ordersApi.cancel(orderId, "Bo'sh qoralama").catch(() => {});
+      const state = qc.getQueryState<Order>(['orders', orderId]);
+      const cancelDraft = shouldAutoCancelEmptyDraft({
+        order: state?.data,
+        mutationsInFlight: qc.isMutating(),
+        orderFetching: state !== undefined && state.fetchStatus !== 'idle',
+        orderInvalidated: state?.isInvalidated ?? false,
+      });
+      if (!cancelDraft) return;
+
+      const refresh = () => {
         void qc.invalidateQueries({ queryKey: ['orders'] });
         void qc.invalidateQueries({ queryKey: ['tables'] });
-      }
+      };
+      // Fire-and-forget; navigation proceeds either way. A refusal is silent
+      // on purpose: a 409 means the server found dishes on the order, so
+      // there is nothing to cancel, and any other failure leaves the draft
+      // for the waiter's list and the server's stale-draft sweep.
+      ordersApi.cancel(orderId, "Bo'sh qoralama").then(refresh, refresh);
     });
     return unsub;
-  }, [order, nav, orderId, qc]);
+  }, [nav, orderId, qc]);
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['orders'] });
@@ -142,8 +164,11 @@ export function OrderEditScreen() {
 
   const activeLines = order.lines.filter((l) => !l.isCanceled);
   const bill = billSummary(order);
-  // SENT lines and orders are now editable from the waiter app — backend allows it.
+  // A SENT order can always be added to. Taking something off it — cancel the
+  // order, cancel a line, lower a quantity — is the admin's unless the owner
+  // has switched it on for waiters (lib/sent-order-rules.ts).
   const isEditable = order.status === 'DRAFT' || order.status === 'SENT';
+  const canTakeOff = mayTakeOff(order.status, rules);
   const tableLabel = order.orderType === 'TAKEAWAY' ? 'Olib ketish' : (order.table?.name ?? 'Stol');
   const badgeVariant = STATUS_VARIANTS[order.status] || 'slate';
 
@@ -190,7 +215,7 @@ export function OrderEditScreen() {
       order.orderType === 'DINE_IN' && isEditable
         ? { text: "Stolni o'zgartirish", onPress: () => setTransferModal(true) }
         : null,
-      isEditable
+      canTakeOff
         ? { text: 'Buyurtmani bekor qilish', style: 'destructive', onPress: requestCancelOrder }
         : null,
       { text: 'Yopish', style: 'cancel' },
@@ -291,6 +316,7 @@ export function OrderEditScreen() {
                     key={line.id}
                     line={line}
                     canEdit={isEditable && !line.isCanceled && !offline}
+                    canTakeOff={canTakeOff}
                     busy={busy}
                     onPlus={() => handlePlus(line)}
                     onMinus={() => handleMinus(line)}
@@ -380,7 +406,9 @@ export function OrderEditScreen() {
           <View style={styles.sentFooter}>
             <View style={styles.sentInfo}>
               <MaterialCommunityIcons name="clock-outline" size={18} color={theme.colors.primary} />
-              <Text style={styles.sentInfoText}>Kassir tasdiqlashi kutilmoqda</Text>
+              <Text style={styles.sentInfoText}>
+                {canTakeOff ? 'Kassir tasdiqlashi kutilmoqda' : SENT_NEEDS_TILL_SHORT}
+              </Text>
             </View>
             <Button
               title="Yana qo'shish"
@@ -669,7 +697,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: theme.colors.primaryLight,
   },
-  sentInfoText: { color: theme.colors.primary, fontSize: 13, fontWeight: '700' },
+  sentInfoText: { color: theme.colors.primary, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   sentAddBtn: { flex: 0.7 },
 
   waitingContainer: {

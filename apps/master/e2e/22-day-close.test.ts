@@ -590,6 +590,16 @@ describe('A morning count after a night nobody counted', () => {
     });
   });
 
+  it('[N1] a second count the same morning is refused: it would close today hours early and lock the evening count out', async () => {
+    setClock(at(`${E3}T05:25`));
+    await w.relogin();
+    const p = await preview();
+    expect({ day: p.day, closesDay: p.closesDay, alreadyClosed: p.alreadyClosed }).toEqual({ day: E3, closesDay: E3, alreadyClosed: true });
+    const r = await close({ counted: 100000, carryOver: 100000, expectedSeen: 100000 });
+    expect([r.status, r.body.error.code]).toEqual([409, 'DAY_CLOSE_TOO_EARLY']);
+    expect(await env.prisma.dayClose.count({ where: { day: E3 } })).toBe(0);
+  });
+
   it('[K1] the same evening the current day closes normally', async () => {
     await bill(`${E3}T14:00`);
     setClock(at(`${E3}T15:00`));

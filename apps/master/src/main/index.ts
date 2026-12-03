@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
-import { existsSync, readFileSync } from 'fs';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu } from 'electron';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
+import { reloadDecision } from './renderer-recovery';
 import { createServer } from 'http';
 import { setupPrismaRuntime } from './prisma-runtime';
 import { advertiseMasterMdns, stopAdvertising } from './mdns-advertise';
@@ -47,7 +48,10 @@ import {
   installConsoleCapture,
   logProcessContext,
 } from './startup-log';
-import { isUpdateTeardownDone, registerHttpServer } from './shutdown';
+import { CLOSED_NOTICE, isUpdateTeardownDone, registerHttpServer, shutdownInOrder } from './shutdown';
+import { CLOSE_PROMPT, closeAction } from './window-close';
+import { AUTOSTART_MARKER, shouldRegisterAutostart } from './autostart';
+import { StartupDeclinedError } from './missing-database';
 import {
   getUpdaterState,
   initUpdater,
@@ -74,6 +78,16 @@ app.commandLine.appendSwitch('lang', 'ru-RU');
 // `app-identity.ts` for why `build.productName` cannot do this job.
 if (APP_IDENTITY.appName !== null) {
   app.setName(APP_IDENTITY.appName);
+}
+
+// Keep a minidump of a native crash on this machine (`<userData>/Crashpad`).
+// The till has died twice with 0xc0000409 and left nothing to read. Nothing is
+// uploaded: there is no crash server, and the dumps hold memory of a till.
+// After setName, because the dump folder is under userData.
+try {
+  crashReporter.start({ uploadToServer: false, compress: true });
+} catch {
+  // A crash reporter that cannot start must not stop the till from starting.
 }
 
 const singleInstanceLockAcquired = app.requestSingleInstanceLock();
@@ -140,13 +154,24 @@ async function startServer(): Promise<void> {
       { settingsService },
       { startScheduler },
       { telegramBotService },
+      { configureAuth },
+      { ensureOpenOrderIndex },
     ] = await Promise.all([
       import('./server/app'),
       import('./server/socket'),
       import('./server/services/settings.service'),
       import('./server/lib/scheduler'),
       import('./server/services/telegram-bot.service'),
+      import('./server/services/auth.service'),
+      import('./server/repositories/order-index.repo'),
     ]);
+
+    // The first-start passwords are in the source: a real till takes them only from its own screen.
+    configureAuth({ seedPasswordsLocalOnly: app.isPackaged });
+    // One open order per table, held by the database as well as by the service.
+    // Not on a development database: `prisma migrate dev` would read an index
+    // the schema does not declare as drift.
+    logger.info(`open-order index: ${app.isPackaged ? await ensureOpenOrderIndex() : 'left alone (development)'}`);
 
     await settingsService.loadAll();
     const expressApp = createApp();
@@ -181,7 +206,11 @@ async function startServer(): Promise<void> {
       httpServer.listen(PORT, '0.0.0.0', () => {
         console.log(`[master] HTTP+WS listening on 0.0.0.0:${PORT}`);
         logger.info(`startServer listening port=${PORT}`);
-        startScheduler();
+        // The daily copy of the database goes beside the pre-migration backups.
+        // Only a packaged app has its database under userData.
+        startScheduler({
+          backupDir: app.isPackaged ? join(app.getPath('userData'), 'data', 'backups') : undefined,
+        });
         resolve();
       });
     });
@@ -198,6 +227,70 @@ async function startServer(): Promise<void> {
   });
 
   return serverStartPromise;
+}
+
+/** Times of the automatic reloads after a renderer crash (renderer-recovery.ts). */
+let rendererReloads: number[] = [];
+
+// Closing the window (window-close.ts). `appQuitting` is set by `before-quit`,
+// which `app.quit()` fires and a click on the X does not.
+let appQuitting = false;
+let closeConfirmed = false;
+let closePromptOpen = false;
+
+function askBeforeClosing(win: BrowserWindow): void {
+  closePromptOpen = true;
+  void dialog
+    .showMessageBox(win, {
+      type: 'warning',
+      title: CLOSE_PROMPT.title,
+      message: CLOSE_PROMPT.message,
+      detail: CLOSE_PROMPT.detail,
+      buttons: [...CLOSE_PROMPT.buttons],
+      defaultId: CLOSE_PROMPT.keepIndex,
+      cancelId: CLOSE_PROMPT.keepIndex,
+      noLink: true,
+    })
+    .then(async ({ response }) => {
+      closePromptOpen = false;
+      if (response !== CLOSE_PROMPT.closeIndex) {
+        logger.info('window close: the operator kept the app open');
+        return;
+      }
+      closeConfirmed = true;
+      logger.info('window close confirmed by the operator; stopping in order');
+      try {
+        // Waiters are told, the print queue drains, SQLite is closed.
+        await shutdownInOrder(logger, { reason: 'closed', message: CLOSED_NOTICE });
+      } catch (error) {
+        logger.error(`ordered stop failed: ${formatErrorForLog(error)}`);
+      }
+      app.quit();
+    })
+    .catch((error) => {
+      closePromptOpen = false;
+      logger.error(`close prompt failed: ${formatErrorForLog(error)}`);
+    });
+}
+
+/** Registers the till to start with Windows, once per install (autostart.ts). */
+function registerAutostartOnce(): void {
+  try {
+    const marker = join(app.getPath('userData'), AUTOSTART_MARKER);
+    const register = shouldRegisterAutostart({
+      packaged: app.isPackaged,
+      platform: process.platform,
+      variant: APP_IDENTITY.variant,
+      alreadyRegistered: existsSync(marker),
+    });
+    if (!register) return;
+    app.setLoginItemSettings({ openAtLogin: true });
+    writeFileSync(marker, `${new Date().toISOString()}\n`);
+    logger.info('autostart: registered to start with Windows');
+  } catch (error) {
+    // Never a reason for the till not to start.
+    logger.error(`autostart: could not register: ${formatErrorForLog(error)}`);
+  }
 }
 
 function createWindow(): void {
@@ -277,6 +370,19 @@ function createWindow(): void {
     rendererLogger.error(
       `render-process-gone reason=${details.reason} exitCode=${details.exitCode}`,
     );
+    // The server in this process is still serving the waiters; bring the
+    // till's own screen back instead of leaving a dead window.
+    const decision = reloadDecision(details.reason, rendererReloads, Date.now());
+    rendererReloads = decision.recent;
+    if (!decision.reload) {
+      rendererLogger.error('render-process-gone: not reloading (clean exit, or too many reloads in a minute)');
+      return;
+    }
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      rendererLogger.info('render-process-gone: reloading the window');
+      mainWindow.webContents.reload();
+    }, 1000);
   });
 
   mainWindow.webContents.on('unresponsive', () => {
@@ -291,6 +397,25 @@ function createWindow(): void {
     }
 
     rendererLogger.info(`${origin} ${message}`);
+  });
+
+  mainWindow.on('close', (event) => {
+    const action = closeAction({
+      packaged: app.isPackaged,
+      // An update's teardown has already stopped the server: the quit that
+      // follows it must never meet a question.
+      appQuitting: appQuitting || isUpdateTeardownDone(),
+      confirmed: closeConfirmed,
+      promptOpen: closePromptOpen,
+    });
+    if (action === 'close') return;
+    event.preventDefault();
+    if (action === 'ask' && mainWindow) askBeforeClosing(mainWindow);
+  });
+
+  // Windows is logging off or shutting down: never hold that up with a question.
+  mainWindow.on('session-end', () => {
+    appQuitting = true;
   });
 
   mainWindow.on('closed', () => {
@@ -376,10 +501,20 @@ if (singleInstanceLockAcquired) {
    * paginated, precise, includes every section, and stays consistent even if
    * the on-screen layout changes.
    */
-  ipcMain.handle('reports:save-daily-pdf', async (event, payload: { date: string; defaultName?: string; title?: string }) => {
+  ipcMain.handle('reports:save-daily-pdf', async (event, payload: { date: string; defaultName?: string; title?: string; token?: string | null }) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) {
       return { saved: false, error: 'no-window' as const };
+    }
+    // This handler reads the day's finance straight from the services, past
+    // the HTTP role checks, so it asks the same question itself: Hisobot is
+    // ADMIN and OWNER (D22). The login screen and a waiter session get nothing.
+    const { authService } = await import('./server/services/auth.service');
+    const session = typeof payload?.token === 'string' && payload.token
+      ? await authService.validateSession(payload.token)
+      : null;
+    if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'OWNER')) {
+      return { saved: false, error: "Ruxsat yo'q. Qaytadan kiring." } as const;
     }
     if (!payload?.date || !/^\d{4}-\d{2}-\d{2}$/.test(payload.date)) {
       return { saved: false, error: 'invalid-date' as const };
@@ -432,8 +567,18 @@ if (singleInstanceLockAcquired) {
   ipcMain.handle(UPDATER_CHANNELS.checkNow, () => requestUpdaterCheck());
   ipcMain.handle(UPDATER_CHANNELS.installNow, () => requestUpdaterInstall());
 
+  app.on('child-process-gone', (_event, details) => {
+    logger.error(
+      `child-process-gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode} name=${details.name ?? ''}`,
+    );
+  });
+
   app.on('second-instance', () => {
     focusExistingWindow();
+  });
+
+  app.on('before-quit', () => {
+    appQuitting = true;
   });
 
   void app.whenReady().then(async () => {
@@ -443,6 +588,7 @@ if (singleInstanceLockAcquired) {
 
     try {
       await runStartup();
+      registerAutostartOnce();
 
       app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) {
@@ -466,7 +612,9 @@ if (singleInstanceLockAcquired) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error(`startup failure: ${message}`);
 
-      if (app.isPackaged) {
+      // The operator was asked about a missing database and chose to quit:
+      // they have had their dialog, a second error box would only confuse.
+      if (app.isPackaged && !(error instanceof StartupDeclinedError)) {
         // Uzbek, with the failure kind and the backup path (an upgrade failure says the data is unchanged).
         const { title, body } = startupFailureDialog(error, logger.path);
         dialog.showErrorBox(title, body);

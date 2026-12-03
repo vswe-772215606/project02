@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeDayFor, closeFigures, closeInputError, reportDaysDue } from './day-close';
+import { closeDayFor, isRepeatMorningCount, closeFigures, closeInputError, reportDaysDue } from './day-close';
 
 describe('closeFigures (money rules §3.3)', () => {
   it('a shortage: 200 000 in the morning, 110 000 in, 40 000 out, 250 000 counted', () => {
@@ -101,5 +101,25 @@ describe('closeDayFor (a morning count closes the day it belongs to)', () => {
   it('from 12:00 on it is always today', () => {
     expect(closeDayFor(t('12:00'), false)).toBe('2026-11-29');
     expect(closeDayFor(t('23:59'), false)).toBe('2026-11-29');
+  });
+});
+
+describe('isRepeatMorningCount (one count per morning)', () => {
+  const t = (iso: string) => new Date(`${iso}:00+05:00`);
+  it('a second count minutes after the morning count is a repeat', () => {
+    expect(isRepeatMorningCount(t('2026-11-29T08:05'), t('2026-11-29T08:00'))).toBe(true);
+    expect(isRepeatMorningCount(t('2026-11-29T11:59'), t('2026-11-29T05:10'))).toBe(true);
+  });
+  it('from 12:00 the same day closes as usual', () => {
+    expect(isRepeatMorningCount(t('2026-11-29T12:00'), t('2026-11-29T08:00'))).toBe(false);
+    expect(isRepeatMorningCount(t('2026-11-29T22:00'), t('2026-11-29T08:00'))).toBe(false);
+  });
+  it("last night's count does not stop a morning count: it was made in the previous trading day", () => {
+    expect(isRepeatMorningCount(t('2026-11-29T05:30'), t('2026-11-28T22:00'))).toBe(false);
+    // 04:50 is still the previous trading day
+    expect(isRepeatMorningCount(t('2026-11-29T05:30'), t('2026-11-29T04:50'))).toBe(false);
+  });
+  it('the first count ever is never a repeat', () => {
+    expect(isRepeatMorningCount(t('2026-11-29T08:00'), null)).toBe(false);
   });
 });

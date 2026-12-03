@@ -7,6 +7,7 @@ import { authApi } from '../api/auth';
 import { useAuthStore } from '../stores/auth.store';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { haptics } from '../lib/haptics';
+import { WRONG_PIN_MESSAGE, loginErrorMessage, loginLockedUntil } from '../lib/login-error';
 import { theme } from '../lib/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Login'>;
@@ -66,20 +67,17 @@ export function LoginScreen() {
       const { token, user } = await authApi.loginPin(pinValue);
       haptics.success();
       await setAuth(token, user);
-    } catch (err: any) {
-      if (err.code === 'LOCKED') {
-        haptics.error();
-        const until = err.details?.until
-          ? new Date(err.details.until)
-          : new Date(Date.now() + 5 * 60 * 1000);
+    } catch (err: unknown) {
+      haptics.error();
+      const until = loginLockedUntil(err, Date.now());
+      if (until) {
         setLockedUntil(until);
-      } else if (err.code === 'CONFLICT') {
-        haptics.error();
-        setError(err.message);
       } else {
-        haptics.error();
-        setError("Noto'g'ri PIN");
-        triggerFlash();
+        const message = loginErrorMessage(err);
+        setError(message);
+        // The dots flash for a refused PIN only; a dead connection or a
+        // "wait" from the server is not the waiter's typing.
+        if (message === WRONG_PIN_MESSAGE) triggerFlash();
       }
       setPin('');
     } finally {

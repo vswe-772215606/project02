@@ -12,6 +12,13 @@ import {
   hasSocketClientForToken,
   reconnectSocketClient,
 } from '../lib/socket-client';
+import {
+  INVALIDATING_SOCKET_EVENTS,
+  RECONNECT_INVALIDATIONS,
+  SOCKET_INVALIDATIONS,
+  shutdownNotice,
+  type QueryKey,
+} from '../lib/socket-events';
 
 export function useSocket(): void {
   const token = useAuthStore((s) => s.token);
@@ -62,9 +69,20 @@ export function useSocket(): void {
       forceLogoutRef.current(message ?? 'Sessiya tugadi. Iltimos qaytadan kiring.');
     };
 
+    const invalidate = (keys: readonly QueryKey[]) => {
+      for (const queryKey of keys) {
+        void queryClientRef.current.invalidateQueries({ queryKey });
+      }
+    };
+
+    // Events are missed while the socket is down, so every connect after the
+    // first refetches what they would have announced.
+    let connectedBefore = false;
     nextSocket.on('connect', () => {
       failedAttempts = 0;
       markOnlineRef.current();
+      if (connectedBefore) invalidate(RECONNECT_INVALIDATIONS);
+      connectedBefore = true;
     });
 
     nextSocket.on('disconnect', (reason) => {
@@ -105,35 +123,28 @@ export function useSocket(): void {
       failAuth(payload?.message);
     });
 
-    nextSocket.on('connection:closed', () => {
-      setStatusRef.current('reconnecting');
+    // The master says why before it restarts for an update; without this the
+    // waiter only sees the connection die.
+    nextSocket.on('server:shutdown', (payload?: unknown) => {
+      const notice = shutdownNotice(payload);
+      if (notice) showToastRef.current(notice, 'warning');
     });
 
-    // Order events — re-fetch order data on any change.
-    nextSocket.on('order:updated', () => {
-      queryClientRef.current.invalidateQueries({ queryKey: ['orders'] });
-    });
+    // Order, table and menu events — refetch whatever the event names. The
+    // table in lib/socket-events.ts is the list of events the master emits.
+    for (const event of INVALIDATING_SOCKET_EVENTS) {
+      nextSocket.on(event, () => invalidate(SOCKET_INVALIDATIONS[event]));
+    }
     nextSocket.on('order:closed', () => {
-      queryClientRef.current.invalidateQueries({ queryKey: ['orders'] });
       showToastRef.current('Buyurtma yopildi', 'success');
-    });
-    nextSocket.on('order:transferred', () => {
-      queryClientRef.current.invalidateQueries({ queryKey: ['orders'] });
-      queryClientRef.current.invalidateQueries({ queryKey: ['tables'] });
-    });
-
-    // Menu / stock — invalidate so item availability and yield refresh.
-    nextSocket.on('menu:itemAvailability', () => {
-      queryClientRef.current.invalidateQueries({ queryKey: ['menu'] });
-    });
-    nextSocket.on('menu:changed', () => {
-      queryClientRef.current.invalidateQueries({ queryKey: ['menu'] });
-    });
-    nextSocket.on('ingredient:stockChanged', () => {
-      queryClientRef.current.invalidateQueries({ queryKey: ['menu'] });
     });
 
     return () => {
+      // This effect created the socket and is the only code that listens on
+      // it, so dropping every listener leaves none behind — including when
+      // logout has already disconnected it and the branch below is skipped.
+      authFailed = true;
+      nextSocket.off();
       if (getSocketClient() === nextSocket) {
         disconnectSocketClient();
       }

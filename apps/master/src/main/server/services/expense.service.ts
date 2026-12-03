@@ -15,14 +15,24 @@ import { dayCloseRepo } from '../repositories/dayClose.repo';
 import { formatUZS } from '../lib/format';
 import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
 import { dayCorrectionService } from './day-correction.service';
+import {
+  categoryOfKind,
+  countsAsXarajat,
+  FOOD_PURCHASE_CATEGORY_ID,
+  kindOfCategory,
+  kindTag,
+  mayBeRepayable,
+  OWNER_DRAW_CATEGORY_ID,
+  type ExpenseKind,
+} from '../lib/expense-kind';
 
 type Tx = Prisma.TransactionClient;
 
 // A Keldi purchase, or a Chiqim filed as Mahsulot xaridi, is tan narx when the
 // dish sells — never Xarajat. The category stays in the cash figures.
-const INGREDIENT_EXPENSE_CATEGORY_ID = 'seed-cat-ingredients';
-const FOOD_PURCHASE_CATEGORY_ID = INGREDIENT_EXPENSE_CATEGORY_ID;
-const OPERATING_CATEGORY_ID = 'seed-cat-operational';
+// Cash the owner takes (Egasi oldi) is the same: it leaves the till and is never Xarajat.
+// The kinds and their categories live in lib/expense-kind.
+const INGREDIENT_EXPENSE_CATEGORY_ID = FOOD_PURCHASE_CATEGORY_ID;
 
 function decimalToString(value: Prisma.Decimal | null | undefined): string {
   return (value ?? new Prisma.Decimal(0)).toFixed(0);
@@ -117,6 +127,8 @@ function mapExpense(item: Awaited<ReturnType<typeof expenseRepo.findById>>, keld
       latestCloseAt: ctx.closedAts.length > 0 ? (ctx.closedAts[ctx.closedAts.length - 1] ?? null) : null,
     }),
     isFoodPurchase: item.categoryId === FOOD_PURCHASE_CATEGORY_ID,
+    // OPERATING (Xarajat), FOOD_PURCHASE (Mahsulot xaridi) or OWNER_DRAW (Egasi oldi).
+    kind: kindOfCategory(item.categoryId),
     // A real Keldi payment: the expense a stock entry points at (what undoing it takes back).
     isKeldi: keldiIds.has(item.id),
   };
@@ -209,6 +221,8 @@ export const expenseService = {
     // The two parts of naqd Chiqim: ingredient-category rows (Mahsulot xaridi, Keldi) and the rest.
     let cashOutNaqdIngredient = new Prisma.Decimal(0);
     let cashOutNaqdOther = new Prisma.Decimal(0);
+    // Egasi oldi, naqd: its own row in the cash panel. Ingredient + owner + other = naqd Chiqim of the expense rows.
+    let cashOutNaqdOwner = new Prisma.Decimal(0);
     // Karta-paid Mahsulot xaridi, and every row's share of Chiqim (`sign` below), for Kunlik moliya's purchases block.
     let cashOutKartaIngredient = new Prisma.Decimal(0);
     const rowCounted: Record<string, string> = {};
@@ -240,7 +254,7 @@ export const expenseService = {
         returns: item.returns ?? [],
         original: item.reversedExpense ?? null,
       }, end);
-      if (item.categoryId !== INGREDIENT_EXPENSE_CATEGORY_ID) {
+      if (countsAsXarajat(item.categoryId)) {
         operating = operating.plus(contribution.operating);
       }
       pendingRepayable = pendingRepayable.plus(contribution.pending);
@@ -254,7 +268,7 @@ export const expenseService = {
           ? new Prisma.Decimal(0)
           : item.amount;
       rowContributions[item.id] = {
-        operating: decimalToString(item.categoryId !== INGREDIENT_EXPENSE_CATEGORY_ID ? contribution.operating : new Prisma.Decimal(0)),
+        operating: decimalToString(countsAsXarajat(item.categoryId) ? contribution.operating : new Prisma.Decimal(0)),
         isAvans,
       };
       rowAvansCounted[item.id] = avansCounted === null ? null : decimalToString(avansCounted);
@@ -278,6 +292,7 @@ export const expenseService = {
       } else {
         cashOutNaqd = cashOutNaqd.plus(sign);
         if (item.categoryId === INGREDIENT_EXPENSE_CATEGORY_ID) cashOutNaqdIngredient = cashOutNaqdIngredient.plus(sign);
+        else if (item.categoryId === OWNER_DRAW_CATEGORY_ID) cashOutNaqdOwner = cashOutNaqdOwner.plus(sign);
         else cashOutNaqdOther = cashOutNaqdOther.plus(sign);
       }
       const existing = byCategoryMap.get(item.categoryId) ?? {
@@ -324,6 +339,7 @@ export const expenseService = {
         cashOutKarta: decimalToString(cashOutKarta),
         cashOutNaqdIngredient: decimalToString(cashOutNaqdIngredient),
         cashOutNaqdOther: decimalToString(cashOutNaqdOther),
+        cashOutNaqdOwner: decimalToString(cashOutNaqdOwner),
         cashOutKartaIngredient: decimalToString(cashOutKartaIngredient),
         operating: decimalToString(operating),
         pendingRepayable: decimalToString(pendingRepayable),
@@ -376,6 +392,9 @@ export const expenseService = {
     // `repayable && !writtenOffAt`; drop fully-RETURNED here.
     if (filters.openRepayable) {
       mapped = mapped.filter((i) => i.repayStatus === 'PENDING' || i.repayStatus === 'PARTIAL');
+      // The tile is what is still owed back in all, not what fits on the page:
+      // the totals are over every open avans, the rows are cut to the limit.
+      return { items: mapped.slice(0, filters.limit ?? 100), totals: listTotals(mapped) };
     }
 
     // The tiles over the matching rows, next to them: the renderer adds nothing up.
@@ -391,7 +410,7 @@ export const expenseService = {
     occurredAt?: Date;
     repayable?: boolean;
     paymentMethod?: ExpensePaymentMethod;
-    kind?: 'OPERATING' | 'FOOD_PURCHASE';
+    kind?: ExpenseKind;
     correction?: boolean;
     actorUserId: string;
   }) {
@@ -399,19 +418,25 @@ export const expenseService = {
     if (
       input.kind !== undefined &&
       input.categoryId !== undefined &&
-      (input.kind === 'FOOD_PURCHASE') !== (input.categoryId === FOOD_PURCHASE_CATEGORY_ID)
+      input.kind !== kindOfCategory(input.categoryId)
     ) {
       throw Errors.Validation('Chiqim turi va turkumi mos emas');
     }
 
-    // Manual expenses are "Operatsion" unless the form says Mahsulot xaridi (food bought at the bazaar).
-    let categoryId = input.categoryId ?? (input.kind === 'FOOD_PURCHASE' ? FOOD_PURCHASE_CATEGORY_ID : OPERATING_CATEGORY_ID);
+    // Manual expenses are "Operatsion" unless the form says Mahsulot xaridi (food bought at the
+    // bazaar) or Egasi oldi (cash the owner took).
+    let categoryId = input.categoryId ?? categoryOfKind(input.kind ?? 'OPERATING');
     let category = await expenseRepo.findCategoryById(categoryId);
 
     // A category the caller named must exist and be active. An unknown one is
     // refused, never silently refiled under the default: the row would carry
     // a category the admin did not choose, and the figures would move with it.
     if (input.categoryId !== undefined && (!category || !category.isActive)) {
+      throw Errors.Validation('Chiqim turi topilmadi yoki faol emas');
+    }
+    // The same for a kind that is not an ordinary expense: falling back to "Operatsion" below
+    // would turn the owner's cash, or food, into Xarajat without anyone choosing that.
+    if (input.kind !== undefined && input.kind !== 'OPERATING' && (!category || !category.isActive)) {
       throw Errors.Validation('Chiqim turi topilmadi yoki faol emas');
     }
 
@@ -435,9 +460,11 @@ export const expenseService = {
       throw Errors.Validation('Chiqim summasi 0 dan katta bo\'lishi kerak');
     }
 
-    const isFoodPurchase = categoryId === FOOD_PURCHASE_CATEGORY_ID;
-    if (isFoodPurchase && input.repayable) {
-      throw Errors.Validation("Mahsulot xaridi qaytariladigan bo'lmaydi");
+    const kind = kindOfCategory(categoryId);
+    if (input.repayable && !mayBeRepayable(kind)) {
+      throw Errors.Validation(kind === 'OWNER_DRAW'
+        ? "Egasi olgan pul qaytariladigan bo'lmaydi"
+        : "Mahsulot xaridi qaytariladigan bo'lmaydi");
     }
 
     // A client-sent moment decides the day and whether a close has counted it. Without one the
@@ -486,7 +513,7 @@ export const expenseService = {
           repayable: input.repayable ?? false,
           paymentMethod: created.paymentMethod,
           occurredAt: created.occurredAt.toISOString(),
-          kind: isFoodPurchase ? 'FOOD_PURCHASE' : 'OPERATING',
+          kind,
           correction: rule.isCorrection ? { tradingDay: day } : null,
         },
       }, tx);
@@ -498,7 +525,7 @@ export const expenseService = {
       // Booked at the moment given: the close whose window holds it (if any) is the count that held
       // that money, so that close's Kutilgan moves; a moment after the latest count is the next one's.
       occurredAt = decidedAt;
-      const tags = `${isFoodPurchase ? ' (Mahsulot xaridi)' : ''}${paymentMethod === ExpensePaymentMethod.CARD ? ' (Karta)' : ''}`;
+      const tags = `${kindTag(kind)}${paymentMethod === ExpensePaymentMethod.CARD ? ' (Karta)' : ''}`;
       const { result } = await dayCorrectionService.apply({
         tradingDay: day,
         actorUserId: input.actorUserId,
@@ -655,6 +682,12 @@ export const expenseService = {
         new Prisma.Decimal(0),
       );
       const loss = fresh.amount.minus(returned);
+      // Nothing is left to lose on an avans that came back in full: writing it
+      // off would relabel "Qaytarildi" as "Yo'qotildi" and alert the owner
+      // about a 0 so'm loss. The throw rolls the claim above back.
+      if (loss.lte(0)) {
+        throw Errors.Validation("Bu avans to'liq qaytarilgan — yo'qotish yozib bo'lmaydi");
+      }
 
       await auditService.log({
         userId: input.actorUserId,

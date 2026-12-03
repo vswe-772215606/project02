@@ -3,6 +3,7 @@ import { auditService } from './audit.service';
 import { Errors } from '../lib/errors';
 import { isTradingDayKey, tradingDayOf } from '../lib/time';
 import { auditValueFor, isOwnerOnlySetting } from '../lib/owner-only-settings';
+import { WAITER_SENT_EDITS_KEY } from '../lib/sent-order-rule';
 
 const cache = new Map<string, string>();
 
@@ -33,7 +34,8 @@ export const settingsService = {
 
   canEdit(key: string, role: 'OWNER' | 'ADMIN'): boolean {
     // The day Qoldiq counts from: moving it changes what every waiter is owed.
-    if (isOwnerOnlySetting(key) || key === 'waiter_pay_since') {
+    // And whether waiters may take dishes off a sent bill themselves: the owner's rule to relax.
+    if (isOwnerOnlySetting(key) || key === 'waiter_pay_since' || key === WAITER_SENT_EDITS_KEY) {
       return role === 'OWNER';
     }
 
@@ -62,6 +64,9 @@ export const settingsService = {
     if (key === 'waiter_pay_since') {
       if (!isTradingDayKey(value)) throw Errors.Validation(`Sana noto'g'ri: ${value}`);
       if (value > tradingDayOf()) throw Errors.Validation("Boshlanish kuni kelajakda bo'lishi mumkin emas");
+    }
+    if (key === WAITER_SENT_EDITS_KEY && value !== 'true' && value !== 'false') {
+      throw Errors.Validation(`Qiymat noto'g'ri: ${value}`);
     }
     await settingRepo.upsert(key, value);
     cache.set(key, value);

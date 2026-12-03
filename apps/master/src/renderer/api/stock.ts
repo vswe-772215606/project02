@@ -35,6 +35,8 @@ export type MissingCostItem = {
   categoryName: string;
   counted: boolean;
   stockCount: number | null;
+  /** The tan narx this dish carried in an earlier version, offered as the box's starting value. Absent on an older server. */
+  previousCost?: string | null;
 };
 
 export const stockApi = {

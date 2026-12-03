@@ -15,7 +15,7 @@ export function ipRateLimit(opts: { windowMs: number; max: number }): RequestHan
     }
 
     if (entry.count >= opts.max) {
-      return next(Errors.Conflict('Too many requests, slow down'));
+      return next(Errors.Conflict("Juda ko'p urinish, biroz kuting"));
     }
 
     entry.count += 1;

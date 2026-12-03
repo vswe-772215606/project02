@@ -246,6 +246,15 @@ const SPECS: OrderSpec[] = [
     canceledAt: daysAgo(1, 20, 15), cancelReason: "Noto'g'ri stolga kiritilgan, qaytadan ochildi",
     lines: [{ itemId: 'mi-osh', qty: 1 }, { itemId: 'mi-qorachoy', qty: 1 }],
   },
+
+  // ── DRAFT — opened by a waiter and not sent yet ───────────────────────
+  // Last in the list on purpose: audit.ts alternates its admins by index.
+  // The table stays "Band" until the draft is sent or cancelled, which is why
+  // Buyurtmalar has a Qoralama tab with "Bekor qilish".
+  {
+    id: 'ord-draft-stol6', tableId: 't-stol6', tableName: 'Stol 6', waiter: SARDOR, status: 'DRAFT', when: hoursAgo(2),
+    lines: [{ itemId: 'mi-somsa', qty: 2 }, { itemId: 'mi-kokchoy', qty: 1 }],
+  },
 ];
 
 export let orders: Order[] = SPECS.map(buildOrder);

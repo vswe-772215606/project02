@@ -1,3 +1,5 @@
+import { getAuthToken } from '../api/auth-token';
+
 type SavePdfResult = {
   saved: boolean;
   filePath?: string;
@@ -7,7 +9,7 @@ type SavePdfResult = {
 
 type ChayxanaBridge = {
   saveFinancePdf: (payload: { defaultName: string; title?: string }) => Promise<SavePdfResult>;
-  saveDailyReportPdf?: (payload: { date: string; defaultName?: string; title?: string }) => Promise<SavePdfResult>;
+  saveDailyReportPdf?: (payload: { date: string; defaultName?: string; title?: string; token?: string | null }) => Promise<SavePdfResult>;
 };
 
 function getBridge(): ChayxanaBridge | null {
@@ -99,5 +101,7 @@ export async function saveDailyReportPdf(opts: {
       title: opts.title,
     });
   }
-  return bridge.saveDailyReportPdf(opts);
+  // The main process checks the session itself: this export does not go
+  // through the HTTP API and its role checks.
+  return bridge.saveDailyReportPdf({ ...opts, token: getAuthToken() });
 }

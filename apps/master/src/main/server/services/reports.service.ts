@@ -3,6 +3,7 @@ import { expenseService } from './expense.service';
 import { writeOffService, type WriteOffLoss } from './write-off.service';
 import { waiterPayService } from './waiter-pay.service';
 import { cogsForProfit, dayMoney, sumDayMoney, type DayMoney, type MoneyParts } from '../lib/day-money';
+import { countsAsXarajat, NOT_XARAJAT_CATEGORY_IDS } from '../lib/expense-kind';
 import { expenseContribution } from '../lib/expense-contribution';
 import { reversalOffsetsCashOut } from '../lib/reversal-day';
 import { debtLedgerRow } from '../lib/debt-ledger-row';
@@ -25,7 +26,7 @@ const MS_PER_DAY = 86_400_000;
 
 // Same constant as finance.service — ingredient-purchase expenses live here
 // and are split out from "operating expenses" in the P&L view.
-const INGREDIENT_EXPENSE_CATEGORY_ID = 'seed-cat-ingredients';
+// Xarajat leaves out Mahsulot xaridi and Egasi oldi alike: one rule, lib/expense-kind.
 
 const reportOrderInclude = {
   payments: true,
@@ -618,7 +619,7 @@ export const reportsService = {
     for (const expense of expenses) {
       const dayKey = tradingDayOf(expense.occurredAt);
       const agg = getDay(dayKey);
-      const isIngredientPurchase = expense.category.id === INGREDIENT_EXPENSE_CATEGORY_ID;
+      const isXarajat = countsAsXarajat(expense.category.id);
       const isCard = expense.paymentMethod === ExpensePaymentMethod.CARD;
       if (expense.status === ExpenseStatus.ACTIVE || expense.status === ExpenseStatus.REVERSED) {
         agg.expenseGross = agg.expenseGross.plus(expense.amount);
@@ -638,8 +639,9 @@ export const reportsService = {
       // Xarajat: the one rule every surface uses (lib/expense-contribution).
       // A Keldi purchase is tan narx when the dish sells, never Xarajat; an
       // undone avans counts for nothing; a written-off one books its loss
-      // below, on the write-off day, not on the day it was given (D14).
-      if (!isIngredientPurchase) {
+      // below, on the write-off day, not on the day it was given (D14). Cash the
+      // owner took (Egasi oldi) is not a cost either.
+      if (isXarajat) {
         const { operating } = expenseContribution(
           {
             status: expense.status,
@@ -1063,7 +1065,7 @@ export const reportsService = {
       // Xarajat side: the one rule every surface uses (lib/expense-contribution).
       // A Keldi purchase is tan narx when the dish sells, never Xarajat; a
       // write-off's loss is added below, on its write-off day (D14).
-      if (e.categoryId !== INGREDIENT_EXPENSE_CATEGORY_ID) {
+      if (countsAsXarajat(e.categoryId)) {
         const { operating } = expenseContribution(
           {
             status: e.status,
@@ -1100,7 +1102,7 @@ export const reportsService = {
     // P&L view: exclude ingredient-purchase category from "operating", since
     // those land as COGS when the dish is sold (avoids double-count).
     const expensesByCategoryPnl = Array.from(expCatMap.values())
-      .filter((r) => r.categoryId !== INGREDIENT_EXPENSE_CATEGORY_ID && !r.operating.isZero())
+      .filter((r) => countsAsXarajat(r.categoryId) && !r.operating.isZero())
       .map((r) => ({
         categoryId: r.categoryId,
         categoryName: r.categoryName,
@@ -1315,7 +1317,7 @@ export const reportsService = {
       }),
       expenseService.summaryForRange(start, end),
       expenseService.summaryForRange(start, end, {
-        excludeCategoryIds: [INGREDIENT_EXPENSE_CATEGORY_ID],
+        excludeCategoryIds: [...NOT_XARAJAT_CATEGORY_IDS],
       }),
       stockEntryRepo.aggregateMoneyForRange(dayStart, dayEnd),
       prisma.debt.aggregate({

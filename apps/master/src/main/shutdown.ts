@@ -41,7 +41,7 @@ export function registerHttpServer(server: Server): void {
 }
 
 /**
- * True once `shutdownForUpdate` has run, so `will-quit` does not repeat work
+ * True once the ordered teardown has run, so `will-quit` does not repeat work
  * that has already happened.
  */
 export function isUpdateTeardownDone(): boolean {
@@ -131,6 +131,21 @@ function closeHttpServer(server: Server): Promise<void> {
  * gets its full timeout.
  */
 export async function shutdownForUpdate(logger: StartupLogger): Promise<void> {
+  return shutdownInOrder(logger, { reason: 'update', message: SHUTDOWN_NOTICE });
+}
+
+/** Sent to the waiters when the operator closes the till's window on purpose. */
+export const CLOSED_NOTICE = "Master yopildi. U qayta ochilmaguncha buyurtma yuborib bo'lmaydi.";
+
+/**
+ * The same ordered teardown for any deliberate stop: an update, or the
+ * operator closing the window and confirming it. `notice` is what the waiter
+ * devices are told before their connection goes.
+ */
+export async function shutdownInOrder(
+  logger: StartupLogger,
+  notice: { reason: 'update' | 'closed'; message: string },
+): Promise<void> {
   if (teardownDone) {
     logger.info('[updater] teardown already ran');
     return;
@@ -152,7 +167,7 @@ export async function shutdownForUpdate(logger: StartupLogger): Promise<void> {
   //    socket is in the `all` room. The pause lets the frames flush.
   await runStep(ctx, 2, 'notify waiters', 2_000, async () => {
     const { emitToRoom } = await import('./server/lib/socket-events');
-    emitToRoom('all', 'server:shutdown', { reason: 'update', message: SHUTDOWN_NOTICE });
+    emitToRoom('all', 'server:shutdown', { reason: notice.reason, message: notice.message });
     await delay(300);
   });
 

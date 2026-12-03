@@ -130,7 +130,7 @@ pnpm build:printer:win                     # build receipt.exe via MSVC (Windows
 Single-file typecheck: `pnpm --filter @chayxana/<app> typecheck`.
 
 **Vitest is configured** (`pnpm test` / `pnpm test:watch` in `apps/master`) — added on
-`fix/customer-feedback`, currently **949 tests over 77 files** (the waiter apps' pure tests included; the list below is the original core, not every file): `format`, `payment-legs`,
+`fix/customer-feedback`, currently **1133 tests over 104 files** (the waiter apps' pure tests included; the list below is the original core, not every file): `format`, `payment-legs`,
 `server-port`, `navigation`, `updater-view`, `updater.store` and `confirm-result` in the renderer,
 plus `updater-state`, `updater-messages`, `money-input`, `pin-lockout`, `sqlite-url`,
 `errorHandler` and `alert.service` (Telegram mocked) in the main process, and since 2026-10-20
@@ -140,8 +140,8 @@ includes `src/main/**/*.test.ts` as well as `src/renderer/**/*.test.ts` — adde
 `feat/auto-update`, which put the first testable pure logic in `src/main`.
 It covers pure modules only; there is no component testing.
 
-**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 550 tests in 36
-files; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
+**The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 604 tests in 38
+files; `29` holds the guards from the 2026-12 production audit; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
 money action) is separate from `pnpm test`: each file boots the real Express app in-process on its own copy of a
 freshly migrated SQLite and drives it over HTTP. Run it in the Docker harness (`NO_COLOR` because the
 image sets `CI=1` and vitest colours the summary):
@@ -157,7 +157,7 @@ docker exec -e NO_COLOR=1 -w /app/apps/master <project>-master-dev-1 \
 Every project binds host ports 4020 and 5199, so only one runs at a time: bring the other down
 first.
 
-**7 of the roughly 550 fail on purpose** (at the time of writing, 2026-11-29, on
+**7 of the 604 fail on purpose** (at the time of writing, 2026-11-29, on
 `feat/money-rules-build-p3`; each lane measured 7 failing, the merged branch's full run is not recorded):
 the four "whole so'm as JSON numbers" tests (money goes out as strings), the 403 on cancelling a closed
 bill, the "portions per bill" rounding pin and the `[issue 14]` bill-register sum (Naqd + Karta + Qarz
@@ -271,7 +271,7 @@ Electron app where the **main process hosts the Express + Socket.io server**, an
   - `lib/prisma.ts` — the one `PrismaClient`, opened through **one SQLite connection**: `lib/sqlite-url.ts` adds `connection_limit=1` to `DATABASE_URL`, and `transactionOptions.maxWait` is 10 s because a `$transaction` now waits for that connection (PRD 14 G7). The client logs `[prisma] client created: one SQLite connection (…)` once (`runtime.log` on a till). Never call `getPrisma()` inside a `$transaction` callback — use `tx`: the query waits for the connection its own transaction holds and fails as P2028 at the transaction's timeout. `printBill` takes no transaction for the same reason, and `requireAuth`'s session touch writes at most once a minute, since on one connection every write's disk sync holds up the reads behind it.
   - `middleware/` — auth (Bearer token, single-device sessions), error handler that maps `AppError` (see `lib/errors.ts`) to `{ error: { code, message, details } }` and a failed zod schema to a 400 `VALIDATION`.
   - `printer/` + `print.service.ts` — spawns `resources/bin/receipt.exe` (C++/Win32 ESC/POS) via `execFile`, serialized through a `p-queue` mutex so concurrent jobs don't collide on the physical printer. Only `BILL` / `BILL_REPRINT` types remain. Confirm prints after its transaction commits, never inside one.
-- `prisma/schema.prisma` — SQLite-backed schema. Core models: `User`, `Session`, `Category`, `MenuItem`, `Combo`, `Table`, `Order`, `OrderLine`, `StockEntry`, `Payment`, `Expense`, `Debt`, `AuditLog`, `PrintJob`. `Ingredient`/`Recipe`/`Purchase`/`Stocktake`/`Waste` models remain in the schema for historical data but have no live code paths — inventory is count-based on `MenuItem` (see `docs/superpowers/specs/2026-08-13-count-based-inventory-design.md`). ⚠ "One active order per table" is **currently unenforced** — migration `20260607041034` rebuilt the `Order` table and did not recreate the partial unique index, so the `P2002` catch in `createDraft` can no longer fire.
+- `prisma/schema.prisma` — SQLite-backed schema. Core models: `User`, `Session`, `Category`, `MenuItem`, `Combo`, `Table`, `Order`, `OrderLine`, `StockEntry`, `Payment`, `Expense`, `Debt`, `AuditLog`, `PrintJob`. `Ingredient`/`Recipe`/`Purchase`/`Stocktake`/`Waste` models remain in the schema for historical data but have no live code paths — inventory is count-based on `MenuItem` (see `docs/superpowers/specs/2026-08-13-count-based-inventory-design.md`). "One active order per table" is enforced **in the service, not the database**: migration `20260607041034` rebuilt the `Order` table and did not recreate the partial unique index, so since `fix/production-audit-2026-12` `createDraft` and `transfer` check `tableRepo.findActiveOrderId` inside their own transaction (one SQLite connection, so nothing runs between the check and the write) and answer 409 "Bu stolda ochiq buyurtma bor". The index (`one_active_order_per_table`) is put back by `ensureOpenOrderIndex` (`repositories/order-index.repo.ts`) at every packaged start and in the e2e harness — not by a migration, because Prisma cannot declare a partial index and the next rebuild of `Order` would drop it again; it is skipped, and logged, while two open orders share a table. **Taking something off a SENT order is the admin's** (`decisions.md`): a waiter's cancel, line removal or quantity cut on a SENT order answers 403 unless the owner-only setting `waiter_sent_edits` is `true` (`lib/sent-order-rule.ts`; the waiter apps read `GET /api/me/rules`).
 - `src/renderer/` — React 19 + Vite + Tailwind, React Router, TanStack Query for server state, Zustand for local UI state. (Root `pnpm.overrides` pins react/react-dom to 19.1.0 workspace-wide; `apps/order/package.json` still *declares* ^18.3.0 but the override wins.) Rebuilt on the **Blocks C1** design system — `components/blocks/` holds the primitives, `components/layout/` the `Screen` + `Panel` + `NavRail` shell. Every app page composes `Screen`; a `Panel`'s `foot` sits outside the scroll so a primary action can never fall below the fold. See `docs/design/RENDERER_REBUILD.md`.
 - `gallery/` — browser preview of the real renderer against a stubbed `window.fetch`, since the app itself only runs in Electron on Windows. Fixtures are one module per domain under `gallery/fixtures/`; `mock-server.ts` only composes them.
 

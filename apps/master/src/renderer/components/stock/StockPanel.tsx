@@ -5,21 +5,17 @@ import { Keypad, Row, RowSub, Seam, type KeypadKey } from '@/components/blocks';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { formatDate, formatMoney } from '@/lib/format';
+import {
+  FRESH_STOCK_DRAFT,
+  pressStockKey,
+  stockSavePayload,
+  type RestockField,
+  type StockSavePayload,
+  type StockVerb,
+} from '@/lib/stock-entry';
 import type { StockEntry, StockItem } from '@/api/stock';
 
-export type StockVerb = 'count' | 'restock';
-
-/** Which number the keypad is driving while in Keldi mode. */
-type RestockField = 'qty' | 'paid';
-
-function applyKey(current: number, key: KeypadKey): number {
-  if (key === 'backspace') return Math.floor(current / 10);
-  if (key === 'decimal') return current;
-  if (key === '000') return current * 1000;
-  const digit = Number(key);
-  if (!Number.isFinite(digit)) return current;
-  return current * 10 + digit;
-}
+export type { StockVerb };
 
 function entryLine(entry: StockEntry): string {
   if (entry.kind === 'RESTOCK') {
@@ -35,6 +31,10 @@ function entryLine(entry: StockEntry): string {
  * Counting is the reason this screen exists, so the keypad is resident rather
  * than contextual — unlike the confirm panel, where typing is the exception.
  * The two verbs are a labelled switch, never two identical adjacent buttons.
+ *
+ * What the pad holds and when it may be saved is `lib/stock-entry.ts`: a count
+ * nobody typed and a Keldi of no portions cannot be saved. The page remounts
+ * this panel after a saved Keldi, so the same arrival cannot be saved twice.
  */
 export function StockPanel({
   item,
@@ -51,40 +51,29 @@ export function StockPanel({
   onVerbChange: (verb: StockVerb) => void;
   submitting: boolean;
   hasNextUncounted: boolean;
-  onSave: (payload:
-    | { verb: 'count'; countedQty: number }
-    | { verb: 'restock'; qty: number; paidUzs: number | null; setCostFromPaid: boolean }
-  ) => void;
+  onSave: (payload: StockSavePayload) => void;
 }) {
-  const [counted, setCounted] = useState(0);
-  const [qty, setQty] = useState(0);
-  const [paid, setPaid] = useState(0);
-  const [field, setField] = useState<RestockField>('qty');
+  const [draft, setDraft] = useState(FRESH_STOCK_DRAFT);
   const [updateCost, setUpdateCost] = useState(true);
+  const { counted, qty, paid, field } = draft;
 
-  // A new dish is a new entry — never inherit the previous one's digits.
+  // A new dish or a new mode is a new entry — never inherit the previous one's
+  // digits, and never a count nobody typed.
   useEffect(() => {
-    setCounted(0);
-    setQty(0);
-    setPaid(0);
-    setField('qty');
+    setDraft(FRESH_STOCK_DRAFT);
   }, [item.id, verb]);
 
-  const onKey = (key: KeypadKey) => {
-    if (verb === 'count') {
-      setCounted((value) => applyKey(value, key));
-      return;
-    }
-    if (field === 'qty') setQty((value) => applyKey(value, key));
-    else setPaid((value) => applyKey(value, key));
-  };
+  const onKey = (key: KeypadKey) => setDraft((current) => pressStockKey(verb, current, key));
+  const setField = (next: RestockField) => setDraft((current) => ({ ...current, field: next }));
 
   const derivedUnitCost = verb === 'restock' && paid > 0 && qty > 0 ? Math.round(paid / qty) : null;
-  const canSave = verb === 'count' ? true : qty > 0;
+  const payload = stockSavePayload(verb, draft, updateCost);
+  const canSave = payload !== null;
+  // Nothing typed is not a count of 0: the screen shows a dash until a digit is pressed.
+  const countedText = counted === null ? '—' : counted;
 
   const save = () => {
-    if (verb === 'count') onSave({ verb: 'count', countedQty: counted });
-    else onSave({ verb: 'restock', qty, paidUzs: paid > 0 ? paid : null, setCostFromPaid: paid > 0 && updateCost });
+    if (payload) onSave(payload);
   };
 
   const saveLabel =
@@ -109,7 +98,7 @@ export function StockPanel({
               {verb === 'count' ? 'Yangi qoldiq' : 'Yangi qoldiq'}
             </span>
             <span className="text-[22px] font-semibold tabular-nums">
-              {verb === 'count' ? counted : (item.stockCount ?? 0) + qty}
+              {verb === 'count' ? countedText : (item.stockCount ?? 0) + qty}
             </span>
           </div>
           <Button size="action" className="w-full" disabled={!canSave || submitting} onClick={save}>
@@ -166,7 +155,7 @@ export function StockPanel({
           <span className="text-[12px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
             Sanoq
           </span>
-          <span className="text-[26px] font-semibold tabular-nums">{counted}</span>
+          <span className="text-[26px] font-semibold tabular-nums">{countedText}</span>
         </div>
       )}
 

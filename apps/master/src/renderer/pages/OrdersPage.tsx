@@ -4,21 +4,12 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { ordersApi, type Order } from '@/api/orders';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { tradingDayKey } from '@/lib/trading-day';
+import { ORDER_TABS, ORDER_TAB_LABELS, orderTabDate, type OrderStatus } from '@/lib/order-history';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/button';
 import { OrderList } from '@/components/orders/OrderList';
 import { OrderPanel } from '@/components/orders/OrderPanel';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
-
-type HistoryStatus = 'SENT' | 'CLOSED' | 'CANCELED';
-
-const FILTER_TABS: HistoryStatus[] = ['SENT', 'CLOSED', 'CANCELED'];
-
-const TAB_LABELS: Record<HistoryStatus, string> = {
-  SENT: 'Yuborilgan',
-  CLOSED: 'Yopilgan',
-  CANCELED: 'Bekor qilingan',
-};
 
 /**
  * Buyurtmalar — order history and detail.
@@ -27,13 +18,15 @@ const TAB_LABELS: Record<HistoryStatus, string> = {
  * selected, its lines, and the one action its status allows. Cancelling
  * asks for a reason in a dialog.
  *
- * SENT is live state and stays unscoped — it is small by definition. CLOSED
- * and CANCELED are scoped to the Tashkent day, because they only grow.
+ * SENT and DRAFT are live state and stay unscoped — they are small by
+ * definition, and a draft left open since yesterday is the one the admin came
+ * to find. CLOSED and CANCELED are scoped to the trading day, because they
+ * only grow. The tabs and that rule are `lib/order-history.ts`.
  */
 export function OrdersPage() {
   usePageTitle('Buyurtmalar');
 
-  const [activeTab, setActiveTab] = useState<HistoryStatus>('SENT');
+  const [activeTab, setActiveTab] = useState<OrderStatus>('SENT');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
@@ -42,28 +35,26 @@ export function OrdersPage() {
   // independent of the browser's timezone.
   const today = tradingDayKey();
 
-  const dayScoped = (status: HistoryStatus) => (status === 'SENT' ? undefined : today);
-
   // One query per tab, so a tab's count is the number of rows that tab shows.
   // The count used to come from a separate unfiltered call, which the server
   // answers with active orders only — CLOSED and CANCELED were never in it, so
   // both tabs read "0" above the rows they were listing.
   const tabQueries = useQueries({
-    queries: FILTER_TABS.map((status) => ({
-      queryKey: ['orders', status, dayScoped(status) ?? 'all'] as const,
-      queryFn: () => ordersApi.list({ status, date: dayScoped(status) }),
+    queries: ORDER_TABS.map((status) => ({
+      queryKey: ['orders', status, orderTabDate(status, today) ?? 'all'] as const,
+      queryFn: () => ordersApi.list({ status, date: orderTabDate(status, today) }),
       refetchInterval: 10000,
     })),
   });
 
   const orders = useMemo(
-    () => tabQueries[FILTER_TABS.indexOf(activeTab)]?.data ?? [],
+    () => tabQueries[ORDER_TABS.indexOf(activeTab)]?.data ?? [],
     [tabQueries, activeTab],
   );
 
   const counts = useMemo(() => {
     const acc: Record<string, number> = {};
-    FILTER_TABS.forEach((status, index) => {
+    ORDER_TABS.forEach((status, index) => {
       acc[status] = tabQueries[index]?.data?.length ?? 0;
     });
     return acc;
@@ -100,7 +91,7 @@ export function OrdersPage() {
         title="Buyurtmalar"
         status={
           <>
-            {FILTER_TABS.map((status) => (
+            {ORDER_TABS.map((status) => (
               <Button
                 key={status}
                 size="sm"
@@ -110,7 +101,7 @@ export function OrdersPage() {
                   setSelectedId(null);
                 }}
               >
-                {TAB_LABELS[status]} {counts[status] ?? 0}
+                {ORDER_TAB_LABELS[status]} {counts[status] ?? 0}
               </Button>
             ))}
           </>

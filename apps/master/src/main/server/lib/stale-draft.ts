@@ -22,6 +22,20 @@ export function hasAutoCancelPrefix(reason: string): boolean {
   return fold(reason).startsWith(fold(AUTO_CANCEL_REASON_PREFIX));
 }
 
+/**
+ * The reason both waiter apps send when they cancel a draft on the way out
+ * because it looked empty (mobile: "Bo'sh qoralama", order app: "Bo'sh qoralama
+ * avtomatik bekor qilindi"). The apps decide that from a cached copy of the
+ * order, so the server checks the lines itself before it believes them.
+ */
+export const EMPTY_DRAFT_REASON_PREFIX = "Bo'sh qoralama";
+
+/** Apostrophes are typed three ways (', ’, ʻ); all of them read as one. */
+export function isEmptyDraftCancel(reason: string): boolean {
+  const fold = (text: string) => text.trim().toLowerCase().replace(/[’ʻ`]/g, "'");
+  return fold(reason).startsWith(fold(EMPTY_DRAFT_REASON_PREFIX));
+}
+
 export function isAutoCanceled(cancelReason: string | null | undefined): boolean {
   return typeof cancelReason === 'string' && hasAutoCancelPrefix(cancelReason);
 }

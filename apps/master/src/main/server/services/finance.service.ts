@@ -8,6 +8,7 @@ import { expenseService } from './expense.service';
 import { reportsService } from './reports.service';
 import { tradingDayOf, tradingDayRangeAt } from '../lib/time';
 import { tanNarxTableTotals } from '../lib/report-row-totals';
+import { NOT_XARAJAT_CATEGORY_IDS } from '../lib/expense-kind';
 
 // Ingredient-purchase expenses live in this seeded category; they're shown in
 // the Xaridlar block, NOT counted as operating expenses — otherwise daily P&L
@@ -53,8 +54,9 @@ export const financeService = {
     ] = await Promise.all([
       stockEntryRepo.listMoneyForRange(dayStart, dayEnd),
       expenseService.listByDate(date),
+      // The Xarajat rows: neither Mahsulot xaridi nor Egasi oldi is one (lib/expense-kind).
       expenseService.listByDate(date, {
-        excludeCategoryIds: [INGREDIENT_EXPENSE_CATEGORY_ID],
+        excludeCategoryIds: [...NOT_XARAJAT_CATEGORY_IDS],
       }),
       prisma.order.findMany({
         where: { status: OrderStatus.CLOSED, closedAt: { gte: dayStart, lt: dayEnd } },
@@ -131,6 +133,8 @@ export const financeService = {
         // The two parts of naqd Chiqim, from the loop that builds its Naqd/Karta split (they add up to money.chiqim.naqd).
         cashOutNaqdIngredient: expenseSummary.totals.cashOutNaqdIngredient,
         cashOutNaqdOther: expenseSummary.totals.cashOutNaqdOther,
+        // Egasi oldi, naqd: its own row. Ingredient + owner + other + waiter payouts = naqd Chiqim.
+        cashOutNaqdOwner: expenseSummary.totals.cashOutNaqdOwner,
         totalOut: money.chiqim.jami,
         // What the day gave up on: avans and nasiya written off today. Both are
         // losses in the P&L (inside operatingExpense), never cash out.

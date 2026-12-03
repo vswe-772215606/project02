@@ -1,9 +1,9 @@
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'url';
-import { app } from 'electron';
+import { app, dialog } from 'electron';
 import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
 import { setupPrismaRuntime } from './prisma-runtime';
@@ -17,6 +17,13 @@ import {
   verifyMigratedFile,
 } from './db-upgrade';
 import { singleConnectionUrl } from './server/lib/sqlite-url';
+import {
+  DATABASE_MARKER,
+  missingDatabaseDecision,
+  missingDatabasePrompt,
+  StartupDeclinedError,
+  type BackupFile,
+} from './missing-database';
 import type { StartupLogger } from './startup-log';
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -236,6 +243,74 @@ async function applyMigrationsInProcess(
   }
 }
 
+function listBackupFiles(backupDir: string): BackupFile[] {
+  if (!existsSync(backupDir)) return [];
+  const files: BackupFile[] = [];
+  for (const name of readdirSync(backupDir)) {
+    try {
+      const stat = statSync(join(backupDir, name));
+      if (stat.isFile()) files.push({ name, mtimeMs: stat.mtimeMs, bytes: stat.size });
+    } catch {
+      // A file that vanished or cannot be read is not a backup to offer.
+    }
+  }
+  return files;
+}
+
+/**
+ * The database file is gone but was here before (missing-database.ts): ask
+ * instead of seeding an empty till. Restores the newest backup, goes on empty,
+ * or throws StartupDeclinedError — each only on the operator's own answer.
+ */
+function guardMissingDatabase(dbPath: string, logger: StartupLogger): void {
+  const dbDir = dirname(dbPath);
+  const backupDir = backupDirFor(dbPath);
+  const decision = missingDatabaseDecision({
+    databaseExists: existsSync(dbPath),
+    markerExists: existsSync(join(dbDir, DATABASE_MARKER)),
+    backups: listBackupFiles(backupDir),
+  });
+  if (decision.action === 'proceed') return;
+
+  logger.error(
+    `database file is missing but was here before (newest backup: ${decision.newest?.name ?? 'none'}); asking the operator`,
+  );
+  const prompt = missingDatabasePrompt(decision.newest);
+  const answer = dialog.showMessageBoxSync({
+    type: 'error',
+    title: prompt.title,
+    message: prompt.message,
+    detail: prompt.detail,
+    buttons: prompt.buttons,
+    defaultId: prompt.defaultIndex,
+    cancelId: prompt.cancelIndex,
+    noLink: true,
+  });
+  const choice = prompt.choices[answer] ?? 'quit';
+  logger.info(`missing database: the operator chose "${choice}"`);
+
+  if (choice === 'quit') throw new StartupDeclinedError();
+  if (choice === 'restore' && decision.newest) {
+    // Copy, then rename: a copy that dies half-way never sits under the database's name.
+    const partial = `${dbPath}.restoring`;
+    copyFileSync(join(backupDir, decision.newest.name), partial);
+    renameSync(partial, dbPath);
+    logger.info(`missing database: restored from ${decision.newest.name}`);
+  }
+  // 'empty': fall through, and the bootstrap makes a new database as on a first start.
+}
+
+/** Written after every good start; its presence is how a lost database is told from a first start. */
+function markDatabasePresent(dbPath: string, logger: StartupLogger): void {
+  const marker = join(dirname(dbPath), DATABASE_MARKER);
+  if (existsSync(marker)) return;
+  try {
+    writeFileSync(marker, `${new Date().toISOString()}\n`);
+  } catch (error) {
+    logger.error(`could not write the database marker: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function seedIfEmpty(logger: StartupLogger): Promise<void> {
   const { getPrisma } = await import('./server/lib/prisma');
   const prisma = getPrisma();
@@ -291,10 +366,13 @@ async function seedIfEmpty(logger: StartupLogger): Promise<void> {
     data: [
       { id: 'seed-cat-ingredients', name: 'Mahsulot xaridi', displayOrder: 1, isActive: true },
       { id: 'seed-cat-operational', name: 'Operatsion',      displayOrder: 2, isActive: true },
+      // "Egasi oldi" (seed-cat-owner-draw) is not seeded here: migration 20261203110000 inserts it
+      // on every database, new or old, before this runs. A second insert would break the unique name.
     ],
   });
 
-  logger.info('seed: initial data inserted (owner / owner123, admin / admin123)');
+  // The passwords are not written here: this log is a plain file on the till.
+  logger.info('seed: initial data inserted (logins owner and admin, with the first-start passwords)');
 }
 
 export async function bootstrapPackagedWindowsSqlite(
@@ -330,6 +408,8 @@ export async function bootstrapPackagedWindowsSqlite(
       throw new Error(`Missing packaged migrations directory at ${migrationsDir}`);
     }
 
+    guardMissingDatabase(dbPath, logger);
+
     logger.info('running in-process SQLite migrations');
     await applyMigrationsInProcess(dbPath, migrationsDir, logger, app.getVersion());
     logger.info('in-process migrations complete');
@@ -340,6 +420,7 @@ export async function bootstrapPackagedWindowsSqlite(
     logger.info('Prisma Client ready');
 
     await seedIfEmpty(logger);
+    markDatabasePresent(dbPath, logger);
     logger.info('SQLite bootstrap success');
   })().catch((error) => {
     bootstrapPromise = null;

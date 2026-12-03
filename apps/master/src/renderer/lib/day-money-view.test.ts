@@ -55,6 +55,15 @@ describe('drawerFigures', () => {
     expect(f.kartaChiqim).toBe('0');
     expect('kassa' in f).toBe(false);
   });
+  it("gives cash the owner took a row of its own, and no row on a day without any", () => {
+    // 170 000 naqd Chiqim = Mahsulot xaridi 80 000 + Egasi oldi 60 000 + Boshqa 30 000.
+    const withDraw = drawerFigures(day, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '30000', cashOutNaqdOwner: '60000' }, '0');
+    expect({ o: withDraw.egasiOldi, b: withDraw.boshqa }).toEqual({ o: `-60${NB}000`, b: `-30${NB}000` });
+    expect(80000 + 60000 + 30000).toBe(Number(day.chiqim.naqd));
+    expect(drawerFigures(day, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '90000', cashOutNaqdOwner: '0' }, '0').egasiOldi).toBeNull();
+    // An older server sends no such field.
+    expect(drawerFigures(day, { cashOutNaqdIngredient: '80000', cashOutNaqdOther: '90000' }, '0').egasiOldi).toBeNull();
+  });
   it('does not derive Boshqa from a stock-entry figure: a Keldi undone the same day leaves Mahsulot xaridi 0 and Boshqa the whole naqd', () => {
     const f = drawerFigures({ ...day, chiqim: { naqd: '30000', karta: '0', jami: '30000' } }, { cashOutNaqdIngredient: '0', cashOutNaqdOther: '30000' }, '0');
     expect({ a: f.mahsulotXaridi, b: f.boshqa }).toEqual({ a: '0', b: `-30${NB}000` });

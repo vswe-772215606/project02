@@ -67,6 +67,8 @@ export type ExpenseItem = {
   /** Undoing this row now needs `correction: true`: an earlier trading day, or before the latest count's closedAt. */
   needsCorrection: boolean;
   isFoodPurchase: boolean;
+  /** OPERATING (Xarajat), FOOD_PURCHASE (Mahsulot xaridi) or OWNER_DRAW (Egasi oldi). Absent on an older server. */
+  kind?: 'OPERATING' | 'FOOD_PURCHASE' | 'OWNER_DRAW';
   /** The expense a Keldi (stock entry) paid: undoing it takes portions and tan narx back. */
   isKeldi: boolean;
 };

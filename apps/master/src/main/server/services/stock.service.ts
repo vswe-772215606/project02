@@ -10,6 +10,7 @@ import { menuRepo } from '../repositories/menu.repo';
 import { orderLineRepo } from '../repositories/orderLine.repo';
 import { stockEntryRepo } from '../repositories/stockEntry.repo';
 import { expenseRepo } from '../repositories/expense.repo';
+import { previousCostOffer } from '../lib/previous-cost';
 
 type Tx = Prisma.TransactionClient;
 
@@ -382,7 +383,11 @@ export const stockService = {
     }));
   },
 
-  /** Active food dishes with no tan narx. Deliberately carries no cost field. */
+  /**
+   * Active food dishes with no tan narx. `previousCost` is the figure the dish carried before the
+   * count-based stock, offered as the starting value of the box (lib/previous-cost); null when
+   * there is none worth offering. The route is ADMIN/OWNER only.
+   */
   async listMissingCost() {
     const items = await menuRepo.listFoodMissingCost();
     return items.map((i) => ({
@@ -391,6 +396,7 @@ export const stockService = {
       categoryName: i.category.name,
       counted: i.counted,
       stockCount: i.stockCount,
+      previousCost: previousCostOffer(i.unitCostSnapshot?.toString() ?? null, i.price.toString()),
     }));
   },
 

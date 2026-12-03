@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { tradingDaySchema } from '../lib/trading-day-schema';
 import { getPrisma } from '../lib/prisma';
 import { NOT_AUTO_CANCELED } from '../lib/stale-draft';
+import { sentChangeNeedsAdmin, WAITER_SENT_EDITS_KEY } from '../lib/sent-order-rule';
+import { settingsService } from '../services/settings.service';
 import { tradingDayOf, tradingDayRange, tradingDayStart } from '../lib/time';
 
 const todayStatsQuery = z.object({
@@ -20,6 +22,26 @@ const rangeStatsQuery = z.object({
  * earned etc. without exposing the admin /api/users/today-stats endpoint.
  */
 export const meController = {
+  /**
+   * The rules a waiter app needs to draw its buttons: whether this user may
+   * take a dish off a bill that is already sent (sent-order-rule.ts). The
+   * server refuses it either way; this only keeps a dead button off the screen.
+   */
+  rules(req: Request, res: Response, next: NextFunction) {
+    try {
+      const role = req.user!.role;
+      res.json({
+        canChangeSentOrders: !sentChangeNeedsAdmin({
+          role,
+          status: 'SENT',
+          waiterSentEdits: settingsService.getBool(WAITER_SENT_EDITS_KEY),
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async todayStats(req: Request, res: Response, next: NextFunction) {
     try {
       const { date } = todayStatsQuery.parse(req.query);

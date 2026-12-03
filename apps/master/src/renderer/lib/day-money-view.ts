@@ -48,11 +48,14 @@ export function financeTiles(money: DayMoney, portions: number): Figure[] {
  */
 export function drawerFigures(
   money: DayMoney,
-  naqdParts: { cashOutNaqdIngredient: string; cashOutNaqdOther: string },
+  naqdParts: { cashOutNaqdIngredient: string; cashOutNaqdOther: string; cashOutNaqdOwner?: string },
   waiterPayouts: string,
 ) {
+  const owner = naqdParts.cashOutNaqdOwner ?? '0';
   return {
     mahsulotXaridi: signedOut(naqdParts.cashOutNaqdIngredient),
+    // Cash the owner took: a row of its own, drawn only on a day that has any.
+    egasiOldi: Number(owner) !== 0 ? signedOut(owner) : null,
     ofitsiantlarga: signedOut(waiterPayouts),
     boshqa: signedOut(naqdParts.cashOutNaqdOther),
     kartaKirim: formatMoney(money.kirim.karta),

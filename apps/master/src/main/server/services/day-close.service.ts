@@ -11,7 +11,7 @@
  * global client), and inside the transaction only `tx` is used.
  */
 import { Prisma } from '@prisma/client';
-import { closeDayFor, closeFigures, closeInputError } from '../lib/day-close';
+import { closeDayFor, closeFigures, closeInputError, isRepeatMorningCount } from '../lib/day-close';
 import { Errors } from '../lib/errors';
 import { formatDayMonthTimeUZ } from '../lib/format';
 import { getPrisma } from '../lib/prisma';
@@ -96,7 +96,9 @@ export const dayCloseService = {
     const day = tradingDayOf(now);
     const closesDay = await closesDayAt(now);
     const previous = await dayCloseRepo.latest();
-    const alreadyClosed = previous?.day === closesDay;
+    // Also true for a second count on the same morning (isRepeatMorningCount):
+    // the screen then offers no "Kunni yopish" until 12:00.
+    const alreadyClosed = previous?.day === closesDay || isRepeatMorningCount(now, previous?.closedAt ?? null);
     const windowStart = previous ? previous.closedAt : tradingDayRange(closesDay).start;
     const { cashIn, cashOut } = await windowCash(windowStart, now, closesDay);
     const opening = previous ? Number(previous.carryOver) : null;
@@ -118,6 +120,9 @@ export const dayCloseService = {
     const day = await closesDayAt(closedAt);
     const previous = await dayCloseRepo.latest();
     if (previous?.day === day) throw Errors.DayAlreadyClosed();
+    // This morning's count closed the forgotten previous day. A second one now
+    // would close today hours before it ends and lock the evening count out.
+    if (isRepeatMorningCount(closedAt, previous?.closedAt ?? null)) throw Errors.DayCloseTooEarly();
     // A clock set back after the last count would date this one before it: its window would end
     // before it starts and every later close would chain from a wrong moment. Nothing is written.
     if (previous && (closedAt.getTime() <= previous.closedAt.getTime() || day < previous.day)) {

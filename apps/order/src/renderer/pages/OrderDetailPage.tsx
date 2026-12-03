@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Minus, Plus, StickyNote, Trash2, ArrowLeft, Send, XCircle } from 'lucide-react';
 import { ordersApi, STATUS_LABELS, type Order, type OrderLine } from '@/api/orders';
+import { rulesApi } from '../api/rules';
+import { DEFAULT_ORDER_RULES, mayTakeOff, SENT_NEEDS_TILL_HINT } from '../lib/sent-order-rules';
 import { useToastStore } from '@/stores/toast.store';
 import { useConnectionStore } from '@/stores/connection.store';
 import { formatMoney } from '@/lib/format';
@@ -52,6 +54,13 @@ export function OrderDetailPage() {
     refetchInterval: 10_000,
   });
 
+  // Whether this waiter may take dishes off a sent order (the till decides).
+  const { data: rules = DEFAULT_ORDER_RULES } = useQuery({
+    queryKey: ['rules'],
+    queryFn: rulesApi.get,
+    staleTime: 60_000,
+  });
+
   // Optimistic cache patcher: edits the cached order in-place so the UI
   // re-renders instantly. The server's `order:updated` socket event will
   // trigger a canonical refetch via useSocket. On error, rollback to the
@@ -67,12 +76,20 @@ export function OrderDetailPage() {
     if (ctx?.prev) qc.setQueryData(['orders', id], ctx.prev);
   };
 
+  // Sending is NOT optimistic: the order reads "sent" only once the server has
+  // said so. Until then the button stays busy; a timeout or a refusal leaves
+  // the order a draft, with the reason in a toast.
   const sendMutation = useMutation({
     mutationFn: () => ordersApi.send(id),
-    onMutate: () => patchOrder((prev) => ({ ...prev, status: 'SENT' })),
-    onSuccess: () => showToast('Buyurtma yuborildi', 'success'),
-    onError: (err: Error, _vars, ctx) => {
-      rollback(ctx ?? {});
+    onSuccess: () => {
+      // The server has answered, so this is its state, not a guess. The
+      // refetch brings the canonical order even if the socket event is missed.
+      const prev = qc.getQueryData<Order>(['orders', id]);
+      if (prev) qc.setQueryData<Order>(['orders', id], { ...prev, status: 'SENT' });
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      showToast('Buyurtma yuborildi', 'success');
+    },
+    onError: (err: Error) => {
       showToast(err.message || "Yuborib bo'lmadi", 'error');
     },
   });
@@ -184,7 +201,10 @@ export function OrderDetailPage() {
     : order.table?.name ?? order.tableName ?? 'Stol';
   const isEditable = order.status === 'DRAFT' || order.status === 'SENT';
   const canSend = order.status === 'DRAFT';
-  const canWaiterCancel = order.status === 'DRAFT' || order.status === 'SENT';
+  // Cancel, remove a line, lower a quantity: on a sent order these are the
+  // admin's unless the owner has switched them on for waiters.
+  const canTakeOff = mayTakeOff(order.status, rules);
+  const canWaiterCancel = canTakeOff;
   const canEditLines = isEditable && !offline;
 
   // Rush-moment policy: DRAFT cancel needs no confirmation modal (mistaken
@@ -257,6 +277,7 @@ export function OrderDetailPage() {
                   key={line.id}
                   line={line}
                   canEdit={canEditLines}
+                  canTakeOff={canTakeOff}
                   onEditNote={() => {
                     setNoteText(line.notes ?? '');
                     setNoteModal({ lineId: line.id, current: line.notes ?? '' });
@@ -321,11 +342,12 @@ export function OrderDetailPage() {
             disabled={activeLines.length === 0 || offline || sendMutation.isPending}
           >
             <Send className="h-5 w-5 mr-2" />
-            Yuborish
+            {sendMutation.isPending ? 'Yuborilmoqda…' : 'Yuborish'}
           </Button>
         ) : order.status === 'SENT' ? (
-          <div className="text-sm text-muted-foreground text-right max-w-[220px]">
+          <div className="text-sm text-muted-foreground text-right max-w-[260px]">
             Kassir tasdig&apos;ini kutmoqda
+            {canTakeOff ? null : <div>{SENT_NEEDS_TILL_HINT}</div>}
           </div>
         ) : null}
       </div>
@@ -425,6 +447,7 @@ export function OrderDetailPage() {
 function LineRow({
   line,
   canEdit,
+  canTakeOff,
   onEditNote,
   onCancel,
   onIncrement,
@@ -432,6 +455,8 @@ function LineRow({
 }: {
   line: OrderLine;
   canEdit: boolean;
+  /** False on a sent order the waiter may only add to: no minus, no remove. */
+  canTakeOff: boolean;
   onEditNote: () => void;
   onCancel: () => void;
   onIncrement: () => void;
@@ -478,6 +503,7 @@ function LineRow({
             size="icon"
             className="h-11 w-11 active:scale-95 transition-transform"
             onClick={onDecrement}
+            disabled={!canTakeOff}
             title="Kamaytirish"
           >
             <Minus className="h-5 w-5" />
@@ -504,16 +530,18 @@ function LineRow({
           >
             <StickyNote className="h-5 w-5" />
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-11 w-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={onCancel}
-            title="Olib tashlash"
-          >
-            <Trash2 className="h-5 w-5" />
-          </Button>
+          {canTakeOff ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-11 w-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={onCancel}
+              title="Olib tashlash"
+            >
+              <Trash2 className="h-5 w-5" />
+            </Button>
+          ) : null}
         </div>
       )}
     </div>

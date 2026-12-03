@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Stock and food cost (F1, F2, F4, F11, F22, C2, C3, C26, C27).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { boot, buildWorld, capturePrints, itemState, n, openOrder, sale, sendOrder, setClock, type Env, type World } from './harness';
+import { allowWaiterSentEdits, boot, buildWorld, capturePrints, itemState, n, openOrder, sale, sendOrder, setClock, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -10,6 +10,7 @@ let w: World;
 beforeAll(async () => {
   env = await boot('stock');
   w = await buildWorld(env.base);
+  await allowWaiterSentEdits(env); // the waiter edits sent bills in this file (see the helper)
 });
 afterAll(async () => {
   printer.restore();

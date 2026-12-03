@@ -1,5 +1,6 @@
-import { mkdirSync, appendFileSync } from 'fs';
+import { mkdirSync, appendFileSync, renameSync, statSync } from 'fs';
 import { join } from 'path';
+import { redactSecrets } from './log-redact';
 
 export type StartupLogger = {
   readonly path: string;
@@ -7,12 +8,46 @@ export type StartupLogger = {
   error(message: string): void;
 };
 
+/** A log past this size is set aside as `<name>.1` (one generation is kept). */
+export const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
+
+/** Bytes each log holds, counted here so a write does not have to stat the file. */
+const logSizes = new Map<string, number>();
+
+function sizeOnDisk(path: string): number {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Sets a full log aside before the next line is written. The logs were never
+ * trimmed: on the till `runtime.log` grew for months. A rename that fails (the
+ * file is open in a viewer, say) is tried again on a later write; logging goes on.
+ */
+export function rotateIfLarge(path: string, limit: number = LOG_ROTATE_BYTES): boolean {
+  const known = logSizes.get(path) ?? sizeOnDisk(path);
+  if (known < limit) {
+    logSizes.set(path, known);
+    return false;
+  }
+  try {
+    renameSync(path, `${path}.1`);
+    logSizes.set(path, 0);
+    return true;
+  } catch {
+    logSizes.set(path, sizeOnDisk(path));
+    return false;
+  }
+}
+
 function writeLine(path: string, level: 'INFO' | 'ERROR', message: string): void {
-  appendFileSync(
-    path,
-    `${new Date().toISOString()} [${level}] ${message}\n`,
-    'utf8',
-  );
+  rotateIfLarge(path);
+  const line = `${new Date().toISOString()} [${level}] ${redactSecrets(message)}\n`;
+  appendFileSync(path, line, 'utf8');
+  logSizes.set(path, (logSizes.get(path) ?? 0) + Buffer.byteLength(line, 'utf8'));
 }
 
 function ensureLogDir(userDataPath: string): string {

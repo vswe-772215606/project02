@@ -32,6 +32,8 @@ export function OmborPage() {
   const [filter, setFilter] = useState<Filter>(searchParams.get('filter') === 'tannarx' ? 'nocost' : 'uncounted');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [verb, setVerb] = useState<StockVerb>('count');
+  // Bumped by a saved Keldi, so the panel starts over with empty fields.
+  const [entryEpoch, setEntryEpoch] = useState(0);
 
   const { data: items = [] } = useQuery({
     queryKey: ['stock'],
@@ -91,7 +93,13 @@ export function OmborPage() {
   const restockMutation = useMutation({
     mutationFn: (body: { qty: number; paidUzs: number | null; setCostFromPaid: boolean }) =>
       stockApi.restock(selectedId as string, body),
-    onSuccess: () => done('Keldi saqlandi', false),
+    onSuccess: () => {
+      done('Keldi saqlandi', false);
+      // The dish stays selected, and a panel left with its digits would save
+      // the same arrival and its expense again on a second tap. Remount it, as
+      // Qarzlar does after a repayment.
+      setEntryEpoch((epoch) => epoch + 1);
+    },
     onError: (err: Error) => toast.error(err.message),
   });
 
@@ -145,7 +153,7 @@ export function OmborPage() {
           )
         ) : selected ? (
           <StockPanel
-            key={selected.id}
+            key={`${selected.id}-${entryEpoch}`}
             item={selected}
             entries={entries}
             verb={verb}

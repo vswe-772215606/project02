@@ -83,11 +83,15 @@ export function UsersPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof usersApi.update>[1] }) =>
       usersApi.update(id, data),
-    onSuccess: () => {
+    onSuccess: (_saved, { id, data }) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setFormState({ open: false, user: null });
       setConfirmTarget(null);
       toast.success('Saqlandi');
+      // The logged-in user has just replaced their own first-start password.
+      if (id === useAuthStore.getState().user?.id && data.password) {
+        useAuthStore.getState().clearMustChangePassword();
+      }
     },
     onError: (err: unknown) => toast.error(extractApiError(err)),
   });

@@ -5,6 +5,7 @@ import { authApi } from '../api/auth';
 import { useAuthStore } from '../stores/auth.store';
 import { useMasterUrl } from '../providers/MasterUrlProvider';
 import { cn } from '../lib/utils';
+import { loginErrorMessage, loginLockedUntil } from '../lib/login-error';
 import { Button } from '@/components/ui/button';
 
 export function LoginPage() {
@@ -53,14 +54,11 @@ export function LoginPage() {
         clearLogoutMessage();
         nav('/', { replace: true });
       } catch (err) {
-        const e = err as Error & { code?: string; details?: { until?: string } };
-        if (e.code === 'LOCKED') {
-          const until = e.details?.until
-            ? new Date(e.details.until)
-            : new Date(Date.now() + 5 * 60 * 1000);
+        const until = loginLockedUntil(err, Date.now());
+        if (until) {
           setLockedUntil(until);
         } else {
-          setError("Noto'g'ri PIN");
+          setError(loginErrorMessage(err));
         }
         setPin('');
       } finally {

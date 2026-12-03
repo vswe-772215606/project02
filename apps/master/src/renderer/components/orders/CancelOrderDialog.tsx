@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { cancelErrorMessage } from '@/lib/order-history';
 
 function shortOrderNumber(orderNumber: string | null | undefined): string {
   if (!orderNumber) return '—';
@@ -22,7 +23,8 @@ function shortOrderNumber(orderNumber: string | null | undefined): string {
 
 /**
  * The one destructive, irreversible action on this screen.
- * A mandatory reason, then confirm.
+ * A mandatory reason, then confirm. A refusal stays in the dialog, above the
+ * buttons: the order is still open until the server says otherwise.
  */
 export function CancelOrderDialog({
   order,
@@ -43,19 +45,30 @@ export function CancelOrderDialog({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
-      setReason('');
-      onClose();
+      close();
+    },
+    // A refusal usually means another station closed or cancelled the order
+    // first: reload the lists so the screen behind the dialog shows that.
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
     },
   });
+
+  // Every way out starts the next cancel clean: no reason and no error left
+  // over from this order.
+  function close() {
+    setReason('');
+    mutation.reset();
+    onClose();
+  }
+
+  const error = mutation.error ? cancelErrorMessage(mutation.error) : null;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
-          setReason('');
-          onClose();
-        }
+        if (!next) close();
       }}
     >
       <DialogContent className="max-w-md">
@@ -101,8 +114,14 @@ export function CancelOrderDialog({
           />
         </div>
 
+        {error ? (
+          <div role="alert" className="bg-owed px-pad py-2 text-[13px] text-owed-foreground">
+            {error}
+          </div>
+        ) : null}
+
         <DialogFooter className="gap-2 sm:gap-2">
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             <X className="h-4 w-4" />
             Yopish
           </Button>

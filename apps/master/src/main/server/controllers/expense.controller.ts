@@ -7,7 +7,7 @@ import { tradingDayRange, tradingDayStart } from '../lib/time';
 
 const createExpenseSchema = z.object({
   categoryId: z.string().min(1).optional(),
-  kind: z.enum(['OPERATING', 'FOOD_PURCHASE']).optional(),
+  kind: z.enum(['OPERATING', 'FOOD_PURCHASE', 'OWNER_DRAW']).optional(),
   amount: somAmount,
   reason: z.string().trim().min(3),
   note: z.string().optional(),

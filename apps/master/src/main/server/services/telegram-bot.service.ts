@@ -132,6 +132,12 @@ export const telegramBotService = {
       telegrafModule ??= await import('telegraf');
       const { Telegraf, Markup } = telegrafModule;
       const bot = new Telegraf(token);
+      // Telegraf rethrows a failed handler out of its polling loop when no
+      // handler is set, which ends polling. Only the message is logged: the
+      // error object of a failed request carries the token in its URL.
+      bot.catch((err: unknown) => {
+        console.error('[TelegramBot] Buyruqni bajarishda xatolik:', err instanceof Error ? err.message : String(err));
+      });
 
       const botInfo = await bot.telegram.getMe();
       console.log(`[TelegramBot] Bot @${botInfo.username} sifatida ulandi`);
@@ -591,7 +597,17 @@ export const telegramBotService = {
       // A stop or a restart since this attempt began: its bot is never launched.
       if (gen !== generation) return false;
       if (botInstance) return true;
-      void bot.launch();
+      // launch() settles only when polling ends. A rejection means it ended on
+      // its own (the network stayed away past Telegraf's retries, or another
+      // copy of the bot took the token): it used to be an unhandled rejection
+      // and a bot that stayed dead until the app restarted. Start again on the
+      // usual backoff, unless a stop or a restart has taken over meanwhile.
+      bot.launch().catch((err: unknown) => {
+        console.error("[TelegramBot] Bot to'xtab qoldi:", err instanceof Error ? err.message : String(err));
+        if (botInstance !== bot || gen !== generation) return;
+        botInstance = null;
+        void telegramBotService.startWithRetry();
+      });
       botInstance = bot;
       console.log('[TelegramBot] Bot muvaffaqiyatli ishga tushdi');
 

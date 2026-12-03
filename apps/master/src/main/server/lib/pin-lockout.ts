@@ -1,7 +1,8 @@
 export const PIN_MISS_LIMIT = 5;
 export const PIN_LOCK_MS = 5 * 60 * 1000;
+export const PIN_MISS_WINDOW_MS = 10 * 60 * 1000;
 
-type Entry = { misses: number; lockedUntil: number | null };
+type Entry = { misses: number[]; lockedUntil: number | null };
 
 /**
  * PIN misses and locks, per device. A PIN-only login cannot tell which waiter
@@ -9,6 +10,10 @@ type Entry = { misses: number; lockedUntil: number | null };
  * minutes — never the whole floor (PRD 14 G5). One attempt per device runs at
  * a time, so parallel guesses cannot all pass the lock check before the first
  * miss is counted. In memory: a restart clears it.
+ *
+ * A miss is forgotten ten minutes after it was made, and by nothing else. A
+ * successful login used to clear the count, so a phone holding one valid PIN
+ * could guess four times, log in, and guess four more, for ever.
  */
 export class PinLockout {
   private readonly entries = new Map<string, Entry>();
@@ -17,6 +22,7 @@ export class PinLockout {
   constructor(
     private readonly limit = PIN_MISS_LIMIT,
     private readonly lockMs = PIN_LOCK_MS,
+    private readonly windowMs = PIN_MISS_WINDOW_MS,
   ) {}
 
   /** When the device's lock ends, or null when it may try. */
@@ -34,18 +40,15 @@ export class PinLockout {
   recordMiss(device: string, now: number): number | null {
     const active = this.lockedUntil(device, now);
     if (active !== null) return active;
-    const misses = (this.entries.get(device)?.misses ?? 0) + 1;
-    if (misses >= this.limit) {
+    const recent = (this.entries.get(device)?.misses ?? []).filter((at) => now - at < this.windowMs);
+    recent.push(now);
+    if (recent.length >= this.limit) {
       const until = now + this.lockMs;
-      this.entries.set(device, { misses: 0, lockedUntil: until });
+      this.entries.set(device, { misses: [], lockedUntil: until });
       return until;
     }
-    this.entries.set(device, { misses, lockedUntil: null });
+    this.entries.set(device, { misses: recent, lockedUntil: null });
     return null;
-  }
-
-  recordSuccess(device: string): void {
-    this.entries.delete(device);
   }
 
   /** Claims the device for one attempt; false while another attempt from it is running. */

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Payment legs at Tasdiqlash (F5, F6, C10, C11).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { boot, buildWorld, capturePrints, itemState, openOrder, sendOrder, type Env, type World } from './harness';
+import { allowWaiterSentEdits, boot, buildWorld, capturePrints, itemState, openOrder, sendOrder, type Env, type World } from './harness';
 
 const printer = capturePrints();
 let env: Env;
@@ -10,6 +10,7 @@ let w: World;
 beforeAll(async () => {
   env = await boot('payments');
   w = await buildWorld(env.base);
+  await allowWaiterSentEdits(env); // the waiter edits sent bills in this file (see the helper)
 });
 afterAll(async () => {
   printer.restore();

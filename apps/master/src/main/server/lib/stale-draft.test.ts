@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasAutoCancelPrefix, isAutoCanceled, STALE_DRAFT_REASON, staleDraftCutoff } from './stale-draft';
+import { hasAutoCancelPrefix, isAutoCanceled, isEmptyDraftCancel, STALE_DRAFT_REASON, staleDraftCutoff } from './stale-draft';
 
 describe('stale drafts', () => {
   it('names the 12 hours in the reason the cleanup writes', () => {
@@ -27,5 +27,19 @@ describe('stale drafts', () => {
 
   it('does not trim for isAutoCanceled, but hasAutoCancelPrefix is the raw check the caller trims for', () => {
     expect([hasAutoCancelPrefix('Avtomatik bekor qilindi'), hasAutoCancelPrefix('  Avtomatik bekor qilindi')]).toEqual([true, false]);
+  });
+
+  it("knows the waiter apps' empty-draft cancel, however the apostrophe was typed", () => {
+    expect([
+      "Bo'sh qoralama",
+      "Bo'sh qoralama avtomatik bekor qilindi",
+      'Bo’sh qoralama',
+      "  bo'sh qoralama ",
+    ].map(isEmptyDraftCancel)).toEqual([true, true, true, true]);
+  });
+
+  it("does not take a person's reason for the apps' empty-draft cancel", () => {
+    expect(['Mehmon ketdi', '', "Qoralama bo'sh edi", STALE_DRAFT_REASON].map(isEmptyDraftCancel))
+      .toEqual([false, false, false, false]);
   });
 });

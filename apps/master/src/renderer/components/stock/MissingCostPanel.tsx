@@ -21,7 +21,10 @@ export function MissingCostPanel({
   error: string | null;
   onSave: (costPrice: string) => void;
 }) {
-  const [value, setValue] = useState('');
+  // Starts on the figure typed for this dish in an earlier version, when there is one: the admin
+  // checks it and saves, instead of typing every dish. Nothing is saved until the button.
+  const offered = item.previousCost ?? null;
+  const [value, setValue] = useState(offered ?? '');
   const [touched, setTouched] = useState(false);
   const valueError = costPriceError('FOOD', value);
 
@@ -70,6 +73,11 @@ export function MissingCostPanel({
       <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">
         Bir porsiyani tayyorlash uchun ketgan pul, so'mda.
       </div>
+      {offered !== null ? (
+        <div className="bg-field px-pad py-2 text-[13px] text-muted-foreground">
+          Bu taom uchun avval kiritilgan tan narx ko'rsatildi. To'g'ri bo'lsa saqlang, bo'lmasa o'zgartiring.
+        </div>
+      ) : null}
     </Panel>
   );
 }

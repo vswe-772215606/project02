@@ -104,6 +104,11 @@ export async function boot(name: string) {
   const { seedLikeProd } = await import('./seed-like-prod');
   await seedLikeProd(prisma);
 
+  // As a packaged till does at start-up: the database holds one open order per table too.
+  const { ensureOpenOrderIndex } = await import('../src/main/server/repositories/order-index.repo');
+  const indexState = await ensureOpenOrderIndex();
+  if (indexState !== 'created' && indexState !== 'present') throw new Error(`open-order index: ${indexState}`);
+
   const { settingsService } = await import('../src/main/server/services/settings.service');
   await settingsService.loadAll();
 
@@ -134,6 +139,24 @@ export async function boot(name: string) {
 }
 
 export type Env = Awaited<ReturnType<typeof boot>>;
+
+/**
+ * Turns on the owner's switch that lets a waiter take dishes off a sent bill
+ * alone (sent-order-rule.ts), as the till ran until December 2026. The files
+ * that walk the stock and money of a line edit were written with the waiter as
+ * the one who edits; the arithmetic they check is the same whoever edits, so
+ * they keep their actor and say so here. Written straight to the table, so no
+ * SETTINGS_CHANGED row lands among the rows those files count. The rule itself
+ * (off by default) is tested in `29-production-audit.test.ts` [A8].
+ */
+export async function allowWaiterSentEdits(env: Env): Promise<void> {
+  await env.prisma.setting.upsert({
+    where: { key: 'waiter_sent_edits' },
+    update: { value: 'true' },
+    create: { key: 'waiter_sent_edits', value: 'true' },
+  });
+  await env.svc.settings.loadAll();
+}
 
 // ─── Clock: the server runs in this process, so faking Date moves its clock ─
 
@@ -228,6 +251,21 @@ export async function buildWorld(base: string) {
   const { getPrisma } = await import('../src/main/server/lib/prisma');
   await getPrisma().menuItem.updateMany({ where: { id: { in: [items.salat, items.non] } }, data: { costPrice: null } });
 
+  // The server allows one open order per table, and many tests leave a bill
+  // open. nextTable() therefore walks a floor far larger than any file needs:
+  // the 12 named tables first, then spare ones planted directly (300 POSTs per
+  // file would cost more than they prove). The spare names cannot meet a
+  // "Stol N" a test creates itself.
+  await getPrisma().table.createMany({
+    data: Array.from({ length: 300 }, (_, i) => ({ name: `Zaxira stol ${i + 1}`, type: 'TABLE' as const, displayOrder: 100 + i })),
+  });
+  const spare = await getPrisma().table.findMany({
+    where: { name: { startsWith: 'Zaxira stol ' } },
+    orderBy: { displayOrder: 'asc' },
+    select: { id: true },
+  });
+  const floor = [...tables, ...spare.map((t) => t.id)];
+
   const world = {
     base,
     owner,
@@ -239,7 +277,7 @@ export async function buildWorld(base: string) {
     items,
     nextTable: (() => {
       let i = 0;
-      return () => tables[i++ % tables.length]!;
+      return () => floor[i++ % floor.length]!;
     })(),
     async relogin() {
       await owner.relogin();

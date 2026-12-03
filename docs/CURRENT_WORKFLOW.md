@@ -85,7 +85,7 @@ which dish, quantity before and after, the so'm change); a DRAFT, still being co
 | ∅ → DRAFT | `createDraft` `:214` | `orderRepo.create` | DINE_IN needs `tableId`; TAKEAWAY forbids it |
 | DRAFT → SENT | `send` `:580` | `setSent` — **CAS** | waiter owns it; ≥1 non-canceled line |
 | SENT → CLOSED | `confirm` `:810` | `closeIfSent` — **CAS**, the transaction's first write | status===SENT; payments sum exactly (a failed print does not block it) |
-| DRAFT\|SENT → CANCELED | `cancelOrder` `:679` | `cancelIfIn` — **CAS**, from the status it checked | waiter owns it, or ADMIN/OWNER |
+| DRAFT\|SENT → CANCELED | `cancelOrder` `:679` | `cancelIfIn` — **CAS**, from the status it checked | ADMIN/OWNER; the waiter who owns it from DRAFT, and from SENT only when the owner's setting `waiter_sent_edits` is `true` (2026-12-03, `lib/sent-order-rule.ts`; the same rule covers removing a line and lowering a quantity on a SENT order) |
 | DRAFT → CANCELED (automatic) | `cancelStaleDraft` `:761` | `cancelIfIn` — **CAS**, from DRAFT | the scheduler: a draft unsent for 12 hours (§9) |
 
 Every transition claims the order with one conditional `updateMany` — the status is in the
@@ -201,7 +201,7 @@ correct, not a bug, and nasiya is what settles the remainder.
 |---|---|---|
 | **OWNER** | master admin UI + Telegram | Everything. Receives the day report when the day is closed, or at 05:00 marked *kun yopilmadi* (§9). |
 | **ADMIN** | master admin UI | Menu/tables/users/stock (Ombor), confirm+pay, cancel, expenses, debts, audit read, **Hisobot and profit** (money rules D18, D22). |
-| **WAITER** | mobile or order app | PIN login, create/edit/send orders, transfer own orders, cancel own orders. Never receives tan narx or food cost: order lines go out through `toClientLine` (`lib/client-order-line.ts`). |
+| **WAITER** | mobile or order app | PIN login, create/edit/send orders, transfer own orders, cancel own drafts (a sent order only when the owner's setting `waiter_sent_edits` is on). Never receives tan narx or food cost: order lines go out through `toClientLine` (`lib/client-order-line.ts`). |
 
 Role gating is server-side via `requireRole` on every router. The admin UI's 17 React routes are
 **not** individually role-gated — only the sidebar filters by role (`Sidebar.tsx:144`). URL-hash
@@ -465,11 +465,17 @@ it is recorded: the server stamps its time, and the endpoint takes no `receivedA
 
 **Where an expense may be written, and Mahsulot xaridi** (money rules D13, D15, D23;
 `lib/expense-day.ts`, `expense.service.ts`). `POST /api/expenses` takes `kind`
-(`OPERATING` | `FOOD_PURCHASE`; `FOOD_PURCHASE` files it under the ingredient category, **Mahsulot
-xaridi**) or a `categoryId`, `paymentMethod` and `occurredAt`; a `kind` that contradicts the category
-answers 400. Mahsulot xaridi is **Chiqim, not Xarajat**: it leaves the till and never reaches profit,
-because the food reaches it through tan narx when sold; it is never repayable. Which day an entry may
-go to:
+(`OPERATING` | `FOOD_PURCHASE` | `OWNER_DRAW`; `FOOD_PURCHASE` files it under the ingredient category,
+**Mahsulot xaridi**, `OWNER_DRAW` under **Egasi oldi**) or a `categoryId`, `paymentMethod` and
+`occurredAt`; a `kind` that contradicts the category answers 400. Mahsulot xaridi is **Chiqim, not
+Xarajat**: it leaves the till and never reaches profit, because the food reaches it through tan narx
+when sold; it is never repayable. **Egasi oldi** (2026-12-03, `lib/expense-kind.ts`, category
+`seed-cat-owner-draw`, inserted by migration `20261203110000`) is cash the owner takes during the day:
+Chiqim, never Xarajat, never repayable, its own row in Kunlik moliya's cash panel
+(`outflow.cashOutNaqdOwner`). It is not the day-close handover (Egasiga berildi), which stays outside
+the ledger. The form opens with **no kind chosen** and refuses to save until one is picked
+(`KIND_NOT_PICKED`, `renderer/lib/expense-form.ts`): on the live till food was saved under the default
+Xarajat. Which day an entry may go to:
 
 - today's trading day (including 00:00–05:00, §5 above), at or after the latest count: an ordinary
   entry;
@@ -558,7 +564,7 @@ cash Xizmat haqi stays inside Kassa. The Maoshlar pay form works only from the c
 (a past month shows a note and a button to the current one). Chiqimlar' Chiqim tile is the ledger's
 `money.chiqim` and lists the day's payouts read-only, while the expense totals stay expense-only;
 every breakdown of Chiqim carries `Ofitsiantlarga berildi` as its own line so the parts add up
-(Kunlik moliya: Mahsulot xaridi + Ofitsiantlarga berildi + Boshqa = Chiqim naqd). A waiter can
+(Kunlik moliya: Mahsulot xaridi + Ofitsiantlarga berildi + Egasi oldi + Boshqa = Chiqim naqd). A waiter can
 neither read nor record payouts.
 
 **Closing the day** (money rules D12, D21; P5; `services/day-close.service.ts`, `lib/day-close.ts`,
@@ -1110,9 +1116,9 @@ merely dead — §4 lists what is still declared in the schema with no code path
   before the transaction, its first write is the SENT→CLOSED claim, and the bill prints after the
   commit; a failed print leaves the bill `CLOSED` with `billPrinted: false`, reprintable (§2,
   PRD 14 G1 and G6). `decisions.md` itself changes only on Barkamol's instruction.
-- ❌ Expense categories "Go'sht / Sabzavot / Avans / …" → in practice just `Mahsulot xaridi` and
-  `Operatsion` (default): a paid Keldi files its payment under Mahsulot xaridi automatically, and
-  the expense form lets the operator choose it by hand (`kind: 'FOOD_PURCHASE'`, §5).
+- ❌ Expense categories "Go'sht / Sabzavot / Avans / …" → in practice just `Mahsulot xaridi`,
+  `Operatsion` and (since 2026-12-03) `Egasi oldi`: a paid Keldi files its payment under Mahsulot
+  xaridi automatically, and the expense form makes the operator choose one of the three (§5).
 - ⚠ "One active order per table, enforced by partial unique index" → index was dropped, §11 #2.
 - ❌ "ADMIN cannot see profit totals" → ADMIN may see profit, tan narx and per-dish Ustama, and opens
   Hisobot (money rules D18, D22).

@@ -38,7 +38,8 @@ export const Errors = {
       parentDishName ? { ingredientName: itemName, parentDishName } : { ingredientName: itemName },
     ),
   ItemUnavailable: (itemName: string) =>
-    new AppError('ITEM_UNAVAILABLE', 409, `${itemName} is unavailable`),
+    new AppError('ITEM_UNAVAILABLE', 409, `${itemName} hozir mavjud emas`, { itemName }),
+  TableBusy: () => new AppError('CONFLICT', 409, 'Bu stolda ochiq buyurtma bor'),
   PrintFailed: (msg: string, details?: unknown) =>
     new AppError('PRINT_FAILED', 500, msg, details),
   Locked: (until: Date) =>
@@ -88,6 +89,12 @@ export const Errors = {
     new AppError('EXPENSE_REVERSAL_INVALID', 400, msg),
   DayAlreadyClosed: () =>
     new AppError('DAY_ALREADY_CLOSED', 409, 'Bu kun allaqachon yopilgan'),
+  DayCloseTooEarly: () =>
+    new AppError(
+      'DAY_CLOSE_TOO_EARLY',
+      409,
+      "Ertalabki sanoq kechagi kunni yopdi. Bugungi kunni 12:00 dan keyin yopish mumkin.",
+    ),
   /** With the new Kutilgan only where it is known at the refusal; without it the message quotes none. */
   DayCloseStale: (expected?: number) =>
     expected === undefined
