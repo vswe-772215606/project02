@@ -163,6 +163,11 @@ remove the Xizmat haqi line of an open order like any other line, and on a sent 
 `ORDER_LINE_REMOVED` / `ORDER_LINE_CHANGED` with who and how much. A waiter can do it on a sent
 bill only under `waiter_sent_edits` (§1).
 
+Order history is never deleted: every closed and cancelled order stays in the database. Buyurtmalar
+lists Yopilgan and Bekor qilingan for one trading day, and since 0.2.4 those two tabs carry a day
+picker (Bugun, Kecha, any date, `OrdersPage.tsx`) so the orders of an earlier day can be opened
+after 05:00 moves "today" on. Yuborilgan and Qoralama stay unscoped.
+
 **A discount is a typed whole so'm amount with a reason** (money rules D3, built on
 `feat/money-rules`). There is no cap and no preset: `max_discount_amount`, the `Discount` table,
 `Order.appliedDiscountId`, `/api/discounts` and the Chegirmalar page are gone (migration
