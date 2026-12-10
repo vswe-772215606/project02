@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canPayInView, applyPayoutKey, monthLabel, owedView, payoutToast, shiftMonth, signedMoney, signedPayout, sinceNote } from './waiter-pay-view';
-
-describe('shiftMonth', () => {
-  it('steps back and forward across a year', () => {
-    expect(shiftMonth('2026-10', -1)).toBe('2026-09');
-    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
-    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
-  });
-});
+import { applyPayoutKey, dueView, editRange, monthLabel, owedView, payoutToast, periodLabel, rangeLabel, signedMoney, signedPayout, sinceNote } from './waiter-pay-view';
 
 describe('monthLabel', () => {
   it('names the month in Uzbek', () => {
@@ -75,18 +67,54 @@ describe('signedMoney', () => {
   });
 });
 
-describe('canPayInView', () => {
-  const now = new Date('2026-10-20T10:00:00Z'); // trading month 2026-10
-  it('a month the page asked for is payable only when it is the current trading month', () => {
-    expect(canPayInView('2026-10', '2026-10', now)).toBe(true);
-    expect(canPayInView('2026-09', '2026-09', now)).toBe(false);
+describe('rangeLabel', () => {
+  it('writes both ends, the year once when it is the same', () => {
+    expect(rangeLabel('2026-11-30', '2026-12-06')).toBe('30.11 – 06.12.2026');
   });
-  it('mounted without a month (the day-close form) it is payable, whatever month the server answers', () => {
-    expect(canPayInView(undefined, '2026-10', now)).toBe(true);
-    expect(canPayInView(undefined, '2026-11', now)).toBe(true); // the browser clock may disagree with the server's
-    expect(canPayInView(undefined, undefined, now)).toBe(true);
+  it('writes both years across a new year', () => {
+    expect(rangeLabel('2025-12-29', '2026-01-04')).toBe('29.12.2025 – 04.01.2026');
   });
-  it('with a month requested and no answer yet, the requested month decides', () => {
-    expect(canPayInView('2026-09', undefined, now)).toBe(false);
+  it('writes one day alone', () => {
+    expect(rangeLabel('2026-12-06', '2026-12-06')).toBe('06.12.2026');
+  });
+});
+
+describe('periodLabel', () => {
+  it('names the days a payout pays for', () => {
+    expect(periodLabel({ periodFrom: '2026-11-30', periodTo: '2026-12-06' })).toBe('30.11 – 06.12.2026 uchun');
+  });
+  it('is null for a payout that names no days', () => {
+    expect(periodLabel({ periodFrom: null, periodTo: null })).toBeNull();
+  });
+});
+
+describe('editRange', () => {
+  const range = { from: '2026-11-30', to: '2026-12-06' };
+  const today = '2026-12-10';
+  it('takes a new start or a new end', () => {
+    expect(editRange(range, { from: '2026-12-01' }, today)).toEqual({ from: '2026-12-01', to: '2026-12-06' });
+    expect(editRange(range, { to: '2026-12-08' }, today)).toEqual({ from: '2026-11-30', to: '2026-12-08' });
+  });
+  it('never ends after today', () => {
+    expect(editRange(range, { to: '2026-12-31' }, today)).toEqual({ from: '2026-11-30', to: '2026-12-10' });
+    expect(editRange(range, { from: '2026-12-20' }, today)).toEqual({ from: '2026-12-10', to: '2026-12-10' });
+  });
+  it('lets the edited end win when the two cross', () => {
+    expect(editRange(range, { from: '2026-12-08' }, today)).toEqual({ from: '2026-12-08', to: '2026-12-08' });
+    expect(editRange(range, { to: '2026-11-20' }, today)).toEqual({ from: '2026-11-20', to: '2026-11-20' });
+  });
+  it('keeps the range when a date field is emptied', () => {
+    expect(editRange(range, { from: '' }, today)).toEqual(range);
+    expect(editRange(range, { to: '' }, today)).toEqual(range);
+  });
+});
+
+describe('dueView', () => {
+  it("what is left of the range is Davr qoldig'i", () => {
+    expect(dueView('25000')).toEqual({ label: "Davr qoldig'i", amount: 25000, over: false });
+    expect(dueView('0')).toEqual({ label: "Davr qoldig'i", amount: 0, over: false });
+  });
+  it('more given than the range earned is Ortiqcha berilgan, without the minus', () => {
+    expect(dueView('-10000')).toEqual({ label: 'Ortiqcha berilgan', amount: 10000, over: true });
   });
 });

@@ -1,4 +1,4 @@
-import type { FinanceDaily, ServiceChargeMatrix, WaiterPayMonth, WaiterPayout } from '@/api/finance';
+import type { FinanceDaily, ServiceChargeMatrix, WaiterPay, WaiterPayout } from '@/api/finance';
 import type { DailyLedger, DayMoney } from '@/api/reports';
 import { categoryName, items } from './menu';
 import { orders } from './orders';
@@ -701,7 +701,9 @@ function buildServiceChargeMatrix(from: string, to: string): ServiceChargeMatrix
   return { from, to, days, dayLabels, waiters, dayTotals, grandTotal: String(grandTotal) };
 }
 
-// ─── Maoshlar — each waiter's month and the payouts that feed Berilgan ────
+// ─── Maoshlar — each waiter's range of days and the payouts that feed Berilgan ────
+// The fixture's earnings all belong to the current month, spread evenly over its days so far;
+// a payout belongs to the last day of the period it pays for, or to the day it was paid.
 const PAY_SINCE = `${dayKey().slice(0, 7)}-01`;
 const PAYERS = [
   // earnedMonth: this month's Xizmat haqi; earnedSince: all of it since PAY_SINCE (the Qoldiq base).
@@ -713,10 +715,13 @@ const PAYERS = [
   { waiterId: 'u-waiter-nodira', waiterName: 'Nodira Ergasheva', isActive: false, orders: 5, earnedMonth: 100000, earnedSince: 100000 },
 ] as const;
 
-const payout = (id: string, waiterId: string, waiterName: string, amount: number, note: string | null, hoursBack: number): WaiterPayout => ({
+const payout = (id: string, waiterId: string, waiterName: string, amount: number, note: string | null, hoursBack: number, period?: [string, string]): WaiterPayout => ({
   id, waiterId, waiterName, amount: String(amount), note, paidAt: hoursAgo(hoursBack),
+  periodFrom: period?.[0] ?? null, periodTo: period?.[1] ?? null,
   createdById: 'u-admin', createdByName: 'Kamola Rashidova',
 });
+/** The trading day a payout is counted on. */
+const payoutDayKey = (p: WaiterPayout) => p.periodTo ?? p.paidAt.slice(0, 10);
 
 let payouts: WaiterPayout[] = [
   payout('wp-1', 'u-waiter-botir', 'Botir Nazarov', 50000, 'Avans', 200),
@@ -729,25 +734,33 @@ let payouts: WaiterPayout[] = [
   payout('wp-8', 'u-waiter-sardor', 'Sardor Tishabayev', 80000, 'Avans', 30),
 ];
 
-function buildWaiterPay(month: string): WaiterPayMonth {
-  const current = dayKey().slice(0, 7);
+function buildWaiterPay(from: string, to: string, month: string | null): WaiterPay {
+  const monthStart = `${dayKey().slice(0, 7)}-01`;
+  const worked = Array.from({ length: Number(dayKey().slice(8, 10)) }, (_, i) => `${monthStart.slice(0, 8)}${String(i + 1).padStart(2, '0')}`);
+  const inRange = worked.filter((d) => d >= from && d <= to).length;
+  // Whole thousands, and the full month figure when the range covers every day worked.
+  const share = (amount: number) => (inRange === worked.length ? amount : Math.round((amount * inRange) / worked.length / 1000) * 1000);
   const waiters = PAYERS.map((w) => {
     const mine = payouts.filter((p) => p.waiterId === w.waiterId);
-    const paidAll = sum(mine.map((p) => p.amount));
-    const inMonth = month === current ? mine : [];
-    const earned = month === current ? w.earnedMonth : 0;
+    const counted = mine.filter((p) => payoutDayKey(p) >= from && payoutDayKey(p) <= to);
+    const earned = share(w.earnedMonth);
+    const paid = sum(counted.map((p) => p.amount));
     return {
       waiterId: w.waiterId,
       waiterName: w.waiterName,
       isActive: w.isActive,
-      orderCount: month === current ? w.orders : 0,
+      orderCount: Math.round((w.orders * inRange) / worked.length),
       earned: String(earned),
-      paid: String(sum(inMonth.map((p) => p.amount))),
-      owed: String(w.earnedSince - paidAll),
-      payouts: inMonth,
+      paid: String(paid),
+      due: String(earned - paid),
+      owed: String(w.earnedSince - sum(mine.map((p) => p.amount))),
+      payouts: counted,
+      overlaps: mine.filter((p) => p.periodFrom !== null && p.periodTo !== null && p.periodFrom <= to && p.periodTo > to),
     };
-  }).filter((w) => w.isActive || month === current);
+  });
   return {
+    from,
+    to,
     month,
     since: PAY_SINCE,
     waiters,
@@ -755,6 +768,7 @@ function buildWaiterPay(month: string): WaiterPayMonth {
       orderCount: waiters.reduce((s, w) => s + w.orderCount, 0),
       earned: String(sum(waiters.map((w) => w.earned))),
       paid: String(sum(waiters.map((w) => w.paid))),
+      due: String(sum(waiters.map((w) => w.due))),
       owed: String(sum(waiters.map((w) => w.owed))),
     },
   };
@@ -775,7 +789,12 @@ export const financeRoutes: RouteHandler = (path, method, body) => {
   }
 
   if (method === 'GET' && base === '/api/finance/waiter-pay') {
-    return json(buildWaiterPay(query.get('month') || dayKey().slice(0, 7)));
+    const from = query.get('from');
+    const to = query.get('to');
+    if (from && to) return json(buildWaiterPay(from, to, null));
+    const month = query.get('month') || dayKey().slice(0, 7);
+    // The gallery only ever asks for the current month: its last day so far stands in for the month's end.
+    return json(buildWaiterPay(`${month}-01`, month === dayKey().slice(0, 7) ? dayKey() : `${month}-28`, month));
   }
 
   if (method === 'POST' && base === '/api/finance/waiter-payouts') {
@@ -786,7 +805,10 @@ export const financeRoutes: RouteHandler = (path, method, body) => {
     const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
     const row: WaiterPayout = {
       id: `wp-${Date.now()}`, waiterId: who.waiterId, waiterName: who.waiterName, amount: String(amount), note,
-      paidAt: new Date().toISOString(), createdById: 'u-admin', createdByName: 'Kamola Rashidova',
+      paidAt: new Date().toISOString(),
+      periodFrom: typeof body.periodFrom === 'string' ? body.periodFrom : null,
+      periodTo: typeof body.periodTo === 'string' ? body.periodTo : null,
+      createdById: 'u-admin', createdByName: 'Kamola Rashidova',
     };
     payouts = [row, ...payouts];
     return json(row, 201);

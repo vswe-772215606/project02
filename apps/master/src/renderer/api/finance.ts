@@ -241,13 +241,26 @@ export type WaiterPayout = {
   amount: string;
   note: string | null;
   paidAt: string;
+  /** The days it pays for (inclusive trading-day keys); null when it names none and belongs to the day it was paid. */
+  periodFrom: string | null;
+  periodTo: string | null;
   createdById: string;
   createdByName: string;
 };
 
-/** Each waiter's month (money rules D25): Ishlagan, Berilgan, and Qoldiq (all time since `since`). */
-export type WaiterPayMonth = {
-  month: string;
+/** An inclusive range of trading-day keys ("YYYY-MM-DD"). */
+export type PayRange = { from: string; to: string };
+
+/**
+ * Each waiter's range of days (money rules D25): Ishlagan and Berilgan for the range, `due` (what
+ * is left of the range) and Qoldiq (all time since `since`). Berilgan counts a payout on the last
+ * day of the period it pays for, or on the day it was paid when it names none.
+ */
+export type WaiterPay = {
+  from: string;
+  to: string;
+  /** "YYYY-MM" when the server was asked for a month (or for nothing: the current one), else null. */
+  month: string | null;
   since: string;
   waiters: Array<{
     waiterId: string;
@@ -256,10 +269,14 @@ export type WaiterPayMonth = {
     orderCount: number;
     earned: string;
     paid: string;
+    /** Earned in the range minus paid for it; negative when more was given. */
+    due: string;
     owed: string;
     payouts: WaiterPayout[];
+    /** Payouts for a period that shares days with the range but ends after it: not in `paid`. */
+    overlaps: WaiterPayout[];
   }>;
-  totals: { orderCount: number; earned: string; paid: string; owed: string };
+  totals: { orderCount: number; earned: string; paid: string; due: string; owed: string };
 };
 
 export const financeApi = {
@@ -273,8 +290,10 @@ export const financeApi = {
     const qs = q.toString();
     return api.get<ServiceChargeMatrix>(`/api/finance/service-charge${qs ? '?' + qs : ''}`);
   },
-  waiterPay: (month?: string) => api.get<WaiterPayMonth>(`/api/finance/waiter-pay${month ? `?month=${month}` : ''}`),
-  /** `amount` is signed so'm: negative takes cash back. */
-  recordPayout: (body: { waiterId: string; amount: number; note?: string }) =>
+  /** A range of days, or without one the current trading month. */
+  waiterPay: (range?: PayRange) =>
+    api.get<WaiterPay>(`/api/finance/waiter-pay${range ? `?from=${range.from}&to=${range.to}` : ''}`),
+  /** `amount` is signed so'm: negative takes cash back. `periodFrom`/`periodTo` are the days it pays for. */
+  recordPayout: (body: { waiterId: string; amount: number; note?: string; periodFrom?: string; periodTo?: string }) =>
     api.post<WaiterPayout>('/api/finance/waiter-payouts', body),
 };

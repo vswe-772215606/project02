@@ -887,12 +887,17 @@ model StockEntry {
 
 // One payout of Xizmat haqi to a waiter (money rules D16). A negative amount is
 // cash the waiter gave back; a mistaken payout is corrected by the opposite row.
+// periodFrom/periodTo are the days it pays for (inclusive trading-day keys, both
+// set or both null). Maoshlar counts a payout on periodTo, or on the day it was
+// paid when it has no period; the cash ledger always counts it on paidAt.
 model WaiterPayout {
   id          String   @id @default(cuid())
   waiterId    String
   amount      Decimal
   note        String?
   paidAt      DateTime
+  periodFrom  String?
+  periodTo    String?
   createdById String
   createdAt   DateTime @default(now())
 
@@ -901,4 +906,5 @@ model WaiterPayout {
 
   @@index([waiterId, paidAt])
   @@index([paidAt])
+  @@index([periodTo])
 }

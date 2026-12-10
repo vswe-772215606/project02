@@ -36,6 +36,7 @@ describe('presetRange at 02:00 on Thursday 1 October (trading day Wednesday 30 S
     ['today', '2026-09-30', '2026-09-30'],
     ['yesterday', '2026-09-29', '2026-09-29'],
     ['this-week', '2026-09-28', '2026-09-30'],
+    ['last-week', '2026-09-21', '2026-09-27'],
     ['this-month', '2026-09-01', '2026-09-30'],
     ['last-month', '2026-08-01', '2026-08-31'],
     ['last-30', '2026-09-01', '2026-09-30'],

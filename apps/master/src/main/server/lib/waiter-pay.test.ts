@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 
-import { waiterPayRows, type WaiterPayInput } from './waiter-pay';
+import { overlapsBeyond, payoutDay, waiterPayRows, type WaiterPayInput } from './waiter-pay';
 
 const d = (value: number) => new Prisma.Decimal(value);
 const map = <T>(entries: Array<[string, T]>) => new Map<string, T>(entries);
@@ -15,9 +15,9 @@ const waiters = [sobir, doston, zafar, bekzod, aziz];
 
 const input: WaiterPayInput = {
   waiters,
-  monthEarned: map([['aziz', d(25000)], ['bekzod', d(20000)]]),
-  monthPaid: map([['aziz', d(10000)]]),
-  monthOrders: map([['aziz', 2], ['bekzod', 1]]),
+  rangeEarned: map([['aziz', d(25000)], ['bekzod', d(20000)]]),
+  rangePaid: map([['aziz', d(10000)]]),
+  rangeOrders: map([['aziz', 2], ['bekzod', 1]]),
   earnedSince: map([['aziz', d(35000)], ['bekzod', d(20000)], ['doston', d(5000)]]),
   paidSince: map([['aziz', d(10000)]]),
 };
@@ -72,8 +72,46 @@ describe('waiterPayRows', () => {
     expect(r.rows[0]?.owed.toNumber()).toBe(-5000);
   });
 
+  it('gives what is left of the range: earned minus paid, negative when more was given', () => {
+    const due = Object.fromEntries(result.rows.map((r) => [r.waiterName, r.due.toNumber()]));
+    expect(due).toEqual({ Aziz: 15000, Bekzod: 20000, Doston: 0, Zafar: 0 });
+    expect(result.totals.due.toNumber()).toBe(35000);
+    const over = waiterPayRows({ ...input, waiters: [aziz], rangePaid: map([['aziz', d(40000)]]) });
+    expect(over.rows[0]?.due.toNumber()).toBe(-15000);
+  });
+
   it('orders equal owed by name', () => {
-    const r = waiterPayRows({ ...input, waiters: [bekzod, aziz], earnedSince: new Map(), paidSince: new Map(), monthEarned: new Map(), monthPaid: new Map(), monthOrders: new Map() });
+    const r = waiterPayRows({ ...input, waiters: [bekzod, aziz], earnedSince: new Map(), paidSince: new Map(), rangeEarned: new Map(), rangePaid: new Map(), rangeOrders: new Map() });
     expect(r.rows.map((x) => x.waiterName)).toEqual(['Aziz', 'Bekzod']);
+  });
+});
+
+describe('payoutDay', () => {
+  it('is the last day of the period the payout pays for', () => {
+    expect(payoutDay({ periodTo: '2026-10-04' }, '2026-10-05')).toBe('2026-10-04');
+  });
+
+  it('is the day it was paid when it names no period', () => {
+    expect(payoutDay({ periodTo: null }, '2026-10-05')).toBe('2026-10-05');
+  });
+});
+
+describe('overlapsBeyond', () => {
+  const range = { from: '2026-10-05', to: '2026-10-11' };
+
+  it('is true for a period that shares days with the range and ends after it', () => {
+    expect(overlapsBeyond({ from: '2026-10-08', to: '2026-10-14' }, range)).toBe(true);
+    expect(overlapsBeyond({ from: '2026-10-01', to: '2026-10-31' }, range)).toBe(true);
+    expect(overlapsBeyond({ from: '2026-10-11', to: '2026-10-12' }, range)).toBe(true);
+  });
+
+  it('is false for a period that ends inside the range (the range counts it)', () => {
+    expect(overlapsBeyond({ from: '2026-10-01', to: '2026-10-11' }, range)).toBe(false);
+    expect(overlapsBeyond({ from: '2026-10-05', to: '2026-10-07' }, range)).toBe(false);
+  });
+
+  it('is false for a period wholly after the range, and for no period', () => {
+    expect(overlapsBeyond({ from: '2026-10-12', to: '2026-10-18' }, range)).toBe(false);
+    expect(overlapsBeyond(null, range)).toBe(false);
   });
 });

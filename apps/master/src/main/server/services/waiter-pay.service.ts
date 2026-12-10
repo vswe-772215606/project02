@@ -1,10 +1,10 @@
 import { Prisma, UserRole } from '@prisma/client';
 import { getPrisma } from '../lib/prisma';
 import { Errors } from '../lib/errors';
-import { isTradingDayKey, tradingDayRange, tradingMonthOf, tradingMonthRange } from '../lib/time';
-import { waiterPayRows } from '../lib/waiter-pay';
+import { isTradingDayKey, shiftTradingDay, tradingDayOf, tradingDayRange, tradingDayStart, tradingMonthOf, tradingMonthRange } from '../lib/time';
+import { waiterPayRows, type PayPeriod } from '../lib/waiter-pay';
 import { userRepo } from '../repositories/user.repo';
-import { waiterPayoutRepo } from '../repositories/waiter-payout.repo';
+import { waiterPayoutRepo, type CountedDays } from '../repositories/waiter-payout.repo';
 import { auditService } from './audit.service';
 import { settingsService } from './settings.service';
 
@@ -20,6 +20,9 @@ function shapePayout(row: PayoutRow) {
     amount: str(row.amount),
     note: row.note,
     paidAt: row.paidAt.toISOString(),
+    /** The days it pays for (inclusive trading-day keys), or null: it belongs to the day it was paid. */
+    periodFrom: row.periodFrom,
+    periodTo: row.periodTo,
     createdById: row.createdById,
     createdByName: row.createdBy.fullName,
   };
@@ -61,37 +64,76 @@ async function earners(figures: Array<Map<string, Prisma.Decimal>>) {
   return [...waiters, ...rest].map((u) => ({ id: u.id, fullName: u.fullName, isActive: u.isActive }));
 }
 
+/** The longest range Maoshlar answers for: a year and a day, so "this year so far" always fits. */
+const MAX_RANGE_DAYS = 367;
+
+/** The trading days from the pay start on, open-ended: what Qoldiq counts. */
+function sinceDays(since: string): CountedDays {
+  return { fromKey: since, start: tradingDayStart(since) };
+}
+
+/** Rejects a period that is not two real days in order, or longer than a year. */
+function assertPeriod(period: PayPeriod): void {
+  if (!isTradingDayKey(period.from) || !isTradingDayKey(period.to)) throw Errors.Validation("Sana noto'g'ri");
+  if (period.from > period.to) throw Errors.Validation('Davr boshi oxiridan keyin bo\'lishi mumkin emas');
+  if (shiftTradingDay(period.from, MAX_RANGE_DAYS - 1) < period.to) throw Errors.Validation('Davr bir yildan uzun bo\'lishi mumkin emas');
+}
+
 export const waiterPayService = {
-  /**
-   * Each waiter's Ishlagan, Berilgan and Qoldiq for a trading month. Qoldiq is one rule on both sides: Xizmat haqi
-   * earned and payouts paid, both from the start instant of waiter_pay_since; the month's own Berilgan is the month's payouts.
-   */
+  /** A trading month as a range: its first to its last day. */
   async month(month?: string) {
     const key = month ?? tradingMonthOf();
     const range = tradingMonthRange(key);
-    const since = sinceKey();
-    const sinceStart = tradingDayRange(since).start;
+    return this.view({ from: `${key}-01`, to: tradingDayOf(new Date(range.end.getTime() - 1)) }, key);
+  },
 
-    const [monthEarned, monthPaid, sinceEarned, paidSince, payouts] = await Promise.all([
-      waiterPayoutRepo.earnedByWaiter(range),
-      waiterPayoutRepo.sumByWaiter(range),
-      waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
-      waiterPayoutRepo.sumByWaiter({ start: sinceStart }),
-      waiterPayoutRepo.listForRange(range.start, range.end),
+  /** Any run of trading days, both ends included. */
+  async range(period: PayPeriod) {
+    return this.view(period, null);
+  },
+
+  /**
+   * Each waiter's Ishlagan, Berilgan and what is left for a range of trading days, and Qoldiq.
+   * Ishlagan is the Xizmat haqi of the range's closed bills. Berilgan is the payouts the range
+   * counts: one that names a period counts on the period's last day, one that names none on the
+   * day it was paid. Qoldiq is the same rule on both sides from waiter_pay_since on. `overlaps`
+   * are payouts for a period that shares days with the range but ends after it: not Berilgan
+   * here, shown so the same days are not paid twice.
+   */
+  async view(period: PayPeriod, month: string | null) {
+    assertPeriod(period);
+    const days: CountedDays = {
+      fromKey: period.from,
+      toKey: period.to,
+      start: tradingDayStart(period.from),
+      end: tradingDayRange(period.to).end,
+    };
+    const since = sinceKey();
+
+    const [rangeEarned, rangePaid, sinceEarned, paidSince, payouts, beyond] = await Promise.all([
+      waiterPayoutRepo.earnedByWaiter({ start: days.start, end: days.end }),
+      waiterPayoutRepo.sumCountedByWaiter(days),
+      waiterPayoutRepo.earnedByWaiter({ start: tradingDayStart(since) }),
+      waiterPayoutRepo.sumCountedByWaiter(sinceDays(since)),
+      waiterPayoutRepo.listCountedIn(days),
+      waiterPayoutRepo.listOverlappingBeyond(period.to),
     ]);
 
-    const waiters = await earners([monthEarned.earned, monthPaid, sinceEarned.earned, paidSince]);
+    const waiters = await earners([rangeEarned.earned, rangePaid, sinceEarned.earned, paidSince]);
     const { rows, totals } = waiterPayRows({
       waiters,
-      monthEarned: monthEarned.earned,
-      monthPaid,
-      monthOrders: monthEarned.orders,
+      rangeEarned: rangeEarned.earned,
+      rangePaid,
+      rangeOrders: rangeEarned.orders,
       earnedSince: sinceEarned.earned,
       paidSince,
     });
 
     return {
-      month: key,
+      from: period.from,
+      to: period.to,
+      /** "YYYY-MM" when the range was asked for as a month, else null. */
+      month,
       since,
       waiters: rows.map((r) => ({
         waiterId: r.waiterId,
@@ -100,13 +142,16 @@ export const waiterPayService = {
         orderCount: r.orderCount,
         earned: str(r.earned),
         paid: str(r.paid),
+        due: str(r.due),
         owed: str(r.owed),
         payouts: payouts.filter((p) => p.waiterId === r.waiterId).map(shapePayout),
+        overlaps: beyond.filter((p) => p.waiterId === r.waiterId).map(shapePayout),
       })),
       totals: {
         orderCount: totals.orderCount,
         earned: str(totals.earned),
         paid: str(totals.paid),
+        due: str(totals.due),
         owed: str(totals.owed),
       },
     };
@@ -114,17 +159,17 @@ export const waiterPayService = {
 
   /** Qoldiq per waiter, non-zero rows only (the source for the day's money screens). */
   async owedByWaiter(): Promise<Array<{ waiterId: string; waiterName: string; owed: string }>> {
-    const sinceStart = tradingDayRange(sinceKey()).start;
+    const key = sinceKey();
     const [since, paidSince] = await Promise.all([
-      waiterPayoutRepo.earnedByWaiter({ start: sinceStart }),
-      waiterPayoutRepo.sumByWaiter({ start: sinceStart }),
+      waiterPayoutRepo.earnedByWaiter({ start: tradingDayStart(key) }),
+      waiterPayoutRepo.sumCountedByWaiter(sinceDays(key)),
     ]);
     const empty = new Map<string, Prisma.Decimal>();
     const { rows } = waiterPayRows({
       waiters: await earners([since.earned, paidSince]),
-      monthEarned: empty,
-      monthPaid: empty,
-      monthOrders: new Map(),
+      rangeEarned: empty,
+      rangePaid: empty,
+      rangeOrders: new Map(),
       earnedSince: since.earned,
       paidSince,
     });
@@ -136,8 +181,16 @@ export const waiterPayService = {
     return (await waiterPayoutRepo.listForRange(start, end)).map(shapePayout);
   },
 
-  /** Records a payout, or with a negative amount cash taken back, and audits it. */
-  async recordPayout(input: { waiterId: string; amount: number; note?: string; actorUserId: string }) {
+  /**
+   * Records a payout, or with a negative amount cash taken back, and audits it. `period` is the
+   * days it pays for; it cannot end after today's trading day (a day that has not happened has
+   * earned nothing). The cash leaves the till now whatever the period.
+   */
+  async recordPayout(input: { waiterId: string; amount: number; note?: string; period?: PayPeriod; actorUserId: string }) {
+    if (input.period) {
+      assertPeriod(input.period);
+      if (input.period.to > tradingDayOf()) throw Errors.Validation('Davr bugundan keyin tugashi mumkin emas');
+    }
     const waiter = await userRepo.findById(input.waiterId);
     if (!waiter) throw Errors.NotFound('Waiter');
     // An owner or admin who took a bill earned its Xizmat haqi and is listed with a Qoldiq: they can be
@@ -157,6 +210,8 @@ export const waiterPayService = {
           amount: new Prisma.Decimal(input.amount),
           note,
           paidAt,
+          periodFrom: input.period?.from ?? null,
+          periodTo: input.period?.to ?? null,
         },
         tx,
       );
@@ -172,6 +227,7 @@ export const waiterPayService = {
             amount: str(created.amount),
             note,
             paidAt: paidAt.toISOString(),
+            ...(input.period ? { periodFrom: input.period.from, periodTo: input.period.to } : {}),
           },
         },
         tx,

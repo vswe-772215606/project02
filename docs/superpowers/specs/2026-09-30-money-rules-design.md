@@ -145,6 +145,11 @@ which the upgrade sets to its own trading day (not the 1st of the month) and onl
 (Sozlamalar). Everyone who earned Xizmat haqi is listed, an owner or admin who took a bill included, and
 can be paid.
 
+**2026-12-10, `feat/salary-range` (not yet confirmed with the owner as a change to D25):** the till's data
+showed waiters paid about once a week, not once a month, so Maoshlar answers for any range of days and a
+payout names the days it pays for. Maoshlar counts it on the last of those days; Kassa and Chiqim still
+count it on the day the cash left. Detail: `docs/CURRENT_WORKFLOW.md`, "Waiter pay".
+
 ### 3.8 Discount (D3 confirmed)
 
 As money-model §3. The alert at 50 000 or more carries the reason and who gave the discount.

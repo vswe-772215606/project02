@@ -1,7 +1,6 @@
 import type { KeypadKey } from '@/components/blocks';
 import { formatMoney } from '@/lib/format';
 import { parseSom } from '@/lib/som-input';
-import { isCurrentTradingMonth } from '@/lib/trading-day';
 
 /** Pure decisions behind Maoshlar (money rules D16, D25), kept out of the components so they are tested. */
 
@@ -10,30 +9,58 @@ const MONTHS = [
   'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr',
 ];
 
-/** "2026-10" moved by `delta` months. */
-export function shiftMonth(month: string, delta: number): string {
-  const [year, mm] = month.split('-').map(Number) as [number, number];
-  const index = year * 12 + (mm - 1) + delta;
-  const y = Math.floor(index / 12);
-  return `${y}-${String((index % 12) + 1).padStart(2, '0')}`;
-}
-
 /** "2026-10" → "Oktabr 2026". */
 export function monthLabel(month: string): string {
   const [year, mm] = month.split('-').map(Number) as [number, number];
   return `${MONTHS[mm - 1]} ${year}`;
 }
 
+type Range = { from: string; to: string };
+
+const dayMonth = (key: string) => `${key.slice(8, 10)}.${key.slice(5, 7)}`;
+
 /**
- * Whether a payout can be recorded from the view. Without a requested month (the
- * day-close mount) it always can: the server's month would be compared with the
- * browser clock, and a disagreement would show the notice with no way out. With a
- * month requested, only the current trading month is payable.
+ * An inclusive range of day keys as people write it: "30.11 – 06.12.2026", the
+ * first year only when it differs ("29.12.2025 – 04.01.2026"), one day alone as
+ * "06.12.2026".
  */
-export function canPayInView(requestedMonth: string | undefined, shownMonth: string | undefined, now: Date = new Date()): boolean {
-  if (requestedMonth === undefined) return true;
-  const shown = shownMonth ?? requestedMonth;
-  return isCurrentTradingMonth(shown, now);
+export function rangeLabel(from: string, to: string): string {
+  const end = `${dayMonth(to)}.${to.slice(0, 4)}`;
+  if (from === to) return end;
+  const start = from.slice(0, 4) === to.slice(0, 4) ? dayMonth(from) : `${dayMonth(from)}.${from.slice(0, 4)}`;
+  return `${start} – ${end}`;
+}
+
+/** The days a payout pays for, "30.11 – 06.12.2026 uchun"; null when it names none. */
+export function periodLabel(payout: { periodFrom: string | null; periodTo: string | null }): string | null {
+  if (!payout.periodFrom || !payout.periodTo) return null;
+  return `${rangeLabel(payout.periodFrom, payout.periodTo)} uchun`;
+}
+
+/**
+ * The range after one of its dates is edited: it never ends after today (a day
+ * that has not happened earned nothing, and the server refuses a payout for it),
+ * and the edited end wins when the two cross. An emptied date field changes nothing.
+ */
+export function editRange(range: Range, edit: { from?: string; to?: string }, today: string): Range {
+  const cap = (key: string) => (key > today ? today : key);
+  if (edit.from) {
+    const from = cap(edit.from);
+    return { from, to: from > range.to ? from : cap(range.to) };
+  }
+  if (edit.to) {
+    const to = cap(edit.to);
+    return { from: to < range.from ? to : range.from, to };
+  }
+  return range;
+}
+
+/** What is left of the range, or the amount given beyond what the range earned, without its minus. */
+export function dueView(due: string): { label: "Davr qoldig'i" | 'Ortiqcha berilgan'; amount: number; over: boolean } {
+  const value = Number(due);
+  return value < 0
+    ? { label: 'Ortiqcha berilgan', amount: -value, over: true }
+    : { label: "Davr qoldig'i", amount: value, over: false };
 }
 
 /** Qoldiq, or the amount paid beyond what was earned (an avans), without its minus. */

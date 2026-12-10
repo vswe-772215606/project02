@@ -542,9 +542,24 @@ day with `zarar hozir: 0`. Qarz qoldig'i leaves the debt out and Qarzlar' open b
 to it. The repayment endpoint takes no `paidAt`: the payment is booked when it is recorded.
 
 **Waiter pay** (money rules D16, D25; `waiter-pay.service.ts`, `WaiterPayout`, migration
-`20261004110000_waiter_payouts_and_write_offs`). Xizmat haqi is the waiters' money, not revenue. Maoshlar
-leads with each waiter's month: **Ishlagan** (Xizmat haqi of the month's closed bills), **Berilgan**
-(the month's payouts) and **Qoldiq**, which counts earnings and payouts from the same start
+`20261004110000_waiter_payouts_and_write_offs`, and `20261210100000_waiter_payout_period` on
+`feat/salary-range`). Xizmat haqi is the waiters' money, not revenue. Maoshlar
+leads with each waiter's **range of days** (since `feat/salary-range`, 2026-12-10; it was the month before:
+the till's own data showed waiters paid by the week, with each payment typed in as an ordinary expense
+because the month view could not give a week's figure). The range is any run of trading days, both ends
+included, at most 367 and on screen never ending after today; the screen opens on this week (Monday to
+today) and offers Shu hafta, O'tgan hafta, Shu oy, O'tgan oy and two date fields. Per waiter:
+**Ishlagan** (Xizmat haqi of the range's closed bills), **Berilgan** (the payouts the range counts),
+**Davr qoldig'i** (`due` = Ishlagan − Berilgan, negative when more was given) and **Qoldiq**. A payout
+recorded from Maoshlar **names the days it pays for** (`periodFrom`, `periodTo`: trading-day keys, both
+or neither, in order, not ending after today's trading day, else 400 `VALIDATION`) and **Maoshlar counts
+it on `periodTo`**; a payout that names none (one entered at the day's close, or any older row) counts on
+the trading day it was paid. So a week paid the morning after it ended is that week's Berilgan, and a
+past range can be paid today. A payout for a period that shares days with the range shown but ends
+after it is not Berilgan there; it comes back as the row's `overlaps` and the pay panel warns that some
+of the days were paid as part of another period. **The cash ledger does not use the period**: the
+payout is naqd Chiqim on the trading day it was paid (`paidAt`), as below. Qoldiq counts earnings and
+payouts (by the same counting day) from the same start
 (`waiter_pay_since`, a trading-day key; the migration stores `date('now')`, the upgrade's own date,
 which is its trading day because UTC is five hours behind Tashkent and 05:00 is the boundary, and never
 overwrites an existing row; earlier days count as paid; **only the OWNER can change it**, in Sozlamalar,
@@ -560,8 +575,9 @@ beriladi`; a **negative amount is cash taken back**. It is stamped when it is re
 (`WAITER_PAYOUT_RECORDED`) and is **naqd Chiqim on its trading day, never Xarajat** and never profit:
 it joins `cashOut` and `money.chiqim.naqd` on the day, the month and the range, so Kassa falls and
 Foyda does not, and a 03:00 payout on the 1st belongs to the month before. Until it is recorded, a
-cash Xizmat haqi stays inside Kassa. The Maoshlar pay form works only from the current month's view
-(a past month shows a note and a button to the current one). Chiqimlar' Chiqim tile is the ledger's
+cash Xizmat haqi stays inside Kassa. The Maoshlar pay form works in any range (the payout is recorded
+for the range on screen, so its figures move); the day close mounts the same panel without a range,
+where it shows the current month and Qoldiq and the payout names no days. Chiqimlar' Chiqim tile is the ledger's
 `money.chiqim` and lists the day's payouts read-only, while the expense totals stay expense-only;
 every breakdown of Chiqim carries `Ofitsiantlarga berildi` as its own line so the parts add up
 (Kunlik moliya: Mahsulot xaridi + Ofitsiantlarga berildi + Egasi oldi + Boshqa = Chiqim naqd). A waiter can
@@ -774,7 +790,7 @@ operator).
 | `/api/day-close` | yes | ADMIN + OWNER: `GET /current`, `GET /day/:day`, `POST /`, `PATCH /:id` (§5 "Closing the day") |
 | `/api/expenses`, `/expense-categories`, `/debts`, `/stock`, `/settings`, `/printers`, `/users` | yes | ADMIN + OWNER |
 
-New with the payouts package: `GET /api/finance/waiter-pay?month=YYYY-MM` (each waiter's month) and
+New with the payouts package: `GET /api/finance/waiter-pay?month=YYYY-MM` (each waiter's month; since `feat/salary-range` also `?from=YYYY-MM-DD&to=YYYY-MM-DD`, any range of days, and the month is answered as its first to its last day) and
 `POST /api/finance/waiter-payouts` (a payout, or cash taken back with a negative amount).
 
 New with the expenses package: `GET /api/stock/missing-cost` (the dishes with no tan narx, §4);

@@ -8,7 +8,7 @@ const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
 const TRADING_DAY_START_MS = 5 * 60 * 60 * 1000;
 const MS_PER_DAY = 86_400_000;
 
-export type RangePreset = 'today' | 'yesterday' | 'this-week' | 'this-month' | 'last-month' | 'last-30';
+export type RangePreset = 'today' | 'yesterday' | 'this-week' | 'last-week' | 'this-month' | 'last-month' | 'last-30';
 
 /** "YYYY-MM-DD" of the trading day containing `at`. */
 export function tradingDayKey(at: Date = new Date()): string {
@@ -46,6 +46,11 @@ export function presetRange(preset: RangePreset, now: Date = new Date()): { from
     case 'this-week': {
       const dow = new Date(`${today}T00:00:00.000Z`).getUTCDay(); // 0 = Sunday
       return { from: shiftDayKey(today, -((dow + 6) % 7)), to: today };
+    }
+    case 'last-week': {
+      const dow = new Date(`${today}T00:00:00.000Z`).getUTCDay();
+      const monday = shiftDayKey(today, -((dow + 6) % 7) - 7);
+      return { from: monday, to: shiftDayKey(monday, 6) };
     }
     case 'this-month':
       return { from: `${month}-01`, to: today };
