@@ -157,7 +157,11 @@ total         = netFood + serviceCharge
 adds like any other item, quantity typically = number of customers. It is waiter income, excluded
 from revenue and profit, and never discounted. `Order.serviceChargeSnapshot` is the waiter's earnings.
 `Order.serviceChargeWaived` survives for historical bills; confirm no longer accepts a waiver
-(money rules §4 (38)), so Xizmat haqi is always charged.
+(money rules §4 (38)), so a Xizmat haqi line still on the bill is always charged. Taking it off is a
+line removal, not a switch: on Buyurtmalar (`OrderPanel.tsx`, since 0.2.3) the admin can lower or
+remove the Xizmat haqi line of an open order like any other line, and on a sent bill that writes
+`ORDER_LINE_REMOVED` / `ORDER_LINE_CHANGED` with who and how much. A waiter can do it on a sent
+bill only under `waiter_sent_edits` (§1).
 
 **A discount is a typed whole so'm amount with a reason** (money rules D3, built on
 `feat/money-rules`). There is no cap and no preset: `max_discount_amount`, the `Discount` table,

@@ -52,6 +52,24 @@ describe('Waiter pay and line edits', () => {
       .toEqual({ status: 403, code: 'FORBIDDEN', xizmat: 15000 });
   });
 
+  it('the admin takes Xizmat haqi off a sent bill: it closes for the food alone and the waiter earns nothing on it', async () => {
+    const id = await openOrder(w.w1, w.nextTable(), [[w.items.osh, 1], [w.items.xizmat, 3]]);
+    await sendOrder(w.w1, id);
+    const line = await env.prisma.orderLine.findFirstOrThrow({ where: { orderId: id, menuItemId: w.items.xizmat } });
+    const removed = await w.admin.call('POST', `/api/orders/${id}/lines/${line.id}/cancel`, {});
+    // Osh 45 000 with Xizmat haqi 15 000 gone: the old total no longer fits, the food alone does.
+    const whole = await w.admin.call('POST', `/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 60000 }] });
+    const confirmed = await w.admin.post(`/api/orders/${id}/confirm`, { payments: [{ method: 'CASH', amount: 45000 }] });
+    const order = await env.prisma.order.findUniqueOrThrow({ where: { id } });
+    expect({
+      removed: removed.status,
+      whole: whole.body.error.code,
+      status: confirmed.status,
+      total: n(order.totalSnapshot),
+      xizmat: n(order.serviceChargeSnapshot),
+    }).toEqual({ removed: 200, whole: 'PAYMENT_MISMATCH', status: 'CLOSED', total: 45000, xizmat: 0 });
+  });
+
   it('[D8] line changes on a sent bill record who, which dish and how much; a draft records none', async () => {
     const LINE_ACTIONS = ['ORDER_LINE_ADDED', 'ORDER_LINE_CHANGED', 'ORDER_LINE_REMOVED'] as any;
     const adminId = (await env.prisma.user.findFirstOrThrow({ where: { username: 'admin' } })).id;

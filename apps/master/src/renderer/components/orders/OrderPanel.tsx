@@ -127,7 +127,12 @@ export function OrderPanel({
       );
     }
 
-    if (line.menuItemKind === 'SERVICE') {
+    // Xizmat haqi is a line like any other: on an open order the admin can lower
+    // it or take it off (the server audits it on a sent bill as a line removal).
+    // Once the order is closed or cancelled it is history and only shown.
+    const isService = line.menuItemKind === 'SERVICE';
+
+    if (isService && !isEditable) {
       return (
         <Row key={line.id} columns={LINE_COLUMNS}>
           <span className="flex min-w-0 items-center gap-2 truncate">
@@ -157,10 +162,17 @@ export function OrderPanel({
     return (
       <div key={line.id} className="bg-field px-pad py-2">
         <div className="flex items-center justify-between gap-2.5">
-          <span className="min-w-0 truncate text-[14.5px]">
-            {line.nameSnapshot}
-            {line.notes ? <RowSub>{line.notes}</RowSub> : null}
-          </span>
+          {isService ? (
+            <span className="flex min-w-0 items-center gap-2 truncate text-[14.5px]">
+              {line.nameSnapshot}
+              <Chip tone="inert">Xizmat</Chip>
+            </span>
+          ) : (
+            <span className="min-w-0 truncate text-[14.5px]">
+              {line.nameSnapshot}
+              {line.notes ? <RowSub>{line.notes}</RowSub> : null}
+            </span>
+          )}
           <span className="shrink-0 text-[17px] font-semibold tabular-nums">
             {formatMoney(line.price * line.quantity)}
           </span>

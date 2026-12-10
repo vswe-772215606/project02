@@ -141,7 +141,7 @@ includes `src/main/**/*.test.ts` as well as `src/renderer/**/*.test.ts` — adde
 It covers pure modules only; there is no component testing.
 
 **The finance e2e suite** (`apps/master/e2e/`, its own `vitest.e2e.config.ts`, 604 tests in 38
-files, 620 in 39 on `feat/salary-range`, whose `31` is waiter pay for a range of days: 613 pass and the same 7 fail; `29` holds the guards from the 2026-12 production audit; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
+files, 620 in 39 on `feat/salary-range`, whose `31` is waiter pay for a range of days: 613 pass and the same 7 fail; 621 on `feat/cancel-service-charge`, where `08` gained the admin taking Xizmat haqi off a sent bill; `29` holds the guards from the 2026-12 production audit; `90`–`93` are the 2026-10-20 money walkthrough, a hand model with round numbers for every
 money action) is separate from `pnpm test`: each file boots the real Express app in-process on its own copy of a
 freshly migrated SQLite and drives it over HTTP. Run it in the Docker harness (`NO_COLOR` because the
 image sets `CI=1` and vitest colours the summary):
