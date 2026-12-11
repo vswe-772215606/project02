@@ -12,6 +12,12 @@ import { OrderList } from '@/components/orders/OrderList';
 import { OrderPanel } from '@/components/orders/OrderPanel';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 
+/** "2026-12-10" -> "10.12.2026", the way the till shows dates. */
+function formatDayKey(key: string): string {
+  const [y, m, d] = key.split('-');
+  return `${d}.${m}.${y}`;
+}
+
 /**
  * Buyurtmalar — order history and detail.
  *
@@ -24,9 +30,12 @@ import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
  * to find. CLOSED and CANCELED are scoped to the trading day, because they
  * only grow. The tabs and that rule are `lib/order-history.ts`.
  *
- * Those two tabs carry a day picker (Bugun, Kecha, any date): at 05:00 the
- * previous day's orders leave "today", and without it they could not be seen
- * again. Nothing is ever deleted; the picker only chooses which day to list.
+ * Those two tabs are listed for one day, picked in a row of its own above the
+ * search (Bugun, Kecha, any date): at 05:00 the previous day's orders leave
+ * "today", and without it they could not be seen again. The row is always on
+ * screen, because hidden behind the Yopilgan tab nobody found it (0.2.4 on the
+ * till's 1024px screen). Picking a day from an open tab opens Yopilgan, since
+ * open orders have no day. Nothing is ever deleted.
  */
 export function OrdersPage() {
   usePageTitle('Buyurtmalar');
@@ -45,8 +54,35 @@ export function OrdersPage() {
   const day = pickedDay ?? today;
   const pickDay = (next: string) => {
     setPickedDay(next === today ? null : next);
+    if (isOpenOrder(activeTab) && next !== today) setActiveTab('CLOSED');
     setSelectedId(null);
   };
+  const showsDay = !isOpenOrder(activeTab);
+
+  const dayPicker = (
+    <div className="flex flex-wrap items-center gap-seam bg-field px-pad py-2">
+      <span className="text-[14px] text-muted-foreground">Kun:</span>
+      <Button size="sm" variant={showsDay && day === today ? 'default' : 'secondary'} onClick={() => pickDay(today)}>
+        Bugun
+      </Button>
+      <Button size="sm" variant={showsDay && day === yesterday ? 'default' : 'secondary'} onClick={() => pickDay(yesterday)}>
+        Kecha
+      </Button>
+      <Input
+        type="date"
+        value={day}
+        max={today}
+        onChange={(e) => {
+          if (e.target.value) pickDay(e.target.value);
+        }}
+        className="w-[168px]"
+        aria-label="Sana"
+      />
+      {showsDay && day !== today ? (
+        <span className="text-[14px] font-medium">{formatDayKey(day)} kungi buyurtmalar</span>
+      ) : null}
+    </div>
+  );
 
   // One query per tab, so a tab's count is the number of rows that tab shows.
   // The count used to come from a separate unfiltered call, which the server
@@ -117,26 +153,6 @@ export function OrdersPage() {
                 {ORDER_TAB_LABELS[status]} {counts[status] ?? 0}
               </Button>
             ))}
-            {!isOpenOrder(activeTab) && (
-              <div className="flex items-center gap-seam">
-                <Button size="sm" variant={day === today ? 'default' : 'secondary'} onClick={() => pickDay(today)}>
-                  Bugun
-                </Button>
-                <Button size="sm" variant={day === yesterday ? 'default' : 'secondary'} onClick={() => pickDay(yesterday)}>
-                  Kecha
-                </Button>
-                <Input
-                  type="date"
-                  value={day}
-                  max={today}
-                  onChange={(e) => {
-                    if (e.target.value) pickDay(e.target.value);
-                  }}
-                  className="w-[168px]"
-                  aria-label="Sana"
-                />
-              </div>
-            )}
           </>
         }
         panel={
@@ -155,6 +171,7 @@ export function OrdersPage() {
           onSearchChange={setSearch}
           selectedId={selectedId}
           onSelect={(order) => setSelectedId(order.id)}
+          toolbar={dayPicker}
         />
       </Screen>
 

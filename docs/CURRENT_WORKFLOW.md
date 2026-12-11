@@ -166,7 +166,9 @@ bill only under `waiter_sent_edits` (§1).
 Order history is never deleted: every closed and cancelled order stays in the database. Buyurtmalar
 lists Yopilgan and Bekor qilingan for one trading day, and since 0.2.4 those two tabs carry a day
 picker (Bugun, Kecha, any date, `OrdersPage.tsx`) so the orders of an earlier day can be opened
-after 05:00 moves "today" on. Yuborilgan and Qoralama stay unscoped.
+after 05:00 moves "today" on. Yuborilgan and Qoralama stay unscoped. Since 0.2.5 the picker is a
+row of its own above the search, on every tab (in 0.2.4 it sat in the header only on those two tabs,
+and on the till's 1024px screen nobody found it); picking a past day from an open tab opens Yopilgan.
 
 **A discount is a typed whole so'm amount with a reason** (money rules D3, built on
 `feat/money-rules`). There is no cap and no preset: `max_discount_amount`, the `Discount` table,

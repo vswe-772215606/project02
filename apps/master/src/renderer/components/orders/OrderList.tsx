@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { Input } from '@/components/ui/input';
 import { Row, RowMoney, RowSub, Seam } from '@/components/blocks';
 import { formatMoney, formatTime } from '@/lib/format';
@@ -21,7 +23,7 @@ function timeOf(order: Order): string {
 }
 
 /**
- * Order history: search up top, then every order in the active status tab
+ * Order history: an optional toolbar (the day picker), search up top, then every order in the active status tab
  * as a Row. The tab already scopes the status, so a row doesn't repeat it.
  */
 export function OrderList({
@@ -30,15 +32,18 @@ export function OrderList({
   onSearchChange,
   selectedId,
   onSelect,
+  toolbar,
 }: {
   orders: Order[];
   search: string;
   onSearchChange: (value: string) => void;
   selectedId: string | null;
   onSelect: (order: Order) => void;
+  toolbar?: ReactNode;
 }) {
   return (
     <Seam className="content-start">
+      {toolbar}
       <Input
         type="text"
         placeholder="Buyurtma yoki stol qidirish..."
