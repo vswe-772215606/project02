@@ -90,7 +90,7 @@ Barkamol, with the chayxana owner:
 
 <!-- auto:git -->
 - branch: fix/updater-init
-- last commit: 19bd68d 2026-11-20 fix(updater): read autoUpdater from the CommonJS exports so the updater starts
-- uncommitted files: 0
-- refreshed: 2026-11-20 10:24
+- last commit: 1c5032f 2026-11-20 chore(release): v0.1.5
+- uncommitted files: 1
+- refreshed: 2026-11-20 10:53
 <!-- /auto:git -->
