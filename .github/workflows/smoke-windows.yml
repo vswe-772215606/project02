@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 env:
-  SMOKE_RUN_ID: ${{ inputs.run_id || '48770572765' }}
+  SMOKE_RUN_ID: ${{ inputs.run_id || '50769198268' }}
   APP_EXE: 'C:\Program Files\Chayxana Master\Chayxana Master.exe'
 
 jobs:
