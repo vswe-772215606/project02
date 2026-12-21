@@ -6,6 +6,8 @@ name: Smoke-test the Windows installer
 # starts on Windows at all before it gets there. It proves: the installer runs silently,
 # the app starts on an empty database (migrations + seed), answers /api/health with the
 # packaged version, and starts a second time on the database it created.
+# It also starts with a journal a power cut left before the write began (must start), and with
+# the same journal beside a damaged database (must refuse).
 # It does not prove an upgrade of the till's own data.
 
 on:
@@ -80,6 +82,49 @@ jobs:
           if (-not $ok) { throw 'the server did not answer /api/health on the second start' }
           $h | ConvertTo-Json -Depth 4
           Get-Process 'Chayxana Master' | Format-Table Id, StartTime, MainWindowTitle
+
+      - name: Start with a cold journal, as a power cut leaves it
+        shell: pwsh
+        run: |
+          Get-Process 'Chayxana Master' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $db = Join-Path $env:APPDATA '@chayxana\master\data\master.sqlite'
+          if ((Test-Path "$db-journal") -and (Get-Item "$db-journal").Length -gt 0) { throw 'a journal is already there' }
+          # Header with the magic number and record count still zero, then 12 page records.
+          $j = [byte[]]::new(512 + 12 * 4104)
+          for ($i = 12; $i -lt $j.Length; $i++) { $j[$i] = 7 }
+          [IO.File]::WriteAllBytes("$db-journal", $j)
+          Start-Process $env:APP_EXE
+          $ok = $false
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            try { $h = Invoke-RestMethod http://127.0.0.1:4000/api/health -TimeoutSec 3; $ok = $true; break } catch { }
+          }
+          if (-not $ok) { throw 'the server did not answer /api/health with a cold journal beside the database' }
+          $h | ConvertTo-Json -Depth 4
+          $log = Join-Path $env:APPDATA '@chayxana\master\logs\startup.log'
+          if (-not (Select-String -Path $log -SimpleMatch 'the journal was never activated')) { throw 'the cold-journal path was not taken' }
+
+      - name: Refuse a cold journal beside a damaged database
+        shell: pwsh
+        run: |
+          Get-Process 'Chayxana Master' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $db = Join-Path $env:APPDATA '@chayxana\master\data\master.sqlite'
+          $b = [IO.File]::ReadAllBytes($db)
+          # Every page from the 6th on is overwritten; the schema page still reads.
+          for ($i = 5 * 4096; $i -lt $b.Length; $i++) { $b[$i] = 0x5A }
+          [IO.File]::WriteAllBytes($db, $b)
+          $j = [byte[]]::new(4616); $j[100] = 7
+          [IO.File]::WriteAllBytes("$db-journal", $j)
+          Start-Process $env:APP_EXE
+          Start-Sleep -Seconds 15
+          $up = $false
+          try { Invoke-RestMethod http://127.0.0.1:4000/api/health -TimeoutSec 3; $up = $true } catch { }
+          if ($up) { throw 'the app started on a damaged database' }
+          $log = Join-Path $env:APPDATA '@chayxana\master\logs\startup.log'
+          Get-Content $log -Tail 4
+          if (-not (Select-String -Path $log -SimpleMatch 'not migrating:')) { throw 'no refusal in startup.log' }
 
       - name: Logs
         if: always()

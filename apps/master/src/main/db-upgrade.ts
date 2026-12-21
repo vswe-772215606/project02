@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import type { SqlJsStatic } from 'sql.js';
 import type { StartupLogger } from './startup-log';
@@ -180,6 +180,24 @@ export function sideFileSizes(dbPath: string): SideFileSizes {
   return { journal: size(dbPath + '-journal'), wal: size(dbPath + '-wal') };
 }
 
+/**
+ * True when a non-empty `-journal` starts with a zero byte. SQLite writes the journal's magic
+ * number only after its pages are on disk, and touches the database only after that, so a power
+ * cut before that point leaves a journal SQLite itself calls not hot: it ignores the file, leaves
+ * it there, and reuses and deletes it on the next write. The same first-byte test as SQLite's.
+ */
+export function isColdJournal(dbPath: string): boolean {
+  const path = dbPath + '-journal';
+  if (!existsSync(path)) return false;
+  const fd = openSync(path, 'r');
+  try {
+    const first = new Uint8Array(1);
+    return readSync(fd, first, 0, 1, 0) === 1 && first[0] === 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 const pendingSideFiles = (s: SideFileSizes): string[] => [
   ...((s.journal ?? 0) > 0 ? [`-journal (${s.journal} bytes)`] : []),
   ...((s.wal ?? 0) > 0 ? [`-wal (${s.wal} bytes)`] : []),
@@ -194,16 +212,17 @@ export type UnfinishedWriteDecision =
  * sql.js reads only the main file; a non-empty rollback journal or WAL beside it is a write the
  * old app did not finish, which real SQLite would replay onto the migrated file. So: no such file
  * → migrate; one exists and no recovery was tried → recover (with real SQLite); recovery failed,
- * or a side file is still not empty after it → refuse to migrate.
+ * or a side file is still not empty after it → refuse to migrate. One exception: a journal that
+ * is cold (`isColdJournal`) after a successful recovery holds nothing to roll back.
  */
 export function unfinishedWriteDecision(
   before: SideFileSizes,
-  recovery?: { ok: boolean; error?: string; after: SideFileSizes },
+  recovery?: { ok: boolean; error?: string; after: SideFileSizes; coldJournal?: boolean },
 ): UnfinishedWriteDecision {
   if (pendingSideFiles(before).length === 0) return { action: 'migrate' };
   if (!recovery) return { action: 'recover' };
   if (!recovery.ok) return { action: 'refuse', reason: `recovery failed: ${recovery.error ?? 'unknown error'}` };
-  const left = pendingSideFiles(recovery.after);
+  const left = pendingSideFiles(recovery.coldJournal ? { ...recovery.after, journal: null } : recovery.after);
   if (left.length > 0) return { action: 'refuse', reason: `still present after recovery: ${left.join(', ')}` };
   return { action: 'migrate' };
 }

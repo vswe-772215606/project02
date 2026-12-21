@@ -890,7 +890,8 @@ Packaged Windows applies migrations **in-process via sql.js** with its own `_app
 `master.sqlite.migrating` from an earlier crash is deleted; (3) if `master.sqlite-journal` or `-wal` is
 non-empty, a **forced backup** (with side files) is made, then real SQLite recovers the file (a short-lived
 Prisma client connects, checkpoints a WAL and disconnects), and if a side file is still there the start
-**refuses** (nothing migrated); (4) sql.js reads the file and counts applied and pending migrations;
+**refuses** (nothing migrated), except, since 0.2.6, for a journal whose first byte is zero: a power cut
+before the write began leaves one, SQLite ignores it, and the start goes on if `integrity_check` passes; (4) sql.js reads the file and counts applied and pending migrations;
 (5) a backup is made when migrations are pending on a database that already has some (the forced one
 counts); (6) the migrations run **in memory**, a failing one leaves the file untouched; (7) **when nothing
 was applied or healed the file is not rewritten**; (8) otherwise the migrated file is written to

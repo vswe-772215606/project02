@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import {
+  isColdJournal,
   migratingPathFor,
   removeStaleMigratingFile,
   replaceDatabaseAtomically,
@@ -285,6 +286,30 @@ describe('unfinishedWriteDecision (U2)', () => {
     const d = unfinishedWriteDecision({ journal: 4096, wal: null }, { ok: true, after: { journal: 512, wal: null } });
     expect(d.action).toBe('refuse');
     expect(d.action === 'refuse' && d.reason).toContain('-journal');
+  });
+});
+
+describe('a cold journal (power cut before the write began)', () => {
+  const size = { journal: 49760, wal: null };
+  it('recovered and the journal left is cold: migrate', () => {
+    expect(unfinishedWriteDecision(size, { ok: true, after: size, coldJournal: true })).toEqual({ action: 'migrate' });
+  });
+  it('a cold journal excuses neither a WAL nor a failed recovery', () => {
+    expect(unfinishedWriteDecision(size, { ok: true, after: { journal: 512, wal: 8192 }, coldJournal: true })).toEqual({
+      action: 'refuse',
+      reason: 'still present after recovery: -wal (8192 bytes)',
+    });
+    expect(unfinishedWriteDecision(size, { ok: false, error: 'x', after: size, coldJournal: true }).action).toBe('refuse');
+  });
+  it('isColdJournal: only a non-empty journal whose first byte is zero', () => {
+    expect(isColdJournal(dbPath)).toBe(false);
+    writeFileSync(dbPath + '-journal', '');
+    expect(isColdJournal(dbPath)).toBe(false);
+    // Magic and record count never written, the rest of the header and the pages are there.
+    writeFileSync(dbPath + '-journal', Buffer.concat([Buffer.alloc(12), Buffer.alloc(500, 7)]));
+    expect(isColdJournal(dbPath)).toBe(true);
+    writeFileSync(dbPath + '-journal', Buffer.from([0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]));
+    expect(isColdJournal(dbPath)).toBe(false);
   });
 });
 

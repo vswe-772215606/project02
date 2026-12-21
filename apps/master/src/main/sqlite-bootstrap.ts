@@ -4,11 +4,12 @@ import { createRequire } from 'module';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'url';
 import { app, dialog } from 'electron';
-import initSqlJs from 'sql.js';
+import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import bcrypt from 'bcryptjs';
 import { setupPrismaRuntime } from './prisma-runtime';
 import { backupBeforeMigrating, backupDirFor, BACKUP_KEEP, migrateWithBackup, pruneBackups } from './db-backup';
 import {
+  isColdJournal,
   removeStaleMigratingFile,
   replaceDatabaseAtomically,
   sideFileSizes,
@@ -78,10 +79,16 @@ async function recoverWithSqlite(
 /**
  * A non-empty `-journal` / `-wal` beside the database means the old app stopped mid-write.
  * Back it up as it is (side files included), let real SQLite recover it, and check the side
- * files are gone or empty. Returns the backup path (null when there was nothing to recover);
+ * files are gone or empty. A cold journal (see `isColdJournal`) stays where it is; the database
+ * must then pass an integrity check. Returns the backup path (null when there was nothing to recover);
  * throws an 'unfinished-write' UpgradeFailedError when the recovery did not finish.
  */
-async function recoverUnfinishedWrite(dbPath: string, appVersion: string, logger: StartupLogger): Promise<string | null> {
+async function recoverUnfinishedWrite(
+  SQL: SqlJsStatic,
+  dbPath: string,
+  appVersion: string,
+  logger: StartupLogger,
+): Promise<string | null> {
   if (!existsSync(dbPath)) return null;
   const before = sideFileSizes(dbPath);
   if (unfinishedWriteDecision(before).action === 'migrate') return null;
@@ -95,11 +102,23 @@ async function recoverUnfinishedWrite(dbPath: string, appVersion: string, logger
     dbPath, appVersion, now: new Date(), logger, appliedCount: 0, pendingCount: 0, force: true,
   });
   const recovery = await recoverWithSqlite(dbPath, (before.wal ?? 0) > 0, logger);
-  const decision = unfinishedWriteDecision(before, { ...recovery, after: sideFileSizes(dbPath) });
+  const coldJournal = recovery.ok && isColdJournal(dbPath);
+  const decision = unfinishedWriteDecision(before, { ...recovery, after: sideFileSizes(dbPath), coldJournal });
   if (decision.action !== 'migrate') {
     const reason = decision.action === 'refuse' ? decision.reason : 'recovery not attempted';
     logger.error(`not migrating: ${reason}`);
     throw new UpgradeFailedError('unfinished-write', reason, backupPath);
+  }
+  if (coldJournal) {
+    try {
+      verifyMigratedFile(SQL, dbPath, []);
+    } catch (error) {
+      const reason = `cold journal, database damaged: ${error instanceof Error ? error.message : String(error)}`;
+      logger.error(`not migrating: ${reason}`);
+      throw new UpgradeFailedError('unfinished-write', reason, backupPath);
+    }
+    logger.info('the journal was never activated (power cut before the write began); database intact, starting');
+    return backupPath;
   }
   logger.info('unfinished write recovered by SQLite; side files gone or empty');
   return backupPath;
@@ -121,7 +140,7 @@ async function applyMigrationsInProcess(
   // A temp file from a start that died mid-write is never the database.
   removeStaleMigratingFile(dbPath, logger);
   // Before sql.js reads the file (it ignores a journal): back up, then let SQLite recover.
-  const recoveryBackup = await recoverUnfinishedWrite(dbPath, appVersion, logger);
+  const recoveryBackup = await recoverUnfinishedWrite(SQL, dbPath, appVersion, logger);
 
   const dbBuf = existsSync(dbPath) ? readFileSync(dbPath) : null;
   const db = new SQL.Database(dbBuf ? new Uint8Array(dbBuf) : undefined);

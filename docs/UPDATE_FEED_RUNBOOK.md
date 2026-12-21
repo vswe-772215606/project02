@@ -353,7 +353,7 @@ this before installing one, and when the till shows "Dastur ishga tushmadi" afte
 
 In order: a stale `master.sqlite.migrating` is deleted; if `master.sqlite-journal` or `-wal` is not
 empty, a forced backup is made and real SQLite recovers the file (the start refuses if a side file
-remains); the file is read, a backup is made when migrations are pending, and the migrations run in
+remains, unless it is a journal SQLite never activated, first byte zero, and the database is sound); the file is read, a backup is made when migrations are pending, and the migrations run in
 memory (a failing one leaves the file untouched); when nothing changed the file is not rewritten;
 otherwise it is written to `master.sqlite.migrating`, fsynced, checked (size, integrity, the migration
 ids) and renamed over `master.sqlite`; only then are old backups pruned (5 kept) and the app's own
